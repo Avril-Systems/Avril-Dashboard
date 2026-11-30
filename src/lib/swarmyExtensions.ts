@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import { getSwarmyConfig, isSafeId } from './swarmyServer';
+
 export type ExtensionToolSpec = {
   id: string;
   name: string;
@@ -60,6 +61,13 @@ export type InvokeExtensionOutcome =
       error: { code: string; message: string };
     };
 
+export type McpToolExecutor = (params: {
+  endpointUrl: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  apiKey?: string;
+}) => Promise<{ httpStatus?: number; result: unknown }>;
+
 /** Catálogo inicial W46 (Iván: Fetch + Filesystem sandbox; Valeria: You.com Free). */
 export const DEFAULT_W46_EXTENSIONS: ExtensionCatalogInput[] = [
   {
@@ -108,7 +116,7 @@ export const DEFAULT_W46_EXTENSIONS: ExtensionCatalogInput[] = [
       },
     ],
   },
- {
+  {
     extensionId: 'ext-valeria-youcom',
     name: 'You.com Search (MCP Free W46)',
     description: 'Búsqueda web en tiempo real usando el servidor MCP gratuito de You.com.',
@@ -116,7 +124,7 @@ export const DEFAULT_W46_EXTENSIONS: ExtensionCatalogInput[] = [
     harnessOrigin: 'Valeria · You.com MCP (W46)',
     codeUrl: 'https://github.com/Avril-Systems/Avril-Dashboard/pull/6',
     endpointUrl: 'https://api.you.com/mcp/free',
-    config: { sandbox: true, provider: 'you.com', profile: 'free' },
+    config: { sandbox: true, provider: 'you.com', profile: 'free', remoteToolName: 'you-search' },
     tools: [
       {
         id: 'you_search',
@@ -149,8 +157,15 @@ function redactSecrets(text: string, secrets: Array<string | undefined>): string
 }
 
 // ---------------------------------------------------------------------------
-// Cliente común MCP (JSON-RPC 2.0 sobre HTTP: tools/list y tools/call)
+// Cliente común MCP (JSON-RPC 2.0 sobre HTTP + delegado compartido de Valeria)
 // ---------------------------------------------------------------------------
+
+let sharedMcpExecutor: McpToolExecutor | null = null;
+
+/** Conecta el cliente MCP común de Valeria (mcpClient.ts) sin duplicar protocolo. */
+export function registerSharedMcpExecutor(executor: McpToolExecutor) {
+  sharedMcpExecutor = executor;
+}
 
 async function mcpJsonRpc(
   endpointUrl: string,
@@ -322,14 +337,34 @@ async function runFilesystemSandbox(toolId: string, args: Record<string, unknown
 async function runYouComSearch(
   args: Record<string, unknown>,
   endpointUrl: string | null,
-  apiKey?: string
+  apiKey?: string,
+  config?: Record<string, unknown>
 ) {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
   if (!query) throw new Error("Falta el argumento obligatorio 'query'.");
 
-  // Si hay endpoint MCP configurado, usar el cliente común MCP (tools/call)
+  const remoteToolName =
+    typeof config?.remoteToolName === 'string' && config.remoteToolName.trim()
+      ? config.remoteToolName.trim()
+      : 'you-search';
+
+  // Delegar al cliente MCP común si está registrado, o usar JSON-RPC estándar hacia You.com Free
   if (endpointUrl) {
-    const mcp = await mcpJsonRpc(endpointUrl, 'tools/call', { name: 'you_search', arguments: { query } }, apiKey);
+    if (sharedMcpExecutor) {
+      const delegated = await sharedMcpExecutor({
+        endpointUrl,
+        toolName: remoteToolName,
+        arguments: { query },
+        apiKey,
+      });
+      return { httpStatus: delegated.httpStatus ?? 200, output: delegated.result };
+    }
+    const mcp = await mcpJsonRpc(
+      endpointUrl,
+      'tools/call',
+      { name: remoteToolName, arguments: { query } },
+      apiKey
+    );
     return { httpStatus: mcp.httpStatus, output: mcp.result };
   }
 
@@ -430,7 +465,10 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
     tenantId: input.tenantIdOverride,
     workspaceId: input.workspaceIdOverride,
   });
-  const requestId = input.requestId && isSafeId(input.requestId) ? input.requestId : `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const requestId =
+    input.requestId && isSafeId(input.requestId)
+      ? input.requestId
+      : `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
   // 1. Validar autorización, aislamiento de workspace y estado enabled en Convex
   const authz = (await client.query(anyApi.serverOrchestration.authorizeExtensionInvocation, {
@@ -497,15 +535,25 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
     } else if (ext.extensionId === 'ext-ivan-fs' || input.toolId === 'fs_list' || input.toolId === 'fs_read') {
       execResult = await runFilesystemSandbox(input.toolId, args);
     } else if (ext.extensionId === 'ext-valeria-youcom' || input.toolId === 'you_search') {
-      execResult = await runYouComSearch(args, ext.endpointUrl ?? null, resolvedSecret);
+      execResult = await runYouComSearch(args, ext.endpointUrl ?? null, resolvedSecret, ext.config ?? {});
     } else if (ext.type === 'MCP' && ext.endpointUrl) {
-      const mcp = await mcpJsonRpc(
-        ext.endpointUrl,
-        'tools/call',
-        { name: input.toolId, arguments: args },
-        resolvedSecret
-      );
-      execResult = { httpStatus: mcp.httpStatus, output: mcp.result };
+      if (sharedMcpExecutor) {
+        const delegated = await sharedMcpExecutor({
+          endpointUrl: ext.endpointUrl,
+          toolName: input.toolId,
+          arguments: args,
+          apiKey: resolvedSecret,
+        });
+        execResult = { httpStatus: delegated.httpStatus ?? 200, output: delegated.result };
+      } else {
+        const mcp = await mcpJsonRpc(
+          ext.endpointUrl,
+          'tools/call',
+          { name: input.toolId, arguments: args },
+          resolvedSecret
+        );
+        execResult = { httpStatus: mcp.httpStatus, output: mcp.result };
+      }
     } else {
       throw new Error(`No hay adaptador configurado para '${ext.extensionId}/${input.toolId}'.`);
     }

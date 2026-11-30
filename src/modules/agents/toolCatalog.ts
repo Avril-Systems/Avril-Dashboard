@@ -219,9 +219,6 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'assign_activity',
   'get_my_intention',
   'set_my_intention',
-  'list_extensions',
-  'invoke_extension',
-  'propose_extension_write',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */
