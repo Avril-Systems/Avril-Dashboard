@@ -7,6 +7,7 @@ import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
 import OfficeLegend from '@/src/components/office/OfficeLegend';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
+import AgentNodeDetail from '@/src/components/office/AgentNodeDetail';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
 import { Eyebrow } from '@/components/patterns/eyebrow';
 import { GlassPanel } from '@/components/patterns/glass-panel';
@@ -521,6 +522,17 @@ useEffect(() => {
                       Kill
                     </button>
                   </div>
+                  <AgentNodeDetail
+                    key={selectedAgent.agentKey}
+                    agent={{
+                      agentKey: selectedAgent.agentKey,
+                      name: selectedAgent.name,
+                      role: selectedAgent.role,
+                      status: selectedAgent.status,
+                      meta: selectedAgent.meta,
+                    }}
+                    sessionId={sessionId}
+                  />
                 </div>
               )}
             </GlassPanel>
