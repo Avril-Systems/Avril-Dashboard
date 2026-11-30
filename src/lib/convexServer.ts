@@ -240,6 +240,19 @@ export async function upsertOrchestrationAgents(args: {
   });
 }
 
+export async function setSessionOrchestrator(args: {
+  sessionId: string;
+  agentKey?: string | null;
+}): Promise<{ ok: boolean; orchestratorAgentKey: string | null }> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('serverOrchestration:setSessionOrchestratorServer', {
+    sessionId: args.sessionId,
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+    serverSecret,
+  });
+}
+
 export async function updateOrchestrationAgentStatus(args: {
   sessionId: string;
   agentKey: string;

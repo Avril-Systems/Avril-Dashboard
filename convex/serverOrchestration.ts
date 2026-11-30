@@ -188,6 +188,32 @@ export const upsertAgentsSnapshotServer = mutation({
   },
 });
 
+export const setSessionOrchestratorServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const session = requireEntity(await ctx.db.get(args.sessionId), 'Orchestration session');
+    const key = (args.agentKey ?? '').trim();
+    if (key) {
+      requireSafeId(key, 'agentKey');
+      const agent = await ctx.db
+        .query('orchestrationAgents')
+        .withIndex('by_session_agentKey', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', key))
+        .first();
+      if (!agent) throw new Error('El agente no pertenece a la sesión.');
+    }
+    await ctx.db.patch(session._id, {
+      orchestratorAgentKey: key || undefined,
+      updatedAt: new Date().toISOString(),
+    });
+    return { ok: true as const, orchestratorAgentKey: key || null };
+  },
+});
+
 export const updateAgentStatusServer = mutation({
   args: {
     sessionId: v.id('orchestrationSessions'),

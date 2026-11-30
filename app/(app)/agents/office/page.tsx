@@ -7,6 +7,7 @@ import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
 import OfficeLegend from '@/src/components/office/OfficeLegend';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
+import AddAgentDialog from '@/src/components/office/AddAgentDialog';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
 import { Eyebrow } from '@/components/patterns/eyebrow';
 import { GlassPanel } from '@/components/patterns/glass-panel';
@@ -25,6 +26,7 @@ type Session = {
   chatId?: string;
   companyName?: string;
   chatTitle?: string;
+  orchestratorAgentKey?: string;
   status: 'queued' | 'spawning' | 'active' | 'failed' | 'completed';
   spawnRequestId?: string;
   vpsRef?: string;
@@ -297,6 +299,8 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [statusMessage, setStatusMessage] = useState('');
   const [showChat, setShowChat] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [showAddAgent, setShowAddAgent] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const authHeaders = useAuthHeaders();
 
@@ -340,7 +344,7 @@ useEffect(() => {
       active = false;
       clearInterval(id);
     };
-  }, [sessionId, authHeaders]);
+  }, [sessionId, authHeaders, reloadNonce]);
 
   const selectedAgent = useMemo(
     () => agents.find((a) => a.agentKey === selectedAgentKey) ?? null,
@@ -401,6 +405,16 @@ useEffect(() => {
                 {session.status}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setShowAddAgent(true)}
+              className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 text-xs font-heading text-brand transition-colors hover:bg-brand/20"
+            >
+              Add Agent
+            </button>
+            <span className="rounded-full border border-border/70 bg-surface/60 px-3 py-1 text-xs font-heading text-muted-foreground">
+              Orchestrator · {session?.orchestratorAgentKey ? session.orchestratorAgentKey : 'Native'}
+            </span>
             <Link
               href="/agents/swarmy"
               className="rounded-full border border-border/70 bg-surface/60 px-3 py-1 text-xs font-heading text-muted-foreground transition-colors hover:text-foreground"
@@ -545,6 +559,15 @@ useEffect(() => {
           </div>
         </div>
       </div>
+
+      {showAddAgent && (
+        <AddAgentDialog
+          sessionId={sessionId}
+          orchestratorAgentKey={session?.orchestratorAgentKey ?? null}
+          onClose={() => setShowAddAgent(false)}
+          onChanged={() => setReloadNonce((value) => value + 1)}
+        />
+      )}
     </div>
   );
 }
