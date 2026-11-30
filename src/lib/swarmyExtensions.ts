@@ -3,8 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
-import { getSwarmyConfig, isSafeId } from '@/src/lib/swarmyServer';
-
+import { getSwarmyConfig, isSafeId } from './swarmyServer';
 export type ExtensionToolSpec = {
   id: string;
   name: string;
@@ -116,7 +115,7 @@ export const DEFAULT_W46_EXTENSIONS: ExtensionCatalogInput[] = [
     type: 'MCP',
     harnessOrigin: 'Valeria · You.com MCP (W46)',
     codeUrl: 'https://github.com/Avril-Systems/Avril-Dashboard/pull/6',
-    endpointUrl: 'https://api.you.com/mcp?profile=free',
+    endpointUrl: 'https://api.you.com/mcp/free',
     config: { sandbox: true, provider: 'you.com', profile: 'free' },
     tools: [
       {

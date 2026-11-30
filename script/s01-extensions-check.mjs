@@ -1,12 +1,32 @@
-import {
-  invokeExtensionCapability,
-  seedDefaultW46Extensions,
-  setAgentExtensionEnabledServer,
-} from '../src/lib/swarmyExtensions.ts';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      !/\.[a-z]+$/i.test(specifier) &&
+      context.parentURL
+    ) {
+      const candidate = new URL(`${specifier}.ts`, context.parentURL);
+      if (fs.existsSync(fileURLToPath(candidate))) {
+        return nextResolve(candidate.href, context);
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
 
 try {
   process.loadEnvFile('.env.local');
 } catch {}
+
+const {
+  invokeExtensionCapability,
+  seedDefaultW46Extensions,
+  setAgentExtensionEnabledServer,
+} = await import('../src/lib/swarmyExtensions.ts');
 
 const agentKey = 'orchestrator';
 const runId = `run_s01_e2e_${Date.now().toString(36)}`;
