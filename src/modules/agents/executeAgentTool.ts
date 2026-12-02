@@ -29,6 +29,11 @@ import {
 } from '@/src/lib/swarmyServer';
 import type { HarnessActivityRow } from '@/src/lib/swarmyServer';
 import { normalizeHarnessIntentions } from './intentionArgs';
+import {
+  executeFetchUrl,
+  executeFsList,
+  executeFsRead,
+} from './s01Extensions';
 import { getAgentTool } from './toolCatalog';
 import type { ToolCall } from './toolProtocol';
 
@@ -263,6 +268,39 @@ export async function executeAgentTool(
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };
       }
+      case 'fetch_url': {
+        const res = await executeFetchUrl(call.args);
+        if (!res.ok) {
+          return { tool: call.tool, ok: false, error: res.error };
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: res.data,
+        };
+      }
+      case 'fs_list': {
+        const res = await executeFsList(call.args);
+        if (!res.ok) {
+          return { tool: call.tool, ok: false, error: res.error };
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: res.data,
+        };
+      }
+      case 'fs_read': {
+        const res = await executeFsRead(call.args);
+        if (!res.ok) {
+          return { tool: call.tool, ok: false, error: res.error };
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: res.data,
+        };
+      }
       default:
         return { tool: call.tool, ok: false, error: 'Herramienta no implementada.' };
     }
@@ -364,6 +402,23 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
       const agents = Array.isArray(data.agents) ? data.agents : [];
       const lines = agents.slice(0, 10).map((a: any) => `- ${a.name} (${a.agentKey}) · ${a.status}`);
       return [`Agentes en la sesión: ${data.count}.`, ...lines].join('\n');
+    }
+    case 'fetch_url': {
+      const preview = typeof data.content === 'string' ? data.content : '';
+      const short = preview.length > 1200 ? `${preview.slice(0, 1200)}…` : preview;
+      return [
+        `Fetch público completado (${data.url}) · ${data.durationMs} ms · runId \`${data.runId}\`.`,
+        `Contenido:\n${short}`,
+      ].join('\n');
+    }
+    case 'fs_list':
+    case 'fs_read': {
+      const preview = typeof data.content === 'string' ? data.content : '';
+      const short = preview.length > 1200 ? `${preview.slice(0, 1200)}…` : preview;
+      return [
+        `Filesystem (${data.sandboxDir}/${data.path}) · ${data.durationMs} ms · runId \`${data.runId}\`.`,
+        `Contenido:\n${short}`,
+      ].join('\n');
     }
     default:
       return JSON.stringify(data).slice(0, 1200);
