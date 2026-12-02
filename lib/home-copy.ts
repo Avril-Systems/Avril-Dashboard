@@ -4,8 +4,8 @@ export type HomeLanguage = 'en' | 'es';
  * Copy for the private Home (`/home`). Self-contained so the app shell does not
  * depend on the marketing language provider.
  *
- * Three sections: organizations (live data), connected agents (UI placeholder)
- * and the harness library (catalog of the four native harnesses).
+ * Three sections: organizations (live data), connected agents (runtime types +
+ * instance cards, UI only) and the harness library (Avril-provided + custom).
  */
 export const homeCopy = {
   en: {
@@ -22,6 +22,7 @@ export const homeCopy = {
       untitled: 'Untitled organization',
       updated: 'Updated',
       of: 'of',
+      preview: 'Preview',
       status: {
         queued: 'queued',
         spawning: 'spawning',
@@ -67,11 +68,30 @@ export const homeCopy = {
       title: 'Connected agents',
       subtitle:
         'Agents with their own runtime. Connect one to an organization and it works alongside the native team.',
-      note:
-        'Connection and management are not available in this build: these cards are the interface, not live connections.',
+      runtimesTitle: 'Runtime types',
+      runtimesSubtitle: 'Runtimes an agent can come from.',
+      instancesTitle: 'Agent instances',
+      instancesSubtitle: 'One card per connected agent, grouped by runtime.',
+      connect: 'Connect agent',
+      emptyTitle: 'No agents connected',
+      emptyBody:
+        'Each connected agent gets a card with its name, runtime, status and assigned organization.',
+      fields: {
+        name: 'Name',
+        runtime: 'Runtime',
+        status: 'Status',
+        organization: 'Organization',
+      },
       notConnected: 'Not connected',
-      connect: 'Connect',
-      manage: 'Manage',
+      noOrganization: 'No organization',
+      actions: {
+        configure: 'Configure',
+        assign: 'Assign',
+        disconnect: 'Disconnect',
+      },
+      pending:
+        'Connecting, configuring, assigning and disconnecting agents needs the connected-agents backend, which is not in this build.',
+      actionPending: 'Needs the connected-agents backend',
       items: [
         {
           key: 'openclaw',
@@ -94,11 +114,25 @@ export const homeCopy = {
       title: 'Harness library',
       subtitle:
         'Specialized harnesses an organization can staff, or that a connected agent can reuse.',
-      note:
-        'Harnesses run on the Avril runtime today. Reuse from connected agents is planned.',
+      add: 'Add harness',
+      providedTitle: 'Provided by Avril',
+      customTitle: 'Your harnesses',
+      providedBadge: 'Avril',
+      customBadge: 'Custom',
+      customEmptyTitle: 'No custom harnesses yet',
+      customEmptyBody:
+        'Add your own harness to reuse it across organizations and connected agents.',
+      capabilities: 'Capabilities',
       runtimeNative: 'Avril runtime',
       runtimeExternal: 'External agents',
-      capabilities: 'Capabilities',
+      actions: {
+        configure: 'Configure',
+        assignOrg: 'To organization',
+        assignAgent: 'To external agent',
+      },
+      pending:
+        'Adding, configuring and assigning harnesses needs the harness library backend, which is not in this build.',
+      actionPending: 'Needs the harness library backend',
       items: [
         {
           key: 'marketing',
@@ -140,6 +174,7 @@ export const homeCopy = {
       untitled: 'Organización sin nombre',
       updated: 'Actualizada',
       of: 'de',
+      preview: 'Vista previa',
       status: {
         queued: 'en cola',
         spawning: 'creando',
@@ -185,11 +220,30 @@ export const homeCopy = {
       title: 'Agentes conectados',
       subtitle:
         'Agentes con runtime propio. Conecta uno a una organización y trabaja junto al equipo nativo.',
-      note:
-        'La conexión y la administración no están disponibles en esta versión: estas tarjetas son la interfaz, no conexiones activas.',
+      runtimesTitle: 'Tipos de runtime',
+      runtimesSubtitle: 'Runtimes de los que puede venir un agente.',
+      instancesTitle: 'Instancias de agentes',
+      instancesSubtitle: 'Una tarjeta por agente conectado, agrupada por runtime.',
+      connect: 'Conectar agente',
+      emptyTitle: 'No hay agentes conectados',
+      emptyBody:
+        'Cada agente conectado tendrá una tarjeta con su nombre, runtime, estado y organización asignada.',
+      fields: {
+        name: 'Nombre',
+        runtime: 'Runtime',
+        status: 'Estado',
+        organization: 'Organización',
+      },
       notConnected: 'Sin conectar',
-      connect: 'Conectar',
-      manage: 'Administrar',
+      noOrganization: 'Sin organización',
+      actions: {
+        configure: 'Configurar',
+        assign: 'Asignar',
+        disconnect: 'Desconectar',
+      },
+      pending:
+        'Conectar, configurar, asignar y desconectar agentes requiere el backend de agentes conectados, que no está en esta versión.',
+      actionPending: 'Requiere el backend de agentes conectados',
       items: [
         {
           key: 'openclaw',
@@ -212,11 +266,25 @@ export const homeCopy = {
       title: 'Librería de arneses',
       subtitle:
         'Arneses especializados que una organización puede cubrir, o que un agente conectado puede reutilizar.',
-      note:
-        'Hoy los arneses corren en el runtime nativo de Avril. La reutilización desde agentes conectados está planificada.',
+      add: 'Añadir arnés',
+      providedTitle: 'Proporcionados por Avril',
+      customTitle: 'Tus arneses',
+      providedBadge: 'Avril',
+      customBadge: 'Propio',
+      customEmptyTitle: 'Todavía no hay arneses propios',
+      customEmptyBody:
+        'Añade tu propio arnés para reutilizarlo en organizaciones y agentes conectados.',
+      capabilities: 'Capacidades',
       runtimeNative: 'Runtime de Avril',
       runtimeExternal: 'Agentes externos',
-      capabilities: 'Capacidades',
+      actions: {
+        configure: 'Configurar',
+        assignOrg: 'A organización',
+        assignAgent: 'A agente externo',
+      },
+      pending:
+        'Añadir, configurar y asignar arneses requiere el backend de la librería de arneses, que no está en esta versión.',
+      actionPending: 'Requiere el backend de la librería de arneses',
       items: [
         {
           key: 'marketing',

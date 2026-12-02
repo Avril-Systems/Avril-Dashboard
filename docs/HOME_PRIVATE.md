@@ -25,25 +25,34 @@ El filtrado y el orden son locales, sobre la lista ya cargada (`lib/home-organiz
 
 ## 2. Connected Agents (solo interfaz)
 
-OpenClaw, Hermes y DeepSeek Harness. Cada tarjeta muestra runtime, estado **Not connected** y acciones
-**Connect** / **Manage** deshabilitadas.
+Dos niveles separados:
 
-> No hay conexiones simuladas ni estado persistido: es la estructura de la interfaz, y la nota de la
-> sección lo dice explícitamente.
+- **Tipos de runtime** — OpenClaw, Hermes y DeepSeek Harness, con una línea de descripción cada uno.
+- **Instancias de agentes** — tarjetas de agentes conectados: nombre, runtime, estado y organización
+  asignada, más las acciones **Configurar**, **Asignar** y **Desconectar**.
 
-**Bloqueo:** no existe registro de agentes externos (la rama enterprise con el conector Hermes y MCP no
-está mergeada a `main`). Para que esta sección funcione hace falta:
-`connectedAgents:list` / `connect` / `disconnect` en Convex + conector por runtime (seat, bridge y MCP).
+Botón **Connect agent** en el encabezado. Mientras no haya backend, la lista de instancias está vacía y
+se muestra una tarjeta de **vista previa** (borde discontinuo, valores `—`) junto al estado vacío; las
+acciones van deshabilitadas y el motivo aparece como tooltip y en la nota de la sección.
 
-## 3. Harness Library (catálogo real, uso externo pendiente)
+**Bloqueo:** no existe registro de agentes externos en `main` (el conector Hermes, el router y el MCP
+siguen en `feat/agent-connect-enterprise`, sin mergear). Hace falta `connectedAgents:list` /
+`connect` / `configure` / `assign` / `disconnect` en Convex, más el conector por runtime.
 
-Marketing, Prospecting, B2B y Support. Cada tarjeta lista sus capacidades leyendo
-`HARNESS_CATALOG` (`convex/lib/harnessActivities.ts`), la misma fuente que valida la asignación de
-actividades, así que el catálogo no se desincroniza de lo que realmente se ejecuta.
-Las tarjetas muestran las dos vías —**Avril runtime** y **External agents**— y la sección aclara cuál está activa.
+## 3. Harness Library (catálogo real + arneses propios)
 
-**Bloqueo:** reutilizar arneses desde agentes externos requiere exponer el catálogo por MCP
-(también en la rama enterprise sin mergear). Hoy solo corre en el runtime nativo.
+- **Proporcionados por Avril** — Marketing, Prospecting, B2B y Support. Las capacidades se leen de
+  `HARNESS_CATALOG` (`convex/lib/harnessActivities.ts`), la misma fuente que valida la asignación de
+  actividades, así que el catálogo no se desincroniza de lo que realmente se ejecuta.
+- **Tus arneses** — grupo propio (vacío) para arneses personalizados, con **Add harness**.
+- Acciones por arnés: **Configurar**, **Asignar a organización** y **Asignar a agente externo**
+  (deshabilitadas, pendientes de backend).
+- Cada tarjeta declara las dos vías —**Avril runtime** y **External agents**— y la sección aclara cuál
+  está activa.
+
+**Bloqueo:** añadir arneses propios requiere persistencia y validación propias
+(`harnesses:create` / `list` / `assign`), y reutilizarlos desde agentes externos exige exponer el
+catálogo por MCP (también en la rama enterprise sin mergear). Hoy solo corre el runtime nativo.
 
 ## Fuera de alcance (respetado)
 
