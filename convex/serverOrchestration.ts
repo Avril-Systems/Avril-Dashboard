@@ -2,7 +2,13 @@ import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
 import { deriveCompanyDisplayName, isPlaceholderChatTitle } from './lib/companyDisplayName';
-import { getActivityDef, isActivityForHarness, isHarnessType } from './lib/harnessActivities';
+import {
+  HARNESS_TYPES,
+  getActivityDef,
+  isActivityForHarness,
+  isHarnessType,
+  isReadOnlyActivity,
+} from './lib/harnessActivities';
 
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
@@ -655,6 +661,109 @@ export const getActiveConnections = query({
     });
   },
 });
+
+/**
+ * Cabeza de cola por arnés para el worker reactivo.
+ *
+ * Es una query de solo lectura sobre el índice `by_tenant_harness_status`.
+ * El worker se suscribe con `ConvexClient.onUpdate`: Convex la re-ejecuta
+ * únicamente cuando cambia una de las cabezas (nueva actividad, claim o cierre),
+ * no en cada intervalo de tiempo. No sustituye la cola: el claim sigue siendo
+ * la mutation atómica.
+ */
+export const nextQueuedActivities = query({
+  args: {
+    serverSecret: v.string(),
+    tenantId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeId(args.tenantId, "tenantId");
+
+    const heads = [];
+    for (const harnessType of HARNESS_TYPES) {
+      const row = await ctx.db
+        .query("harnessActivities")
+        .withIndex("by_tenant_harness_status", (q) =>
+          q.eq("tenantId", args.tenantId).eq("harnessType", harnessType).eq("status", "queued")
+        )
+        .order("asc")
+        .first();
+      if (!row) continue;
+      heads.push({
+        activityId: row.activityId,
+        harnessType: row.harnessType,
+        activity: row.activity,
+        title: row.title,
+        createdAt: row.createdAt,
+        attempt: row.attempt ?? 0,
+      });
+    }
+    return heads;
+  },
+});
+
+/** Heartbeat agrupado: una sola mutation actualiza los 4 arneses del worker. */
+export const pingConnections = mutation({
+  args: {
+    serverSecret: v.string(),
+    tenantId: v.string(),
+    connections: v.array(
+      v.object({
+        connectionId: v.string(),
+        harnessType: v.optional(v.string()),
+        executing: v.optional(v.boolean()),
+        isMock: v.optional(v.boolean()),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeId(args.tenantId, "tenantId");
+    if (args.connections.length === 0 || args.connections.length > 16) {
+      throw new Error("connections debe contener entre 1 y 16 elementos.");
+    }
+
+    const now = Date.now();
+    const ids = [];
+    for (const connection of args.connections) {
+      requireSafeId(connection.connectionId, "connectionId");
+      if (connection.harnessType !== undefined && !isHarnessType(connection.harnessType)) {
+        throw new Error("harnessType inválido en connections.");
+      }
+
+      const existing = await ctx.db
+        .query("orchestratorConnections")
+        .withIndex("by_tenant_connection", (q) =>
+          q.eq("tenantId", args.tenantId).eq("connectionId", connection.connectionId)
+        )
+        .first();
+
+      if (existing) {
+        await ctx.db.patch(existing._id, {
+          lastHeartbeat: now,
+          ...(connection.harnessType !== undefined ? { harnessType: connection.harnessType } : {}),
+          ...(connection.executing !== undefined ? { executing: connection.executing } : {}),
+          ...(connection.isMock !== undefined ? { isMock: connection.isMock } : {}),
+        });
+        ids.push(existing._id);
+        continue;
+      }
+
+      ids.push(
+        await ctx.db.insert("orchestratorConnections", {
+          connectionId: connection.connectionId,
+          tenantId: args.tenantId,
+          ...(connection.harnessType !== undefined ? { harnessType: connection.harnessType } : {}),
+          ...(connection.executing !== undefined ? { executing: connection.executing } : {}),
+          ...(connection.isMock !== undefined ? { isMock: connection.isMock } : {}),
+          lastHeartbeat: now,
+        })
+      );
+    }
+    return { ok: true as const, updated: ids.length, lastHeartbeat: now };
+  },
+});
 // ============================================================================
 // Actividades por arnés (Dashboard -> cola durable -> worker real -> resultado)
 // ============================================================================
@@ -703,6 +812,9 @@ function publicActivity(
     updatedAt: string;
     startedAt?: string;
     finishedAt?: string;
+    claimedBy?: string;
+    leaseExpiresAt?: number;
+    attempt?: number;
   },
   includeResult: boolean
 ) {
@@ -730,6 +842,9 @@ function publicActivity(
     updatedAt: row.updatedAt,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
+    ...(row.claimedBy !== undefined ? { claimedBy: row.claimedBy } : {}),
+    ...(row.leaseExpiresAt !== undefined ? { leaseExpiresAt: row.leaseExpiresAt } : {}),
+    ...(row.attempt !== undefined ? { attempt: row.attempt } : {}),
   };
 }
 
@@ -818,11 +933,18 @@ export const claimNextHarnessActivity = mutation({
     serverSecret: v.string(),
     tenantId: v.string(),
     harnessType: v.string(),
+    /** Identidad del worker, para lease y recuperación. */
+    workerId: v.optional(v.string()),
+    /** Duración del lease; si el worker muere, el barrido lo reencola. */
+    leaseMs: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
     requireSafeId(args.tenantId, "tenantId");
     if (!isHarnessType(args.harnessType)) throw new Error("Arnés no válido.");
+    const workerId = args.workerId ?? "worker";
+    requireSafeId(workerId, "workerId");
+    const leaseMs = Math.max(30_000, Math.min(args.leaseMs ?? 10 * 60_000, 60 * 60_000));
 
     const next = await ctx.db
       .query("harnessActivities")
@@ -831,14 +953,20 @@ export const claimNextHarnessActivity = mutation({
       )
       .order("asc")
       .first();
-    if (!next) return null;
+    if (!next || next.status !== "queued") return null;
 
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
+    const leaseExpiresAt = now + leaseMs;
+    const attempt = (next.attempt ?? 0) + 1;
+
     await ctx.db.patch(next._id, {
       status: "running",
       startedAt: nowIso,
       updatedAt: nowIso,
+      claimedBy: workerId,
+      leaseExpiresAt,
+      attempt,
     });
 
     await ctx.db.insert("orchestratorEvents", {
@@ -851,6 +979,9 @@ export const claimNextHarnessActivity = mutation({
         activityId: next.activityId,
         harnessType: next.harnessType,
         activity: next.activity,
+        workerId,
+        attempt,
+        leaseExpiresAt,
         isMock: false,
       },
       ack: true,
@@ -859,7 +990,18 @@ export const claimNextHarnessActivity = mutation({
       humanApprovalRequired: false,
     });
 
-    return publicActivity({ ...next, status: "running", startedAt: nowIso, updatedAt: nowIso }, false);
+    return publicActivity(
+      {
+        ...next,
+        status: "running",
+        startedAt: nowIso,
+        updatedAt: nowIso,
+        claimedBy: workerId,
+        leaseExpiresAt,
+        attempt,
+      },
+      false
+    );
   },
 });
 
@@ -872,19 +1014,32 @@ export const completeHarnessActivity = mutation({
     status: v.union(v.literal("completed"), v.literal("failed"), v.literal("blocked")),
     result: v.optional(v.any()),
     error: v.optional(v.string()),
+    /** Worker que completa; si no coincide con el claim, no se permite cerrar. */
+    workerId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
     requireSafeId(args.tenantId, "tenantId");
     requireSafeId(args.activityId, "activityId");
+    if (args.workerId !== undefined) requireSafeId(args.workerId, "workerId");
 
     const row = await ctx.db
       .query("harnessActivities")
       .withIndex("by_tenant_activity", (q) => q.eq("tenantId", args.tenantId).eq("activityId", args.activityId))
       .first();
     if (!row) throw new Error("Actividad no encontrada.");
+
+    // Idempotencia: un reintento del mismo worker no vuelve a cerrar ni a emitir eventos.
     if (row.status !== "running") {
+      if (row.status === args.status) {
+        return { ok: true as const, activityId: row.activityId, status: row.status, idempotent: true as const };
+      }
       throw new Error(`La actividad está en estado '${row.status}', no se puede cerrar.`);
+    }
+    if (args.workerId !== undefined && row.claimedBy !== undefined && row.claimedBy !== args.workerId) {
+      throw new Error(
+        `La actividad fue reclamada por '${row.claimedBy}', no por '${args.workerId}'.`
+      );
     }
 
     const resultJson = JSON.stringify(args.result ?? null);
@@ -902,6 +1057,8 @@ export const completeHarnessActivity = mutation({
       ...(error ? { error } : {}),
       updatedAt: nowIso,
       finishedAt: nowIso,
+      claimedBy: undefined,
+      leaseExpiresAt: undefined,
     });
 
     const eventType =
@@ -920,6 +1077,8 @@ export const completeHarnessActivity = mutation({
         status: args.status,
         summary: resultSummaryOf(args.result),
         error,
+        workerId: args.workerId ?? row.claimedBy ?? null,
+        attempt: row.attempt ?? 1,
         isMock: false,
       },
       ack: true,
@@ -928,7 +1087,126 @@ export const completeHarnessActivity = mutation({
       humanApprovalRequired: false,
     });
 
-    return { ok: true as const, activityId: row.activityId, status: args.status };
+    return { ok: true as const, activityId: row.activityId, status: args.status, idempotent: false as const };
+  },
+});
+
+/**
+ * Recupera actividades `running` cuyo lease venció (o que pertenecen al worker
+ * que se reinició). Las devuelve a `queued` y deja un `error.reported`
+ * `LEASE_EXPIRED` para que Runs conserve la traza. El claim atómico impide que
+ * dos workers ejecuten la misma actividad durante la recuperación.
+ */
+export const requeueExpiredActivities = mutation({
+  args: {
+    serverSecret: v.string(),
+    tenantId: v.string(),
+    /** Si se pasa, también reencola las reclamadas por este worker (reinicio). */
+    workerId: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeId(args.tenantId, "tenantId");
+    if (args.workerId !== undefined) requireSafeId(args.workerId, "workerId");
+
+    const take = Math.max(1, Math.min(args.limit ?? 100, 200));
+    const now = Date.now();
+    const rows = await ctx.db
+      .query("harnessActivities")
+      .withIndex("by_tenant_status", (q) => q.eq("tenantId", args.tenantId).eq("status", "running"))
+      .take(take);
+
+    let requeued = 0;
+    let blocked = 0;
+    for (const row of rows) {
+      const leaseExpiresAt =
+        row.leaseExpiresAt ??
+        (row.startedAt ? Date.parse(row.startedAt) + 10 * 60_000 : 0);
+      const expired = Number.isFinite(leaseExpiresAt) && leaseExpiresAt <= now;
+      const ownRestart = Boolean(args.workerId && row.claimedBy === args.workerId);
+      if (!expired && !ownRestart) continue;
+
+      const nowIso = new Date(now).toISOString();
+
+      // Solo las actividades conocidas de lectura se recuperan automáticamente.
+      // Escrituras o claves desconocidas se bloquean para revisión humana: no
+      // podemos saber si el efecto externo ya se aplicó antes de morir.
+      if (!isReadOnlyActivity(row.activity)) {
+        const reason =
+          `La actividad '${row.activity}' no está en la allowlist de lectura; ` +
+          `se interrumpió y no se reencola automáticamente. ` +
+          `Verifica el sistema externo y desbloquéala manualmente.`;
+        await ctx.db.patch(row._id, {
+          status: "blocked",
+          updatedAt: nowIso,
+          error: reason,
+          leaseExpiresAt: undefined,
+        });
+        await ctx.db.insert("orchestratorEvents", {
+          version: "v1.0",
+          tenantId: row.tenantId,
+          workspaceId: row.workspaceId,
+          runId: row.runId,
+          eventType: "activity.blocked",
+          payload: {
+            status: "blocked",
+            code: "RECOVERY_REQUIRES_HUMAN_REVIEW",
+            reason,
+            activityId: row.activityId,
+            harnessType: row.harnessType,
+            activity: row.activity,
+            workerId: row.claimedBy ?? null,
+            attempt: row.attempt ?? 1,
+            requiresHumanReview: true,
+            isMock: false,
+          },
+          ack: true,
+          idempotencyKey: `activity_${row.activityId}_blocked_${row.attempt ?? 1}`,
+          timestamp: now,
+          humanApprovalRequired: true,
+        });
+        blocked += 1;
+        continue;
+      }
+
+      await ctx.db.patch(row._id, {
+        status: "queued",
+        startedAt: undefined,
+        updatedAt: nowIso,
+        claimedBy: undefined,
+        leaseExpiresAt: undefined,
+        error: undefined,
+      });
+
+      await ctx.db.insert("orchestratorEvents", {
+        version: "v1.0",
+        tenantId: row.tenantId,
+        workspaceId: row.workspaceId,
+        runId: row.runId,
+        eventType: "error.reported",
+        payload: {
+          status: "FAILED",
+          code: "LEASE_EXPIRED",
+          reason: ownRestart
+            ? `El worker '${row.claimedBy}' se reinició; la actividad vuelve a la cola.`
+            : `El lease de '${row.claimedBy ?? "desconocido"}' venció; la actividad vuelve a la cola.`,
+          activityId: row.activityId,
+          harnessType: row.harnessType,
+          activity: row.activity,
+          workerId: row.claimedBy ?? null,
+          attempt: row.attempt ?? 1,
+          isMock: false,
+        },
+        ack: true,
+        idempotencyKey: `activity_${row.activityId}_lease_expired_${row.attempt ?? 1}`,
+        timestamp: now,
+        humanApprovalRequired: false,
+      });
+      requeued += 1;
+    }
+
+    return { ok: true as const, scanned: rows.length, requeued, blocked };
   },
 });
 
