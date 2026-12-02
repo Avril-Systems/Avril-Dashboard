@@ -38,6 +38,8 @@ export type InvokeExtensionInput = {
   toolId: string;
   args?: Record<string, unknown>;
   humanApproved?: boolean;
+  /** Marca eventos de ensayo simulado como isMock: true en Runs (default false). */
+  isMock?: boolean;
   /** Overrides opcionales para pruebas de aislamiento multi-tenant/workspace */
   tenantIdOverride?: string;
   workspaceIdOverride?: string;
@@ -495,6 +497,7 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
     tenantId: input.tenantIdOverride,
     workspaceId: input.workspaceIdOverride,
   });
+  const isMockRun = input.isMock === true;
   const requestId =
     input.requestId && isSafeId(input.requestId)
       ? input.requestId
@@ -531,7 +534,7 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
         agentKey: input.agentKey,
         harnessOrigin: authz?.harnessOrigin ?? null,
         codeUrl: authz?.codeUrl ?? null,
-        isMock: false,
+        isMock: isMockRun,
       },
       idempotencyKey: `ext_blocked_${input.runId}_${requestId}`,
       humanApprovalRequired: code === 'APPROVAL_REQUIRED',
@@ -575,7 +578,7 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
         codeUrl: authz.extension.codeUrl ?? null,
         requestId,
         provider: 'you.com',
-        isMock: false,
+        isMock: isMockRun,
       },
       idempotencyKey: `ext_blocked_${input.runId}_${requestId}`,
       humanApprovalRequired: false,
@@ -652,7 +655,7 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
         httpStatus: execResult.httpStatus,
         responseHash,
         credentialRef: credRef ?? 'NONE',
-        isMock: false,
+        isMock: isMockRun,
         sandbox: true,
         // Metadatos observables S01 para UI de Kevin (origen del arnés + enlace a código + salida)
         extensionId: ext.extensionId,
@@ -713,7 +716,7 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
         ...(typeof meta.httpStatus === 'number' ? { httpStatus: meta.httpStatus } : {}),
         ...(typeof meta.errorSource === 'string' ? { errorSource: meta.errorSource } : {}),
         ...(typeof meta.rpcCode === 'number' ? { rpcCode: meta.rpcCode } : {}),
-        isMock: false,
+        isMock: isMockRun,
       },
       idempotencyKey: `ext_err_${input.runId}_${requestId}`,
       humanApprovalRequired: false,
