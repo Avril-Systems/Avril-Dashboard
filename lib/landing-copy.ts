@@ -4,59 +4,114 @@ export const copy = {
   en: {
     brand: 'Avril',
     nav: {
-      product: 'Product',
-      opportunities: 'Opportunities',
-      blueprints: 'Blueprints',
-      pricing: 'Pricing',
+      landing: 'Landing',
+      opportunityEngine: 'Opportunity Engine',
       signIn: 'Sign in',
       signingIn: 'Signing in…',
     },
     hero: {
-      srTitle: 'Avril — Vibe Founding OS',
-      eyebrow: 'Vibe Founding OS',
-      title: 'From market signal to AI-operated company.',
+      srTitle: 'Avril — Agentic Business OS',
+      eyebrow: 'Agentic Business OS',
+      title: 'Every agent in your company. One office.',
       subtitle:
-        'Avril finds market-backed opportunities, turns them into business blueprints, and helps you deploy human-supervised agents to operate the company.',
-      ctaPrimary: 'Generate opportunities',
-      ctaSecondary: 'Build from my idea',
+        'Organize your agents into a team, direct what they work on, and keep every decision under human control. For companies you’re starting and companies already running.',
+      ctaPrimary: 'Open Avril',
+      ctaSecondary: 'How Avril works',
       techStack: [
-        { name: 'OpenClaw', version: 'Live' },
         { name: 'Human.tech', version: 'Identity' },
-        { name: '3-Swarm', version: 'Guardrails' },
+        { name: 'MCP', version: 'Interop' },
+        { name: 'ERC-8004', version: 'Agent registry' },
       ],
     },
     pillars: {
-      label: 'Three pillars',
-      title: 'Opportunity Engine → Blueprint → Managed Deploy',
+      label: 'The system',
+      title: 'Organize. Direct. Operate.',
+      items: [
+        {
+          title: 'Organize',
+          description:
+            'See your whole agent team in one place: roles, hierarchy, and who reports to whom, company by company.',
+          features: [
+            'One office per company',
+            'Roles and hierarchy',
+            'Native and external agents',
+            'Human authority at the root',
+          ],
+        },
+        {
+          title: 'Direct',
+          description:
+            'Set the intent, and let the orchestrator route the work — with approvals and guardrails on every sensitive move.',
+          features: [
+            'Strategic intentions',
+            'Orchestrator routing',
+            'Approvals and guardrails',
+            'Pause, reassign, or stop',
+          ],
+        },
+        {
+          title: 'Operate',
+          description:
+            'Follow every run, read what each agent produced, and bring in agents you already run somewhere else.',
+          features: ['Runs and traces', 'Activity results', 'External agents over MCP', 'Agent self-review'],
+        },
+      ],
+    },
+    doors: {
+      label: 'Who it’s for',
+      title: 'A new company or an existing one. Same office.',
+      items: [
+        {
+          title: 'Starting something new',
+          description:
+            'Avril stays with you from the first idea to a staffed office: define the offer, map the roles, and open the doors with a team of agents already in place.',
+          cta: 'Start from an idea',
+          href: '/start/idea',
+          primary: false,
+        },
+        {
+          title: 'Already running',
+          description:
+            'Bring the operation you already have. Put each function under an agent, direct the team from one office, and keep humans on every decision that matters.',
+          cta: 'Open Avril',
+          href: '/home',
+          primary: true,
+        },
+      ],
+    },
+    optional: {
+      label: 'Optional starting points',
+      title: 'You don’t have to arrive with an idea — or with a company.',
       items: [
         {
           title: 'Opportunity Engine',
-          description: 'Detect market signals and generate business opportunities worth exploring.',
-          features: [
-            'Market signal analysis',
-            'Opportunity scoring',
-            '3 blueprint previews',
-            'Founder fit',
-          ],
+          description: 'Scan market signals and surface business opportunities worth a closer look.',
+          cta: 'Explore opportunities',
+          href: '/get-started',
         },
         {
           title: 'Business Blueprint',
           description:
-            'Convert an idea or opportunity into a clear offer, audience, workflows, agents, tools, and launch plan.',
-          features: ['Offer and customer', 'Agent roles', 'Workflows and tools', 'Risks and costs'],
-        },
-        {
-          title: 'Managed Deploy',
-          description:
-            'Launch AI-operated workflows with human approval, monitoring, and an operator dashboard.',
-          features: [
-            'Human-supervised agents',
-            'Approval gates',
-            'Operator dashboard',
-            'Managed cloud',
-          ],
+            'Turn an opportunity or your own idea into an offer, an audience, and the agent roles needed to run it.',
+          cta: 'Build from my idea',
+          href: '/start/idea',
         },
       ],
+    },
+    heritage: {
+      eyebrow: 'How we got here',
+      title: 'Built while building companies.',
+      body:
+        'Avril started as a company generator: find the signal, write the blueprint, deploy the company. Building that deploy is what showed us the real work — running a team of agents day after day. Opportunity Engine and Business Blueprint are still here. The operating system is what came next.',
+      cta: 'Read the origin story',
+      href: '/opportunity-engine',
+    },
+    opportunityEngine: {
+      eyebrow: 'Opportunity Engine',
+      title: 'Back soon.',
+      body:
+        'We’re reorganizing this part of Avril’s story. The original company-building vision — market signals, business blueprints, managed deploy — will live here.',
+      back: 'Back to landing',
     },
     pricing: {
       label: 'Pricing',
@@ -72,23 +127,24 @@ export const copy = {
       ],
     },
     footerCta: {
-      eyebrow: 'Vibe Founding OS',
-      title: 'From market signal to AI-operated company.',
+      eyebrow: 'Agentic Business OS',
+      title: 'Open your office.',
       description:
-        'Generate opportunities, choose a blueprint, and launch with human-supervised agents and approval gates.',
-      ctaPrimary: 'Generate opportunities',
-      ctaSecondary: 'Build from my idea',
+        'Organize the team, set the direction, and keep humans on the decisions that matter.',
+      ctaPrimary: 'Open Avril',
+      ctaSecondary: 'Start from an idea',
     },
     footer: {
       tagline:
-        'Avril is a Vibe Founding OS for building AI-operated companies with human-supervised agents.',
+        'Avril is an Agentic Business OS: one office to organize, direct, and operate teams of agents.',
       groups: [
         {
           title: 'Product',
           links: [
-            { label: 'Opportunity Engine', href: '#pillars' },
-            { label: 'Business Blueprint', href: '#pillars' },
-            { label: 'Managed Deploy', href: '#pillars' },
+            { label: 'Agent Office', href: '#pillars' },
+            { label: 'Orchestration', href: '#pillars' },
+            { label: 'Runs', href: '#pillars' },
+            { label: 'Opportunity Engine', href: '/opportunity-engine' },
           ],
         },
         {
@@ -106,7 +162,7 @@ export const copy = {
           ],
         },
       ],
-      copyright: 'Avril — Vibe Founding OS. All rights reserved.',
+      copyright: 'Avril — Agentic Business OS. All rights reserved.',
     },
     flow: {
       backHome: 'Back to home',
@@ -254,58 +310,120 @@ export const copy = {
   es: {
     brand: 'Avril',
     nav: {
-      product: 'Producto',
-      opportunities: 'Oportunidades',
-      blueprints: 'Blueprints',
-      pricing: 'Precios',
+      landing: 'Inicio',
+      opportunityEngine: 'Motor de oportunidades',
       signIn: 'Iniciar sesión',
       signingIn: 'Iniciando sesión…',
     },
     hero: {
-      srTitle: 'Avril — Vibe Founding OS',
-      eyebrow: 'Vibe Founding OS',
-      title: 'De señal de mercado a empresa operada por IA.',
+      srTitle: 'Avril — Agentic Business OS',
+      eyebrow: 'Agentic Business OS',
+      title: 'Todos los agentes de tu empresa. Una oficina.',
       subtitle:
-        'Avril encuentra oportunidades respaldadas por señales de mercado, las convierte en blueprints de negocio y te ayuda a desplegar agentes supervisados por humanos.',
-      ctaPrimary: 'Generar oportunidades',
-      ctaSecondary: 'Construir desde mi idea',
+        'Organiza a tus agentes en un equipo, dirige en qué trabajan y mantén cada decisión bajo control humano. Para empresas que empiezas y empresas que ya operan.',
+      ctaPrimary: 'Abrir Avril',
+      ctaSecondary: 'Cómo funciona Avril',
       techStack: [
-        { name: 'OpenClaw', version: 'Live' },
-        { name: 'Human.tech', version: 'Identity' },
-        { name: '3-Swarm', version: 'Guardrails' },
+        { name: 'Human.tech', version: 'Identidad' },
+        { name: 'MCP', version: 'Interoperabilidad' },
+        { name: 'ERC-8004', version: 'Registro de agentes' },
       ],
     },
     pillars: {
-      label: 'Tres pilares',
-      title: 'Motor de oportunidades → Blueprint → Deploy gestionado',
+      label: 'El sistema',
+      title: 'Organiza. Dirige. Opera.',
       items: [
         {
-          title: 'Motor de oportunidades',
-          description: 'Detecta señales de mercado y genera oportunidades de negocio accionables.',
+          title: 'Organiza',
+          description:
+            'Ve todo tu equipo de agentes en un solo lugar: roles, jerarquía y quién reporta a quién, empresa por empresa.',
           features: [
-            'Análisis de señales',
-            'Score de oportunidad',
-            '3 previews de blueprint',
-            'Fit con el founder',
+            'Una oficina por empresa',
+            'Roles y jerarquía',
+            'Agentes nativos y externos',
+            'Autoridad humana en la raíz',
           ],
         },
         {
-          title: 'Blueprint de negocio',
+          title: 'Dirige',
           description:
-            'Convierte una idea u oportunidad en oferta, audiencia, workflows, agentes, herramientas y plan de lanzamiento.',
-          features: ['Oferta y cliente', 'Roles de agentes', 'Workflows y herramientas', 'Riesgos y costos'],
+            'Define la intención y deja que el orquestador reparta el trabajo, con aprobaciones y guardarraíles en cada movimiento sensible.',
+          features: [
+            'Intenciones estratégicas',
+            'Enrutamiento del orquestador',
+            'Aprobaciones y guardarraíles',
+            'Pausar, reasignar o detener',
+          ],
         },
         {
-          title: 'Deploy gestionado',
-          description: 'Lanza workflows operados por IA con aprobación humana, monitoreo y dashboard.',
+          title: 'Opera',
+          description:
+            'Sigue cada ejecución, lee lo que produjo cada agente y conecta agentes que ya corres en otro lado.',
           features: [
-            'Agentes supervisados',
-            'Approval gates',
-            'Dashboard operativo',
-            'Cloud gestionado',
+            'Ejecuciones y trazas',
+            'Resultados por actividad',
+            'Agentes externos vía MCP',
+            'Auto-revisión del agente',
           ],
         },
       ],
+    },
+    doors: {
+      label: 'Para quién es',
+      title: 'Una empresa nueva o una que ya existe. La misma oficina.',
+      items: [
+        {
+          title: 'Empezar algo nuevo',
+          description:
+            'Avril te acompaña desde la primera idea hasta una oficina con personal: define la oferta, mapea los roles y abre las puertas con un equipo de agentes ya en su sitio.',
+          cta: 'Empezar desde una idea',
+          href: '/start/idea',
+          primary: false,
+        },
+        {
+          title: 'Ya estás operando',
+          description:
+            'Trae la operación que ya tienes. Pon cada función bajo un agente, dirige al equipo desde una oficina y mantén a las personas en cada decisión que importa.',
+          cta: 'Abrir Avril',
+          href: '/home',
+          primary: true,
+        },
+      ],
+    },
+    optional: {
+      label: 'Puntos de partida opcionales',
+      title: 'No tienes que llegar con una idea — ni con una empresa.',
+      items: [
+        {
+          title: 'Motor de oportunidades',
+          description:
+            'Escanea señales de mercado y saca a la luz oportunidades de negocio que merecen una mirada más de cerca.',
+          cta: 'Explorar oportunidades',
+          href: '/get-started',
+        },
+        {
+          title: 'Business Blueprint',
+          description:
+            'Convierte una oportunidad o tu propia idea en una oferta, una audiencia y los roles de agentes necesarios para operarla.',
+          cta: 'Construir desde mi idea',
+          href: '/start/idea',
+        },
+      ],
+    },
+    heritage: {
+      eyebrow: 'Cómo llegamos aquí',
+      title: 'Construido construyendo empresas.',
+      body:
+        'Avril empezó como un generador de empresas: encontrar la señal, escribir el blueprint, desplegar la empresa. Construir ese despliegue fue lo que nos mostró el trabajo real: dirigir un equipo de agentes todos los días. El Motor de oportunidades y el Business Blueprint siguen aquí. El sistema operativo es lo que vino después.',
+      cta: 'Leer la historia de origen',
+      href: '/opportunity-engine',
+    },
+    opportunityEngine: {
+      eyebrow: 'Motor de oportunidades',
+      title: 'Vuelve próximamente.',
+      body:
+        'Estamos reorganizando esta parte de la historia de Avril. Aquí vivirá la visión original de construir empresas: señales de mercado, business blueprints y deploy gestionado.',
+      back: 'Volver al inicio',
     },
     pricing: {
       label: 'Precios',
@@ -321,23 +439,24 @@ export const copy = {
       ],
     },
     footerCta: {
-      eyebrow: 'Vibe Founding OS',
-      title: 'De señal de mercado a empresa operada por IA.',
+      eyebrow: 'Agentic Business OS',
+      title: 'Abre tu oficina.',
       description:
-        'Genera oportunidades, elige un blueprint y lanza con agentes supervisados por humanos y approval gates.',
-      ctaPrimary: 'Generar oportunidades',
-      ctaSecondary: 'Construir desde mi idea',
+        'Organiza al equipo, marca la dirección y mantén a las personas en las decisiones que importan.',
+      ctaPrimary: 'Abrir Avril',
+      ctaSecondary: 'Empezar desde una idea',
     },
     footer: {
       tagline:
-        'Avril es un Vibe Founding OS para crear empresas operadas por IA con agentes supervisados por humanos.',
+        'Avril es un Agentic Business OS: una oficina para organizar, dirigir y operar equipos de agentes.',
       groups: [
         {
           title: 'Producto',
           links: [
-            { label: 'Motor de oportunidades', href: '#pillars' },
-            { label: 'Blueprint de negocio', href: '#pillars' },
-            { label: 'Deploy gestionado', href: '#pillars' },
+            { label: 'Agent Office', href: '#pillars' },
+            { label: 'Orquestación', href: '#pillars' },
+            { label: 'Runs', href: '#pillars' },
+            { label: 'Motor de oportunidades', href: '/opportunity-engine' },
           ],
         },
         {
@@ -355,7 +474,7 @@ export const copy = {
           ],
         },
       ],
-      copyright: 'Avril — Vibe Founding OS. Todos los derechos reservados.',
+      copyright: 'Avril — Agentic Business OS. Todos los derechos reservados.',
     },
     flow: {
       backHome: 'Volver al inicio',
