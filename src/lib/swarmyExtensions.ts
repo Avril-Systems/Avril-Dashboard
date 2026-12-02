@@ -497,7 +497,7 @@ export async function invokeExtensionCapability(input: InvokeExtensionInput): Pr
     tenantId: input.tenantIdOverride,
     workspaceId: input.workspaceIdOverride,
   });
-  const isMockRun = input.isMock === true;
+  const isMockRun = input.isMock === true || process.env.SWARMY_DRYRUN_MOCK === 'true';
   const requestId =
     input.requestId && isSafeId(input.requestId)
       ? input.requestId

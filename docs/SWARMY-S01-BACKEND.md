@@ -41,3 +41,10 @@ Ejecuta:
 node script/demo/swarmy-s01-chat-youcom-dryrun.mjs
 
 Verifica 0 llamadas externas a You.com, 0 escrituras en Convex staging, el ciclo completo de /api/chat/respond (turno 1 invoke_extension -> MCP simulado -> turno 2 respuesta final) y el evento en Runs con isMock: true (hasMock: true, hasReal: false).
+
+## Ensayo simulado aislado (Chat -> You.com MCP -> Respuesta -> Runs con isMock: true)
+
+Ejecuta:
+node script/demo/swarmy-s01-chat-youcom-dryrun.mjs
+
+Verifica 0 llamadas externas a You.com, 0 escrituras en Convex staging, el ciclo completo de /api/chat/respond (turno 1 invoke_extension -> MCP simulado -> turno 2 respuesta final) y el evento en Runs con isMock: true (hasMock: true, hasReal: false).

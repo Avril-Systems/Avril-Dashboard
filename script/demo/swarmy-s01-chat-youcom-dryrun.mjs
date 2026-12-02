@@ -36,6 +36,20 @@ registerHooks({
         `,
       };
     }
+    if (specifier.endsWith('.json')) {
+      const jsonTarget = specifier.startsWith('@/')
+        ? new URL(specifier.slice(2), repoRoot)
+        : context.parentURL
+          ? new URL(specifier, context.parentURL)
+          : null;
+      if (jsonTarget && fs.existsSync(fileURLToPath(jsonTarget))) {
+        const jsonText = fs.readFileSync(fileURLToPath(jsonTarget), 'utf8');
+        return {
+          shortCircuit: true,
+          url: 'data:text/javascript,' + encodeURIComponent('export default ' + jsonText),
+        };
+      }
+    }
     if (context.parentURL && context.parentURL.includes('/node_modules/')) {
       return nextResolve(specifier, context);
     }
@@ -51,8 +65,13 @@ registerHooks({
   },
 });
 
-// Entorno aislado local: 0 escrituras a Convex staging y 0 llamadas reales a You.com
+// Aislamiento total local: 0 escrituras a Convex staging y 0 llamadas reales a You.com
+process.env.DASHBOARD_APP_TOKEN = 'dryrun_dashboard_token_local_only';
+process.env.SWARMY_DRYRUN_MOCK = 'true';
+process.env.NEXT_PUBLIC_CONVEX_URL = 'https://dryrun-convex.local';
+process.env.CONVEX_URL = 'https://dryrun-convex.local';
 process.env.SWARMY_CONVEX_URL = 'https://dryrun-convex.local';
+process.env.CONVEX_SERVER_SECRET = 'dryrun_secret_local_only_1234567890';
 process.env.SWARMY_CONVEX_SERVER_SECRET = 'dryrun_secret_local_only_1234567890';
 process.env.SWARMY_TENANT_ID = 'tenant_swarmy_dryrun';
 process.env.SWARMY_WORKSPACE_ID = 'ws_swarmy_dryrun';
@@ -76,37 +95,52 @@ const expectedRunId = `run_chat_${sessionId}`;
 let inferenceTurn = 0;
 let simulatedMcpCalls = 0;
 
-// Stub en memoria de Convex (ninguna peticion sale de la maquina)
-ConvexHttpClient.prototype.query = async () => ({
-  authorized: true,
-  effectiveCredentialRef: null,
-  extension: {
-    ...DEFAULT_W46_EXTENSIONS.find((e) => e.extensionId === 'ext-valeria-youcom'),
-    isMock: true,
-  },
-});
-
-ConvexHttpClient.prototype.mutation = async (_fn, args) => {
-  const eventId = `evt_dryrun_${recordedEvents.length + 1}`;
-  recordedEvents.push({
-    _id: eventId,
-    _creationTime: Date.now(),
-    runId: args.runId,
-    eventType: args.eventType,
-    payload: { ...args.payload, isMock: true },
-    idempotencyKey: args.idempotencyKey,
-    humanApprovalRequired: args.humanApprovalRequired,
-  });
-  return { eventId };
+ConvexHttpClient.prototype.query = async (_fn, args = {}) => {
+  if (args && typeof args === 'object' && 'extensionId' in args) {
+    return {
+      authorized: true,
+      effectiveCredentialRef: null,
+      extension: DEFAULT_W46_EXTENSIONS.find((e) => e.extensionId === 'ext-valeria-youcom'),
+    };
+  }
+  if (args && typeof args === 'object' && 'agentKey' in args) { return DEFAULT_W46_EXTENSIONS.map((ext) => ({ ...ext, enabled: true })); }
+  return [];
 };
 
-// Stub de fetch: intercepta unicamente inferencia simulada; bloquea cualquier red externa (incluido api.you.com)
+ConvexHttpClient.prototype.mutation = async (_fn, args = {}) => {
+  if (args && typeof args === 'object' && 'eventType' in args && 'runId' in args) {
+    const eventId = `evt_dryrun_${recordedEvents.length + 1}`;
+    recordedEvents.push({
+      _id: eventId,
+      _creationTime: Date.now(),
+      runId: args.runId,
+      eventType: args.eventType,
+      payload: args.payload,
+      idempotencyKey: args.idempotencyKey,
+      humanApprovalRequired: args.humanApprovalRequired,
+    });
+    return { eventId };
+  }
+  if (args && typeof args === 'object' && 'sessionId' in args && 'agentKey' in args && !('tool' in args)) {
+    return {
+      chatId: `chat_${sessionId}`,
+      agent: {
+        agentKey: 'orchestrator',
+        name: 'Avril Orquestador',
+        role: 'orchestrator',
+        meta: { kind: 'orchestrator', authorized: true },
+      },
+    };
+  }
+  return { ok: true };
+};
+
 const origFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const target = String(url);
   if (target.startsWith('https://dryrun-inference.local/')) {
     inferenceTurn += 1;
-    const body = JSON.parse(String(init?.body ?? '{}'));
+    const rawBody = String(init?.body ?? '{}');
     if (inferenceTurn === 1) {
       return new Response(
         JSON.stringify({
@@ -115,7 +149,7 @@ globalThis.fetch = async (url, init) => {
               message: {
                 role: 'assistant',
                 content:
-                  'Voy a consultar You.com en modo simulado.\n```tool\n{"tool":"invoke_extension","args":{"extensionId":"ext-valeria-youcom","toolId":"you_search","args":{"query":"estado arquitectura Avril Swarmy S01"}}}\n```',
+                  'Consultando You.com en modo simulado.\n```tool\n{"tool":"invoke_extension","arguments":{"extensionId":"ext-valeria-youcom","toolId":"you_search","input":{"query":"estado arquitectura Avril Swarmy S01"}}}\n```',
               },
             },
           ],
@@ -124,8 +158,7 @@ globalThis.fetch = async (url, init) => {
       );
     }
 
-    const lastMsg = body.messages?.[body.messages.length - 1]?.content ?? '';
-    assert.match(lastMsg, /Resultado simulado de You\.com MCP Free/);
+    assert.match(rawBody, /Resultado simulado de You\.com MCP Free/);
     return new Response(
       JSON.stringify({
         choices: [
@@ -145,7 +178,6 @@ globalThis.fetch = async (url, init) => {
   throw new Error(`BLOQUEADO_EN_DRYRUN: intento de salida de red hacia ${target}`);
 };
 
-// Transporte MCP simulado registrado en el punto unico sharedMcpExecutor
 registerSharedMcpExecutor(async (params) => {
   simulatedMcpCalls += 1;
   assert.equal(params.endpointUrl, 'https://api.you.com/mcp/free');
@@ -170,26 +202,25 @@ registerSharedMcpExecutor(async (params) => {
 try {
   const req = new Request('http://localhost:3000/api/chat/respond', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      'x-dashboard-token': 'dryrun_dashboard_token_local_only',
+    },
     body: JSON.stringify({
       sessionId,
       agentKey: 'orchestrator',
-      messages: [
-        {
-          role: 'user',
-          content: 'Busca informacion sobre el estado de Avril Swarmy S01 (ensayo simulado).',
-        },
-      ],
+      model: 'openai',
+      message: 'Busca informacion sobre el estado de Avril Swarmy S01 (ensayo simulado).',
     }),
   });
 
   const res = await POST(req);
   const json = await res.json();
 
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 200, `HTTP inesperado: ${res.status} ${JSON.stringify(json)}`);
   assert.equal(inferenceTurn, 2, 'Debe completar ambos turnos de inferencia (herramienta + respuesta final)');
   assert.equal(simulatedMcpCalls, 1, 'Debe invocar exactamente una vez el transporte MCP simulado');
-  assert.match(json.reply ?? json.text ?? '', /Segun la consulta simulada en You\.com MCP Free/);
+  assert.match(json.reply ?? '', /Segun la consulta simulada en You\.com MCP Free/);
 
   assert.equal(recordedEvents.length, 1);
   const ev = recordedEvents[0];
@@ -206,8 +237,24 @@ try {
   assert.equal(runs[0].hasReal, false);
 
   console.log('PASS: Ensayo simulado E2E /api/chat/respond -> invoke_extension -> respuesta final -> Runs (isMock: true)');
-  console.log(JSON.stringify({ runId: ev.runId, eventType: ev.eventType, isMock: ev.payload.isMock, provider: ev.payload.provider, inferenceTurns: inferenceTurn, simulatedMcpCalls }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        runId: ev.runId,
+        eventType: ev.eventType,
+        isMock: ev.payload.isMock,
+        provider: ev.payload.provider,
+        inferenceTurns: inferenceTurn,
+        simulatedMcpCalls,
+      },
+      null,
+      2
+    )
+  );
 } finally {
+  delete process.env.SWARMY_DRYRUN_MOCK;
   globalThis.fetch = origFetch;
   registerSharedMcpExecutor(dispatchSharedMcp);
 }
+
+
