@@ -1,14 +1,32 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Building2, RefreshCw, TriangleAlert } from 'lucide-react';
+import {
+  ArrowDownAZ,
+  ArrowUpRight,
+  Building2,
+  Clock,
+  RefreshCw,
+  Search,
+  SearchX,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import { Eyebrow } from '@/components/patterns/eyebrow';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { CosmicButton } from '@/components/ui/cosmic-button';
 import { MarketingBrandButton } from '@/components/marketing/marketing-brand-button';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { homeCopy, type HomeCopy, type HomeLanguage } from '@/lib/home-copy';
+import {
+  filterOrganizations,
+  organizationName,
+  sortOrganizations,
+  type OrganizationSummary,
+  type SortKey,
+  type StatusFilter,
+} from '@/lib/home-organizations';
 import { cn } from '@/lib/utils';
 import { ORCHESTRATION_DEMO_SHARED_ORG } from '@/src/lib/orchestrationDemoScope';
 
@@ -17,22 +35,20 @@ const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 const CREATE_ORGANIZATION_HREF = '/start';
 const LANGUAGE_STORAGE_KEY = 'avril.home.language';
 
-type OrganizationSummary = {
-  _id: string;
-  companyName?: string;
-  chatTitle?: string;
-  status?: string;
-  agentCount?: number;
-  updatedAt?: string;
-};
+const STATUS_FILTERS: Array<{
+  key: StatusFilter;
+  labelKey: 'filterAll' | 'filterActive' | 'filterPending' | 'filterFailed';
+}> = [
+  { key: 'all', labelKey: 'filterAll' },
+  { key: 'active', labelKey: 'filterActive' },
+  { key: 'pending', labelKey: 'filterPending' },
+  { key: 'failed', labelKey: 'filterFailed' },
+];
 
-function companyLabel(org: OrganizationSummary, untitled: string) {
-  const raw = org.companyName?.trim() || org.chatTitle?.trim() || '';
-  if (!raw) return untitled;
-  // Older rows still carry Venice template titles ("# Agent brief …").
-  if (/^#?\s*agent\s*brief\b/i.test(raw)) return untitled;
-  return raw;
-}
+const SORT_OPTIONS: Array<{ key: SortKey; labelKey: 'sortUpdated' | 'sortName' }> = [
+  { key: 'updated', labelKey: 'sortUpdated' },
+  { key: 'name', labelKey: 'sortName' },
+];
 
 function statusLabel(t: HomeCopy, status?: string) {
   if (!status) return '—';
@@ -82,7 +98,7 @@ function OrganizationCard({
             <Building2 size={17} className="text-brand" aria-hidden />
           </div>
           <h3 className={cn(avrilTypography.card, 'truncate text-base text-foreground')}>
-            {companyLabel(org, t.untitled)}
+            {organizationName(org, t.untitled)}
           </h3>
         </div>
         <span
@@ -137,12 +153,123 @@ function LoadingState({ t }: { t: HomeCopy }) {
   );
 }
 
+function HomeToolbar({
+  t,
+  query,
+  onQueryChange,
+  status,
+  onStatusChange,
+  sortKey,
+  onSortChange,
+}: {
+  t: HomeCopy;
+  query: string;
+  onQueryChange: (value: string) => void;
+  status: StatusFilter;
+  onStatusChange: (value: StatusFilter) => void;
+  sortKey: SortKey;
+  onSortChange: (value: SortKey) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="relative w-full lg:max-w-xs">
+        <Search
+          size={15}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+        <label htmlFor="organization-search" className="sr-only">
+          {t.searchPlaceholder}
+        </label>
+        <input
+          id="organization-search"
+          type="text"
+          inputMode="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder={t.searchPlaceholder}
+          className="w-full rounded-full border border-border/70 bg-surface/60 py-2 pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-brand/50 focus:outline-none focus:ring-2 focus:ring-brand/20"
+        />
+        {query.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onQueryChange('')}
+            aria-label={t.clearSearch}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <X size={14} aria-hidden />
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between lg:justify-end">
+        <div
+          role="group"
+          aria-label={t.filtersLabel}
+          className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:mx-0 sm:pb-0"
+        >
+          {STATUS_FILTERS.map((filter) => (
+            <button
+              key={filter.key}
+              type="button"
+              aria-pressed={status === filter.key}
+              onClick={() => onStatusChange(filter.key)}
+              className={cn(
+                'shrink-0 rounded-full border px-3 py-1.5 font-heading text-xs transition-colors',
+                status === filter.key
+                  ? 'border-brand/40 bg-brand/15 text-brand'
+                  : 'border-border/70 bg-surface/60 text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t[filter.labelKey]}
+            </button>
+          ))}
+        </div>
+
+        <div
+          role="group"
+          aria-label={t.sortLabel}
+          className="inline-flex w-fit items-center gap-0.5 rounded-full border border-border/70 bg-surface/60 p-0.5 text-xs"
+        >
+          {SORT_OPTIONS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={sortKey === option.key}
+              onClick={() => onSortChange(option.key)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors',
+                sortKey === option.key
+                  ? 'bg-brand/20 text-brand'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {option.key === 'updated' ? (
+                <Clock size={12} aria-hidden />
+              ) : (
+                <ArrowDownAZ size={12} aria-hidden />
+              )}
+              {t[option.labelKey]}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function HomeView() {
   const [language, setLanguage] = useState<HomeLanguage>('en');
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortKey, setSortKey] = useState<SortKey>('updated');
 
   const t = homeCopy[language];
 
@@ -201,26 +328,49 @@ export function HomeView() {
     };
   }, [reloadKey]);
 
+  // All filtering and sorting happens in memory over the already-loaded list.
+  const visibleOrganizations = useMemo(() => {
+    const filtered = filterOrganizations(organizations, {
+      query,
+      status: statusFilter,
+      untitled: t.untitled,
+    });
+    return sortOrganizations(filtered, {
+      key: sortKey,
+      locale: language === 'es' ? 'es' : 'en',
+      untitled: t.untitled,
+    });
+  }, [organizations, query, statusFilter, sortKey, language, t.untitled]);
+
+  const clearFilters = useCallback(() => {
+    setQuery('');
+    setStatusFilter('all');
+  }, []);
+
   const showInitialLoading = loading && organizations.length === 0;
   const showErrorState = Boolean(error) && !loading && organizations.length === 0;
   const showEmptyState = !loading && !error && organizations.length === 0;
-  const countLabel = organizations.length === 1 ? t.organization : t.organizations;
+  const hasOrganizations = organizations.length > 0;
+  const hasMatches = visibleOrganizations.length > 0;
+
+  const total = organizations.length;
+  const visibleCount = visibleOrganizations.length;
+  const noun = (count: number) => (count === 1 ? t.organization : t.organizations);
+  const resultsLabel =
+    visibleCount === total
+      ? `${total} ${noun(total)}`
+      : `${visibleCount} ${t.of} ${total} ${noun(total)}`;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 pb-10 font-sans">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-2">
           <Eyebrow>{t.eyebrow}</Eyebrow>
           <h1 className={cn(avrilTypography.display, 'text-2xl md:text-3xl')}>{t.title}</h1>
           <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">{t.subtitle}</p>
-          {!loading && !error && organizations.length > 0 && (
-            <p className="text-[11px] text-muted-foreground">
-              {organizations.length} {countLabel}
-            </p>
-          )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="inline-flex rounded-full border border-border/70 bg-surface/60 p-0.5 text-xs">
             {(['en', 'es'] as const).map((code) => (
               <button
@@ -250,7 +400,9 @@ export function HomeView() {
             <RefreshCw size={15} className={cn(loading && 'animate-spin')} aria-hidden />
           </button>
 
-          <CosmicButton href={CREATE_ORGANIZATION_HREF}>{t.create}</CosmicButton>
+          <CosmicButton href={CREATE_ORGANIZATION_HREF} className="w-full sm:w-auto">
+            {t.create}
+          </CosmicButton>
         </div>
       </header>
 
@@ -260,7 +412,7 @@ export function HomeView() {
         </p>
       )}
 
-      {error && organizations.length > 0 && (
+      {error && hasOrganizations && (
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
           {t.errorTitle} · {error}
         </p>
@@ -296,11 +448,42 @@ export function HomeView() {
         </GlassPanel>
       )}
 
-      {organizations.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {organizations.map((org) => (
-            <OrganizationCard key={org._id} org={org} t={t} language={language} />
-          ))}
+      {hasOrganizations && (
+        <div className="space-y-4">
+          <HomeToolbar
+            t={t}
+            query={query}
+            onQueryChange={setQuery}
+            status={statusFilter}
+            onStatusChange={setStatusFilter}
+            sortKey={sortKey}
+            onSortChange={setSortKey}
+          />
+
+          <p className="text-[11px] text-muted-foreground" aria-live="polite">
+            {resultsLabel}
+          </p>
+
+          {hasMatches ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {visibleOrganizations.map((org) => (
+                <OrganizationCard key={org._id} org={org} t={t} language={language} />
+              ))}
+            </div>
+          ) : (
+            <GlassPanel className="flex flex-col items-center gap-4 px-6 py-12 text-center">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-raised">
+                <SearchX size={18} className="text-brand" aria-hidden />
+              </div>
+              <div className="space-y-2">
+                <h2 className={cn(avrilTypography.section, 'text-lg')}>{t.noMatchesTitle}</h2>
+                <p className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground">
+                  {t.noMatchesBody}
+                </p>
+              </div>
+              <MarketingBrandButton label={t.clearFilters} onClick={clearFilters} motion="calm" />
+            </GlassPanel>
+          )}
         </div>
       )}
     </div>

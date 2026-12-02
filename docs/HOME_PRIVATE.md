@@ -8,6 +8,10 @@ Implementado en `feat/ux-redesign`, local, sin deploy.
 - **Mis organizaciones** — tarjetas con nombre, estado, número de agentes y última actualización.
 - **Abrir organización** → `/agents/office?sessionId=<id>` (ruta existente).
 - **Crear organización** → `/start` (flujo de fundador: idea u oportunidad).
+- **Buscador por nombre**, **filtros por estado** (Todas / Activas / Pendientes / Fallidas) y **orden**
+  por última actualización o nombre.
+- **Número de resultados** (`N organizaciones` o `N de M`) y **estado de "sin coincidencias"**
+  con acción para limpiar filtros.
 - Estados de **carga** (skeleton), **vacío** y **error** (con reintento, y banner si falla un refresco).
 - Toggle **ES/EN** con persistencia en `localStorage` (`avril.home.language`).
 
@@ -16,6 +20,19 @@ Implementado en `feat/ux-redesign`, local, sin deploy.
 `GET /api/orchestration/sessions?limit=50` con `x-dashboard-token`.
 Campos usados: `_id`, `companyName` / `chatTitle`, `status`, `agentCount`, `updatedAt`.
 Es la misma consulta que ya usa Agent Office; no se añadió backend.
+
+## Buscador, filtros y orden
+
+Todo ocurre en memoria sobre la lista ya cargada (`lib/home-organizations.ts`), sin consultas nuevas:
+
+- Búsqueda por nombre, insensible a mayúsculas y acentos (`Avril` encuentra `Ávril`).
+- `Pendientes` agrupa `queued` y `spawning`; `Activas` = `active`; `Fallidas` = `failed`.
+  `completed` solo aparece bajo `Todas` (no se pidió un chip propio).
+- Orden por `updatedAt` descendente o por nombre con `Intl.Collator` (acentos quedan adyacentes).
+- El recuento refleja el resultado filtrado; si no hay coincidencias se muestra un estado propio
+  distinto del vacío real.
+
+Lógica verificada con un script temporal de Node (14 casos: búsqueda, estados, combinaciones, orden, fallback de nombre).
 
 ## Bloqueos (requieren backend nuevo)
 
