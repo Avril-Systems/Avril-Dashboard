@@ -28,7 +28,6 @@ export const avrilHeatmapPalette = [
 
 export const avrilTechStack = [
   { name: 'Human.tech', version: 'Identity' },
-  { name: 'MCP', version: 'Interop' },
   { name: 'ERC-8004', version: 'Agent registry' },
 ] as const;
 

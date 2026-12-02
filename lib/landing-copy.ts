@@ -14,14 +14,17 @@ export const copy = {
       eyebrow: 'Agentic Business OS',
       title: 'Every agent in your company. One office.',
       subtitle:
-        'Organize your agents into a team, direct what they work on, and keep every decision under human control. For companies you’re starting and companies already running.',
+        'Direct the business, not the chat. Set the objectives, divide the work, and coordinate the agents that carry it out — with people on every decision that matters.',
       ctaPrimary: 'Open Avril',
       ctaSecondary: 'How Avril works',
       techStack: [
         { name: 'Human.tech', version: 'Identity' },
-        { name: 'MCP', version: 'Interop' },
         { name: 'ERC-8004', version: 'Agent registry' },
       ],
+    },
+    status: {
+      available: 'Available',
+      inDevelopment: 'In development',
     },
     pillars: {
       label: 'The system',
@@ -30,30 +33,62 @@ export const copy = {
         {
           title: 'Organize',
           description:
-            'See your whole agent team in one place: roles, hierarchy, and who reports to whom, company by company.',
+            'One office per company: the functions you staff, the agents that fill them, and who reports to whom.',
           features: [
-            'One office per company',
-            'Roles and hierarchy',
-            'Native and external agents',
-            'Human authority at the root',
+            { label: 'One office per company', status: 'live' },
+            { label: 'Roles and reporting lines', status: 'live' },
+            { label: 'Four functions ready to staff', status: 'live' },
+            { label: 'Department teams and hierarchy', status: 'soon' },
           ],
         },
         {
           title: 'Direct',
           description:
-            'Set the intent, and let the orchestrator route the work — with approvals and guardrails on every sensitive move.',
+            'Set the strategic intention, turn it into objectives per function, and keep the team aligned — with approvals and guardrails on every sensitive move.',
           features: [
-            'Strategic intentions',
-            'Orchestrator routing',
-            'Approvals and guardrails',
-            'Pause, reassign, or stop',
+            { label: 'Strategic intention', status: 'live' },
+            { label: 'Objectives per function', status: 'live' },
+            { label: 'Approvals and guardrails', status: 'live' },
+            { label: 'Department-level delegation', status: 'soon' },
           ],
         },
         {
           title: 'Operate',
           description:
-            'Follow every run, read what each agent produced, and bring in agents you already run somewhere else.',
-          features: ['Runs and traces', 'Activity results', 'External agents over MCP', 'Agent self-review'],
+            'Follow every run end to end, read what each agent produced, and review how the team is doing.',
+          features: [
+            { label: 'Runs, handoffs and traces', status: 'live' },
+            { label: 'Agent self-review', status: 'live' },
+            { label: 'Organizational memory', status: 'soon' },
+            { label: 'Team evaluation', status: 'soon' },
+          ],
+        },
+      ],
+    },
+    layers: {
+      label: 'Three layers',
+      title: 'Organizational intelligence, individual intelligence, infrastructure.',
+      items: [
+        {
+          name: 'Dashboard',
+          role: 'Organizational intelligence',
+          description:
+            'The office you direct from: the team, the objectives, the runs, and the decisions waiting on a person.',
+          status: 'live',
+        },
+        {
+          name: 'Harnesses',
+          role: 'Individual intelligence',
+          description:
+            'Each agent is a harness with its own mission, tools and lessons — and it states how it knows what it knows.',
+          status: 'live',
+        },
+        {
+          name: 'Lab',
+          role: 'Infrastructure',
+          description:
+            'Where agents are provisioned and run: environments, runtime and deployment.',
+          status: 'soon',
         },
       ],
     },
@@ -108,9 +143,10 @@ export const copy = {
     },
     opportunityEngine: {
       eyebrow: 'Opportunity Engine',
-      title: 'Back soon.',
-      body:
-        'We’re reorganizing this part of Avril’s story. The original company-building vision — market signals, business blueprints, managed deploy — will live here.',
+      title: 'Where Avril started.',
+      intro:
+        'Before the office, Avril was a company generator. These are the two starting points from that chapter.',
+      note: 'The full origin story is still being organized. Back soon.',
       back: 'Back to landing',
     },
     pricing: {
@@ -144,6 +180,7 @@ export const copy = {
             { label: 'Agent Office', href: '#pillars' },
             { label: 'Orchestration', href: '#pillars' },
             { label: 'Runs', href: '#pillars' },
+            { label: 'Lab', href: '#layers' },
             { label: 'Opportunity Engine', href: '/opportunity-engine' },
           ],
         },
@@ -320,14 +357,17 @@ export const copy = {
       eyebrow: 'Agentic Business OS',
       title: 'Todos los agentes de tu empresa. Una oficina.',
       subtitle:
-        'Organiza a tus agentes en un equipo, dirige en qué trabajan y mantén cada decisión bajo control humano. Para empresas que empiezas y empresas que ya operan.',
+        'Dirige el negocio, no el chat. Define los objetivos, reparte el trabajo y coordina a los agentes que lo ejecutan — con personas en cada decisión que importa.',
       ctaPrimary: 'Abrir Avril',
       ctaSecondary: 'Cómo funciona Avril',
       techStack: [
         { name: 'Human.tech', version: 'Identidad' },
-        { name: 'MCP', version: 'Interoperabilidad' },
         { name: 'ERC-8004', version: 'Registro de agentes' },
       ],
+    },
+    status: {
+      available: 'Disponible',
+      inDevelopment: 'En desarrollo',
     },
     pillars: {
       label: 'El sistema',
@@ -336,35 +376,62 @@ export const copy = {
         {
           title: 'Organiza',
           description:
-            'Ve todo tu equipo de agentes en un solo lugar: roles, jerarquía y quién reporta a quién, empresa por empresa.',
+            'Una oficina por empresa: las funciones que cubres, los agentes que las ocupan y quién reporta a quién.',
           features: [
-            'Una oficina por empresa',
-            'Roles y jerarquía',
-            'Agentes nativos y externos',
-            'Autoridad humana en la raíz',
+            { label: 'Una oficina por empresa', status: 'live' },
+            { label: 'Roles y líneas de reporte', status: 'live' },
+            { label: 'Cuatro funciones listas para cubrir', status: 'live' },
+            { label: 'Equipos y jerarquía por departamento', status: 'soon' },
           ],
         },
         {
           title: 'Dirige',
           description:
-            'Define la intención y deja que el orquestador reparta el trabajo, con aprobaciones y guardarraíles en cada movimiento sensible.',
+            'Define la intención estratégica, conviértela en objetivos por función y mantén al equipo alineado — con aprobaciones y guardarraíles en cada movimiento sensible.',
           features: [
-            'Intenciones estratégicas',
-            'Enrutamiento del orquestador',
-            'Aprobaciones y guardarraíles',
-            'Pausar, reasignar o detener',
+            { label: 'Intención estratégica', status: 'live' },
+            { label: 'Objetivos por función', status: 'live' },
+            { label: 'Aprobaciones y guardarraíles', status: 'live' },
+            { label: 'Delegación por departamento', status: 'soon' },
           ],
         },
         {
           title: 'Opera',
           description:
-            'Sigue cada ejecución, lee lo que produjo cada agente y conecta agentes que ya corres en otro lado.',
+            'Sigue cada ejecución de principio a fin, lee lo que produjo cada agente y revisa cómo va el equipo.',
           features: [
-            'Ejecuciones y trazas',
-            'Resultados por actividad',
-            'Agentes externos vía MCP',
-            'Auto-revisión del agente',
+            { label: 'Ejecuciones, handoffs y trazas', status: 'live' },
+            { label: 'Auto-revisión del agente', status: 'live' },
+            { label: 'Memoria organizacional', status: 'soon' },
+            { label: 'Evaluación del equipo', status: 'soon' },
           ],
+        },
+      ],
+    },
+    layers: {
+      label: 'Tres capas',
+      title: 'Inteligencia organizacional, inteligencia individual, infraestructura.',
+      items: [
+        {
+          name: 'Dashboard',
+          role: 'Inteligencia organizacional',
+          description:
+            'La oficina desde la que diriges: el equipo, los objetivos, las ejecuciones y las decisiones que esperan a una persona.',
+          status: 'live',
+        },
+        {
+          name: 'Harnesses',
+          role: 'Inteligencia individual',
+          description:
+            'Cada agente es un arnés con su misión, sus herramientas y sus lecciones — y declara cómo sabe lo que sabe.',
+          status: 'live',
+        },
+        {
+          name: 'Lab',
+          role: 'Infraestructura',
+          description:
+            'Donde se aprovisionan y corren los agentes: entornos, runtime y despliegue.',
+          status: 'soon',
         },
       ],
     },
@@ -420,9 +487,10 @@ export const copy = {
     },
     opportunityEngine: {
       eyebrow: 'Motor de oportunidades',
-      title: 'Vuelve próximamente.',
-      body:
-        'Estamos reorganizando esta parte de la historia de Avril. Aquí vivirá la visión original de construir empresas: señales de mercado, business blueprints y deploy gestionado.',
+      title: 'Donde empezó Avril.',
+      intro:
+        'Antes de la oficina, Avril era un generador de empresas. Estos son los dos puntos de partida de ese capítulo.',
+      note: 'La historia completa todavía se está organizando. Vuelve próximamente.',
       back: 'Volver al inicio',
     },
     pricing: {
@@ -456,6 +524,7 @@ export const copy = {
             { label: 'Agent Office', href: '#pillars' },
             { label: 'Orquestación', href: '#pillars' },
             { label: 'Runs', href: '#pillars' },
+            { label: 'Lab', href: '#layers' },
             { label: 'Motor de oportunidades', href: '/opportunity-engine' },
           ],
         },

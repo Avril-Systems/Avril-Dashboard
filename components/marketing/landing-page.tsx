@@ -3,14 +3,13 @@
 import { MarketingNavbar } from './marketing-navbar';
 import { MarketingHero } from './marketing-hero';
 import { MarketingThreePillars } from './marketing-three-pillars';
+import { MarketingLayers } from './marketing-layers';
 import { MarketingDoors } from './marketing-doors';
-import { MarketingOptional } from './marketing-optional';
-import { MarketingHeritage } from './marketing-heritage';
 import { MarketingFooter, MarketingFooterCTA } from './marketing-footer';
 
-// Pricing is intentionally hidden until the new commercial model is defined.
-// Copy and component are preserved: components/marketing/marketing-pricing.tsx
-// import { MarketingPricing } from './marketing-pricing';
+// Optional starting points and the origin story moved to /opportunity-engine.
+// Pricing is intentionally hidden until the new commercial model is defined:
+// components/marketing/marketing-pricing.tsx
 
 export function LandingPage() {
   return (
@@ -18,9 +17,8 @@ export function LandingPage() {
       <MarketingNavbar />
       <MarketingHero />
       <MarketingThreePillars />
+      <MarketingLayers />
       <MarketingDoors />
-      <MarketingOptional />
-      <MarketingHeritage />
       <MarketingFooterCTA />
       <MarketingFooter />
     </main>
