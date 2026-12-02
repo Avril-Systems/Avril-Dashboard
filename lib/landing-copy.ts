@@ -22,10 +22,6 @@ export const copy = {
         { name: 'ERC-8004', version: 'Agent registry' },
       ],
     },
-    status: {
-      available: 'Available',
-      inDevelopment: 'In development',
-    },
     pillars: {
       label: 'The system',
       title: 'Organize. Direct. Operate.',
@@ -35,10 +31,10 @@ export const copy = {
           description:
             'One office per company: the functions you staff, the agents that fill them, and who reports to whom.',
           features: [
-            { label: 'One office per company', status: 'live' },
-            { label: 'Roles and reporting lines', status: 'live' },
-            { label: 'Four functions ready to staff', status: 'live' },
-            { label: 'Department teams and hierarchy', status: 'soon' },
+            'One office per company',
+            'Roles and reporting lines',
+            'Four functions ready to staff',
+            'Department teams and hierarchy',
           ],
         },
         {
@@ -46,10 +42,10 @@ export const copy = {
           description:
             'Set the strategic intention, turn it into objectives per function, and keep the team aligned — with approvals and guardrails on every sensitive move.',
           features: [
-            { label: 'Strategic intention', status: 'live' },
-            { label: 'Objectives per function', status: 'live' },
-            { label: 'Approvals and guardrails', status: 'live' },
-            { label: 'Department-level delegation', status: 'soon' },
+            'Strategic intention',
+            'Objectives per function',
+            'Approvals and guardrails',
+            'Department-level delegation',
           ],
         },
         {
@@ -57,10 +53,10 @@ export const copy = {
           description:
             'Follow every run end to end, read what each agent produced, and review how the team is doing.',
           features: [
-            { label: 'Runs, handoffs and traces', status: 'live' },
-            { label: 'Agent self-review', status: 'live' },
-            { label: 'Organizational memory', status: 'soon' },
-            { label: 'Team evaluation', status: 'soon' },
+            'Runs, handoffs and traces',
+            'Agent self-review',
+            'Organizational memory',
+            'Team evaluation',
           ],
         },
       ],
@@ -74,21 +70,18 @@ export const copy = {
           role: 'Organizational intelligence',
           description:
             'The office you direct from: the team, the objectives, the runs, and the decisions waiting on a person.',
-          status: 'live',
         },
         {
           name: 'Harnesses',
           role: 'Individual intelligence',
           description:
             'Each agent is a harness with its own mission, tools and lessons — and it states how it knows what it knows.',
-          status: 'live',
         },
         {
           name: 'Lab',
           role: 'Infrastructure',
           description:
             'Where agents are provisioned and run: environments, runtime and deployment.',
-          status: 'soon',
         },
       ],
     },
@@ -365,10 +358,6 @@ export const copy = {
         { name: 'ERC-8004', version: 'Registro de agentes' },
       ],
     },
-    status: {
-      available: 'Disponible',
-      inDevelopment: 'En desarrollo',
-    },
     pillars: {
       label: 'El sistema',
       title: 'Organiza. Dirige. Opera.',
@@ -378,10 +367,10 @@ export const copy = {
           description:
             'Una oficina por empresa: las funciones que cubres, los agentes que las ocupan y quién reporta a quién.',
           features: [
-            { label: 'Una oficina por empresa', status: 'live' },
-            { label: 'Roles y líneas de reporte', status: 'live' },
-            { label: 'Cuatro funciones listas para cubrir', status: 'live' },
-            { label: 'Equipos y jerarquía por departamento', status: 'soon' },
+            'Una oficina por empresa',
+            'Roles y líneas de reporte',
+            'Cuatro funciones listas para cubrir',
+            'Equipos y jerarquía por departamento',
           ],
         },
         {
@@ -389,10 +378,10 @@ export const copy = {
           description:
             'Define la intención estratégica, conviértela en objetivos por función y mantén al equipo alineado — con aprobaciones y guardarraíles en cada movimiento sensible.',
           features: [
-            { label: 'Intención estratégica', status: 'live' },
-            { label: 'Objetivos por función', status: 'live' },
-            { label: 'Aprobaciones y guardarraíles', status: 'live' },
-            { label: 'Delegación por departamento', status: 'soon' },
+            'Intención estratégica',
+            'Objetivos por función',
+            'Aprobaciones y guardarraíles',
+            'Delegación por departamento',
           ],
         },
         {
@@ -400,10 +389,10 @@ export const copy = {
           description:
             'Sigue cada ejecución de principio a fin, lee lo que produjo cada agente y revisa cómo va el equipo.',
           features: [
-            { label: 'Ejecuciones, handoffs y trazas', status: 'live' },
-            { label: 'Auto-revisión del agente', status: 'live' },
-            { label: 'Memoria organizacional', status: 'soon' },
-            { label: 'Evaluación del equipo', status: 'soon' },
+            'Ejecuciones, handoffs y trazas',
+            'Auto-revisión del agente',
+            'Memoria organizacional',
+            'Evaluación del equipo',
           ],
         },
       ],
@@ -417,21 +406,18 @@ export const copy = {
           role: 'Inteligencia organizacional',
           description:
             'La oficina desde la que diriges: el equipo, los objetivos, las ejecuciones y las decisiones que esperan a una persona.',
-          status: 'live',
         },
         {
           name: 'Harnesses',
           role: 'Inteligencia individual',
           description:
             'Cada agente es un arnés con su misión, sus herramientas y sus lecciones — y declara cómo sabe lo que sabe.',
-          status: 'live',
         },
         {
           name: 'Lab',
           role: 'Infraestructura',
           description:
             'Donde se aprovisionan y corren los agentes: entornos, runtime y despliegue.',
-          status: 'soon',
         },
       ],
     },

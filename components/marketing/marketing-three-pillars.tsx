@@ -4,9 +4,7 @@ import { Activity, Compass, Network, Sparkles } from 'lucide-react';
 import { useLanguage } from './language-context';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { LiquidMetalShape } from '@/components/ui/liquid-metal-shape';
-import { CapabilityStatus } from './capability-status';
 import { avrilColors } from '@/lib/avril-tokens';
-import { cn } from '@/lib/utils';
 
 const PILLAR_ICONS = [Network, Compass, Activity];
 
@@ -28,16 +26,6 @@ export function MarketingThreePillars() {
         <div className="mb-10 text-center md:mb-12">
           <p className="font-heading text-xs font-medium uppercase tracking-[0.14em] text-brand">{p.label}</p>
           <h2 className="mt-2 text-3xl tracking-tight md:text-4xl">{p.title}</h2>
-          <div className="mt-3 flex items-center justify-center gap-4 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-brand/50" />
-              {t.status.available}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-              {t.status.inDevelopment}
-            </span>
-          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
@@ -53,15 +41,9 @@ export function MarketingThreePillars() {
                   <p className="mb-3 text-sm leading-relaxed text-muted-foreground">{pillar.description}</p>
                   <ul className="space-y-2">
                     {pillar.features.map((feat) => (
-                      <li key={feat.label} className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <span
-                          className={cn(
-                            'inline-block h-1.5 w-1.5 shrink-0 rounded-full',
-                            feat.status === 'soon' ? 'bg-muted-foreground/40' : 'bg-brand/50'
-                          )}
-                        />
-                        <span>{feat.label}</span>
-                        {feat.status === 'soon' && <CapabilityStatus status="soon" className="ml-auto" />}
+                      <li key={feat} className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-brand/50" />
+                        {feat}
                       </li>
                     ))}
                   </ul>

@@ -2,7 +2,6 @@
 
 import { Cpu, FlaskConical, LayoutDashboard } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
-import { CapabilityStatus } from './capability-status';
 import { useLanguage } from './language-context';
 
 const LAYER_ICONS = [LayoutDashboard, Cpu, FlaskConical];
@@ -27,11 +26,8 @@ export function MarketingLayers() {
             const Icon = LAYER_ICONS[index] ?? LayoutDashboard;
             return (
               <GlassPanel key={layer.name} className="flex flex-col gap-4 p-6">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-raised">
-                    <Icon size={20} className="text-brand" />
-                  </div>
-                  <CapabilityStatus status={layer.status} />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-raised">
+                  <Icon size={20} className="text-brand" />
                 </div>
                 <div>
                   <h3 className="text-lg text-foreground">{layer.name}</h3>
