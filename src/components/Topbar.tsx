@@ -8,7 +8,7 @@ import ThemePillarToggle from './ThemePillarToggle';
 import { cn } from '@/lib/utils';
 
 const TITLES: Record<string, string> = {
-  '/home': 'Menu',
+  '/home': 'Home',
   '/start/idea': 'Build from my idea',
   '/founder/control-plane': 'Founder Control Plane',
   '/verify': 'Verification',
