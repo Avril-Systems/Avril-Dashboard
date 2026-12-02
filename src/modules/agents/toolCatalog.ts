@@ -24,7 +24,10 @@ export type AgentToolName =
   | 'get_my_intention'
   | 'set_strategy'
   | 'set_harness_intention'
-  | 'set_my_intention';
+  | 'set_my_intention'
+  | 'fetch_url'
+  | 'fs_list'
+  | 'fs_read';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -168,6 +171,52 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       'Propone cambiar tu propia intención particular cuando el usuario te lo pida. Requiere confirmación del operador; no se aplica en el turno. Texto breve (≤600 caracteres).',
     args: [{ name: 'body', type: 'string', required: true, description: 'Nueva intención breve.' }],
   },
+  {
+    name: 'fetch_url',
+    kind: 'read',
+    description:
+      'Recupera el contenido en Markdown de una URL pública autorizada (MCP Fetch), bloqueando redes privadas (anti-SSRF) y acotando tamaño y tiempo.',
+    args: [
+      {
+        name: 'url',
+        type: 'string',
+        required: true,
+        description: 'URL pública http:// o https:// a consultar (ej. https://example.com).',
+      },
+      {
+        name: 'max_length',
+        type: 'number',
+        description: 'Máximo de caracteres a devolver (200–10000, default 5000).',
+      },
+    ],
+  },
+  {
+    name: 'fs_list',
+    kind: 'read',
+    description:
+      'Lista el contenido de un directorio únicamente dentro de la carpeta de prueba autorizada sandbox-s01 (MCP Filesystem en modo solo lectura).',
+    args: [
+      {
+        name: 'path',
+        type: 'string',
+        description: 'Ruta relativa dentro de sandbox-s01 (por defecto ".").',
+      },
+    ],
+  },
+  {
+    name: 'fs_read',
+    kind: 'read',
+    description:
+      'Lee el contenido de un archivo de texto únicamente dentro de la carpeta de prueba autorizada sandbox-s01 (MCP Filesystem en modo solo lectura).',
+    args: [
+      {
+        name: 'path',
+        type: 'string',
+        required: true,
+        description: 'Ruta relativa del archivo dentro de sandbox-s01 (ej. README_SANDBOX.md).',
+      },
+    ],
+  },
 ];
 
 export function getAgentTool(name: string): AgentToolDef | null {
@@ -185,6 +234,9 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'assign_activity',
   'get_my_intention',
   'set_my_intention',
+  'fetch_url',
+  'fs_list',
+  'fs_read',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */
