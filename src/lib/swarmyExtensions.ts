@@ -4,6 +4,8 @@ import path from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import { getSwarmyConfig, isSafeId } from './swarmyServer';
+import { YOU_MCP_FREE_ENDPOINT } from './mcpClient';
+import { executeMcpTool } from './sharedMcpToolExecutor';
 
 export type ExtensionToolSpec = {
   id: string;
@@ -166,6 +168,37 @@ let sharedMcpExecutor: McpToolExecutor | null = null;
 export function registerSharedMcpExecutor(executor: McpToolExecutor) {
   sharedMcpExecutor = executor;
 }
+
+export function isYouFreeEndpoint(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    const free = new URL(YOU_MCP_FREE_ENDPOINT);
+    return u.origin === free.origin && u.pathname.replace(/\/+$/, '') === free.pathname.replace(/\/+$/, '');
+  } catch {
+    return false;
+  }
+}
+
+export async function dispatchSharedMcp(params: Parameters<McpToolExecutor>[0]) {
+  if (isYouFreeEndpoint(params.endpointUrl) && params.toolName === 'you-search') {
+    if (params.apiKey) {
+      throw Object.assign(
+        new Error('You.com Free no admite credenciales; la asignaci�n no debe incluir credentialRef.'),
+        { kind: 'validation' },
+      );
+    }
+    return executeMcpTool(params);
+  }
+  const mcp = await mcpJsonRpc(
+    params.endpointUrl,
+    'tools/call',
+    { name: params.toolName, arguments: params.arguments },
+    params.apiKey,
+  );
+  return { httpStatus: mcp.httpStatus, result: mcp.result };
+}
+
+registerSharedMcpExecutor(dispatchSharedMcp);
 
 async function mcpJsonRpc(
   endpointUrl: string,
