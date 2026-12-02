@@ -4,26 +4,47 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { X } from 'lucide-react';
 import { LanguageToggle } from './language-toggle';
 import { useLanguage } from './language-context';
 import { MarketingBrandButton } from './marketing-brand-button';
 import { useWaaP } from '@/src/components/WaaPProvider';
 import { signInWithWallet } from '@/src/lib/establishWalletSession';
 
+const SIGN_IN_TIMEOUT_MS = 90_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 export function MarketingNavbar() {
   const router = useRouter();
   const { t } = useLanguage();
   const { login, refreshWalletSession } = useWaaP();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSignIn() {
     setBusy(true);
+    setError(null);
     try {
-      await signInWithWallet(login);
+      await withTimeout(signInWithWallet(login), SIGN_IN_TIMEOUT_MS, t.nav.signInTimeout);
       await refreshWalletSession();
       router.push('/agents/office');
-    } catch {
-      // User dismissed WaaP or sign-in failed — no inline error on navbar
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.nav.signInFailed);
     } finally {
       setBusy(false);
     }
@@ -61,6 +82,28 @@ export function MarketingNavbar() {
           />
         </div>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="absolute right-4 top-[68px] z-[60] flex max-w-[320px] items-start gap-2 rounded-xl border border-rose-500/30 bg-background/95 px-3 py-2 shadow-lg backdrop-blur-md"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-heading text-[10px] uppercase tracking-[0.12em] text-rose-300">
+              {t.nav.signInFailed}
+            </p>
+            <p className="break-words text-[11px] leading-relaxed text-muted-foreground">{error}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label={t.nav.dismissError}
+            className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <X size={12} aria-hidden />
+          </button>
+        </div>
+      )}
     </header>
   );
 }

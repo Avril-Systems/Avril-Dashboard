@@ -8,6 +8,9 @@ export const copy = {
       opportunityEngine: 'Opportunity Engine',
       signIn: 'Sign in',
       signingIn: 'Signing in…',
+      signInFailed: 'Sign-in failed',
+      signInTimeout: 'The wallet did not respond. Try again.',
+      dismissError: 'Dismiss error',
     },
     hero: {
       srTitle: 'Avril — Agentic Business OS',
@@ -344,6 +347,9 @@ export const copy = {
       opportunityEngine: 'Motor de oportunidades',
       signIn: 'Iniciar sesión',
       signingIn: 'Iniciando sesión…',
+      signInFailed: 'No se pudo iniciar sesión',
+      signInTimeout: 'La wallet no respondió. Inténtalo de nuevo.',
+      dismissError: 'Cerrar aviso',
     },
     hero: {
       srTitle: 'Avril — Agentic Business OS',
