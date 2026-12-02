@@ -14,7 +14,7 @@ export const copy = {
       eyebrow: 'Agentic Business OS',
       title: 'Every agent in your company. One office.',
       subtitle:
-        'Direct the business, not the chat. Set the objectives, divide the work, and coordinate the agents that carry it out — with people on every decision that matters.',
+        'Organize your agents into a team, direct what they work on, and keep every decision under human control. For companies you’re starting and companies already running.',
       ctaPrimary: 'Open Avril',
       ctaSecondary: 'How Avril works',
       techStack: [
@@ -350,7 +350,7 @@ export const copy = {
       eyebrow: 'Agentic Business OS',
       title: 'Todos los agentes de tu empresa. Una oficina.',
       subtitle:
-        'Dirige el negocio, no el chat. Define los objetivos, reparte el trabajo y coordina a los agentes que lo ejecutan — con personas en cada decisión que importa.',
+        'Organiza a tus agentes en un equipo, dirige en qué trabajan y mantén cada decisión bajo control humano. Para empresas que empiezas y empresas que ya operan.',
       ctaPrimary: 'Abrir Avril',
       ctaSecondary: 'Cómo funciona Avril',
       techStack: [
