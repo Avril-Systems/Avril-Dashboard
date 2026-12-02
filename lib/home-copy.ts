@@ -128,7 +128,9 @@ export const homeCopy = {
       actions: {
         configure: 'Configure',
         assignOrg: 'To organization',
+        assignOrgShort: 'Organization',
         assignAgent: 'To external agent',
+        assignAgentShort: 'External agent',
       },
       pending:
         'Adding, configuring and assigning harnesses needs the harness library backend, which is not in this build.',
@@ -280,7 +282,9 @@ export const homeCopy = {
       actions: {
         configure: 'Configurar',
         assignOrg: 'A organización',
+        assignOrgShort: 'Organización',
         assignAgent: 'A agente externo',
+        assignAgentShort: 'Agente externo',
       },
       pending:
         'Añadir, configurar y asignar arneses requiere el backend de la librería de arneses, que no está en esta versión.',

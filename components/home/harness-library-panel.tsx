@@ -128,11 +128,13 @@ export function HarnessLibraryPanel({ t }: { t: HomeCopy }) {
                   <PendingActionButton
                     icon={Building2}
                     label={h.actions.assignOrg}
+                    shortLabel={h.actions.assignOrgShort}
                     hint={h.actionPending}
                   />
                   <PendingActionButton
                     icon={Bot}
                     label={h.actions.assignAgent}
+                    shortLabel={h.actions.assignAgentShort}
                     hint={h.actionPending}
                   />
                 </div>
