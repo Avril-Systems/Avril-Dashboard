@@ -25,6 +25,20 @@ export const ALLOWED_MCP_ENDPOINTS = ['https://api.you.com/mcp/free'] as const;
 /** Restricción de tools heredada de `sharedMcpToolExecutor` (S01). */
 export const ALLOWED_MCP_TOOLS = ['you-search', 'you-extract', 'you-discover'] as const;
 
+/**
+ * Capacidades nativas (sin endpoint externo): se ejecutan en el worker con
+ * código nuestro. `web-fetch` reutiliza la validación anti-SSRF de Iván (PR #9).
+ */
+export const NATIVE_CAPABILITIES = {
+  'web-fetch': { tools: ['fetch_url'] },
+} as const;
+
+export const ALLOWED_NATIVE_TOOLS = ['fetch_url'] as const;
+
+export function isNativeCapability(key: unknown): boolean {
+  return typeof key === 'string' && Object.keys(NATIVE_CAPABILITIES).includes(key);
+}
+
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const SAFE_KEY = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const SAFE_CREDENTIAL_REF = /^[A-Z][A-Z0-9_]{2,60}$/;
@@ -146,7 +160,14 @@ export function validateExtensionDefinition(input: {
     errors.push(`type: debe ser uno de ${EXTENSION_TYPES.join(', ')}`);
   }
 
-  if (input.type === 'mcp') {
+  if (input.type === 'tool') {
+    if (!isNativeCapability(input.key)) {
+      errors.push(`key: capacidad nativa desconocida para type=tool (${input.key})`);
+    }
+    if (input.endpointUrl !== undefined && input.endpointUrl !== null) {
+      errors.push('endpointUrl: no aplica a una capacidad nativa');
+    }
+  } else if (input.type === 'mcp') {
     if (input.endpointUrl === undefined || input.endpointUrl === null) {
       errors.push('endpointUrl: obligatorio para type=mcp');
     } else if (!isAllowedEndpoint(input.endpointUrl)) {
@@ -188,6 +209,9 @@ export function validateExtensionDefinition(input: {
     }
     if (input.type === 'mcp' && !isAllowedMcpTool(name)) {
       errors.push(`tools[${name}]: tool MCP no permitida (${ALLOWED_MCP_TOOLS.join(', ')})`);
+    }
+    if (input.type === 'tool' && !(ALLOWED_NATIVE_TOOLS as readonly string[]).includes(name)) {
+      errors.push(`tools[${name}]: tool nativa no permitida (${ALLOWED_NATIVE_TOOLS.join(', ')})`);
     }
   }
 

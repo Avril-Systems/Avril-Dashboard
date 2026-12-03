@@ -269,6 +269,90 @@ await expectDenied(
   'write_requires_proposal',
 );
 
+// 12. Capacidad nativa: fetch web de solo lectura (PR #9, sin MCP stdio).
+const fetchExtension = await client.mutation(anyApi.extensions.upsertExtensionServer, {
+  serverSecret: SECRET,
+  actorAddress: ADMIN,
+  organizationId,
+  key: 'web-fetch',
+  name: 'Fetch Web (solo lectura)',
+  type: 'tool',
+  tools: [{ name: 'fetch_url', permission: 'read', requiresHumanApproval: false }],
+  enabled: true,
+  actor: 'e2e',
+});
+await client.mutation(anyApi.extensions.assignExtensionToAgentServer, {
+  serverSecret: SECRET,
+  actorAddress: ADMIN,
+  organizationId,
+  sessionId: SESSION,
+  agentKey: AGENT,
+  extensionId: fetchExtension.extensionId,
+  enabled: true,
+  allowedTools: ['fetch_url'],
+  actor: 'e2e',
+});
+
+const publicFetch = await client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
+  serverSecret: SECRET,
+  actorAddress: ADMIN,
+  tenantId: TENANT,
+  workspaceId: WORKSPACE,
+  organizationId,
+  sessionId: SESSION,
+  agentKey: AGENT,
+  extensionId: fetchExtension.extensionId,
+  toolId: 'fetch_url',
+  args: { url: 'https://example.com/', max_length: 500 },
+  harnessType: 'support',
+});
+
+const privateFetch = await client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
+  serverSecret: SECRET,
+  actorAddress: ADMIN,
+  tenantId: TENANT,
+  workspaceId: WORKSPACE,
+  organizationId,
+  sessionId: SESSION,
+  agentKey: AGENT,
+  extensionId: fetchExtension.extensionId,
+  toolId: 'fetch_url',
+  args: { url: 'http://127.0.0.1/' },
+  harnessType: 'support',
+});
+
+const worker2 = spawn(process.execPath, ['script/harness-worker.mjs', '--once', '--harness=support'], {
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+await new Promise((resolve) => worker2.on('exit', resolve));
+
+async function waitActivity(activityId, until) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const row = await client.query(anyApi.serverOrchestration.getHarnessActivity, {
+      serverSecret: SECRET,
+      tenantId: TENANT,
+      activityId,
+    });
+    if (row && until.includes(row.status)) return row;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return null;
+}
+
+const publicRow = await waitActivity(publicFetch.activityId, ['completed', 'failed', 'blocked']);
+if (publicRow?.status === 'completed' && /Example Domain/i.test(String(publicRow.result?.text ?? ''))) {
+  ok('Fetch real: ejemplo.com', `bytes=${publicRow.result?.summary?.bytes ?? '—'} redirects=${publicRow.result?.summary?.redirects ?? 0}`);
+} else {
+  fail('Fetch real: ejemplo.com', new Error(`status=${publicRow?.status} error=${publicRow?.error ?? ''}`));
+}
+
+const privateRow = await waitActivity(privateFetch.activityId, ['completed', 'failed', 'blocked']);
+if (privateRow?.status === 'failed' && /fetch_blocked/.test(String(privateRow.error ?? ''))) {
+  ok('Fetch bloquea red privada', String(privateRow.error).slice(0, 90));
+} else {
+  fail('Fetch bloquea red privada', new Error(`status=${privateRow?.status} error=${privateRow?.error ?? ''}`));
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} comprobaciones en verde`);
 process.exit(failed.length === 0 ? 0 : 1);

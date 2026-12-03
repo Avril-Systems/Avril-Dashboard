@@ -1,5 +1,6 @@
 /** Registro único de actividades -> ejecutor real. Originales + adicionales. */
 import { compactSearchResults, connectMcp } from '../src/lib/mcpClient.ts';
+import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import {
   runOriginalB2B,
@@ -48,6 +49,35 @@ async function runExtensionInvocation(input, ctx) {
     toolId,
   });
   if (!plan?.allowed) throw new Error(`extension_denied:${plan?.code ?? 'unknown'}`);
+
+  // Capacidad nativa: se ejecuta con código nuestro, sin servidor MCP externo.
+  if (plan.kind === 'native') {
+    if (toolId !== 'fetch_url') throw new Error(`native_tool_not_supported:${toolId}`);
+    try {
+      const fetched = await fetchPublicUrl({
+        url: String(input.args?.url ?? ''),
+        maxChars: typeof input.args?.max_length === 'number' ? input.args.max_length : undefined,
+      });
+      return {
+        summary: {
+          extensionKey: plan.extensionKey ?? null,
+          toolId,
+          status: fetched.status,
+          bytes: fetched.bytes,
+          redirects: fetched.redirects,
+          truncated: fetched.truncated,
+        },
+        items: [{ title: fetched.title, url: fetched.finalUrl, description: null }],
+        text: fetched.text,
+      };
+    } catch (error) {
+      if (error instanceof FetchBlockedError) {
+        throw new Error(`fetch_blocked:${error.code}:${error.message}`);
+      }
+      throw error;
+    }
+  }
+
   if (!plan.endpointUrl) throw new Error('extension_missing_endpoint');
 
   ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}`);

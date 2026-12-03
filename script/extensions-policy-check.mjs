@@ -6,6 +6,7 @@ import {
   decideExtensionInvocation,
   isAllowedEndpoint,
   isAllowedMcpTool,
+  isNativeCapability,
   isSafeCredentialRef,
   normalizeEndpoint,
   sanitizeAllowedTools,
@@ -258,4 +259,53 @@ test('decideExtensionInvocation: lectura permitida y escritura exige propuesta',
   assert.equal(write.allowed, true);
   assert.equal(write.code, 'allowed_write_requires_proposal');
   assert.equal(write.requiresProposal, true);
+});
+
+test('capacidad nativa web-fetch: sin endpoint y solo fetch_url', () => {
+  const valid = validateExtensionDefinition({
+    key: 'web-fetch',
+    name: 'Fetch Web',
+    type: 'tool',
+    tools: [{ name: 'fetch_url', permission: 'read', requiresHumanApproval: false }],
+  });
+  assert.equal(valid.ok, true, valid.errors.join('; '));
+  assert.equal(isNativeCapability('web-fetch'), true);
+  assert.equal(isNativeCapability('fs-sandbox'), false);
+
+  const withEndpoint = validateExtensionDefinition({
+    key: 'web-fetch',
+    name: 'Fetch Web',
+    type: 'tool',
+    endpointUrl: 'https://api.you.com/mcp/free',
+    tools: [{ name: 'fetch_url', permission: 'read', requiresHumanApproval: false }],
+  });
+  assert.equal(withEndpoint.ok, false);
+
+  const unknownKey = validateExtensionDefinition({
+    key: 'fs-sandbox',
+    name: 'Filesystem',
+    type: 'tool',
+    tools: [{ name: 'fs_read', permission: 'read', requiresHumanApproval: false }],
+  });
+  assert.equal(unknownKey.ok, false);
+  assert.match(unknownKey.errors.join(' '), /desconocida/);
+});
+
+test('decideExtensionInvocation: una capacidad nativa no exige endpoint', () => {
+  const native = {
+    key: 'web-fetch',
+    name: 'Fetch Web',
+    type: 'tool',
+    tools: [{ name: 'fetch_url', permission: 'read', requiresHumanApproval: false }],
+    enabled: true,
+    organizationId: 'org-1',
+  };
+  const decision = decideExtensionInvocation({
+    context: baseContext,
+    extension: native,
+    assignment: { ...baseAssignment, allowedTools: ['fetch_url'] },
+    toolId: 'fetch_url',
+  });
+  assert.equal(decision.allowed, true);
+  assert.equal(decision.code, 'allowed_read');
 });

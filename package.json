@@ -21,6 +21,7 @@
     "metacognition:check": "node --test script/metacognition-check.mjs",
     "mcp:client:check": "node --test script/mcp-client-tests.mjs",
     "extensions:check": "node --test script/extensions-policy-check.mjs",
+    "web:fetch:check": "node --test script/web-fetch-check.mjs",
     "extensions:e2e": "node script/extensions-e2e-check.mjs",
     "mcp:client:live": "node script/mcp-client-check.mjs",
     "swarmy:register": "node script/register-swarmy-agents.mjs",

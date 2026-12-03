@@ -629,6 +629,7 @@ export const resolveExtensionInvocationServer = query({
     return {
       allowed: true as const,
       code: decision.code,
+      kind: extension.type === 'tool' ? ('native' as const) : ('mcp' as const),
       extensionKey: extension.key,
       extensionName: extension.name,
       endpointUrl: extension.endpointUrl ?? null,
