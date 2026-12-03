@@ -38,6 +38,7 @@ export default function WorkspaceSwitcher() {
     const res = await fetch('/api/organizations', { cache: 'no-store', credentials: 'include' });
     const body = await res.json().catch(() => ({}));
     if (body?.ok) {
+      setError(null);
       setOrgs(body.organizations ?? []);
       setActiveId(body.activeOrganizationId ?? null);
       setRole(body.role ?? null);
@@ -49,6 +50,18 @@ export default function WorkspaceSwitcher() {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Al abrir el menú o volver a la pestaña, refresca: la sesión pudo cambiar
+  // (login, invitación aceptada, cambio de organización en otra pestaña).
+  useEffect(() => {
+    if (open) void load();
+  }, [open, load]);
+
+  useEffect(() => {
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [load]);
 
   useEffect(() => {
@@ -136,6 +149,12 @@ export default function WorkspaceSwitcher() {
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tus organizaciones</p>
             {role && <span className="text-[10px] text-muted-foreground">{ROLE_LABEL[role] ?? role}</span>}
           </div>
+
+          {orgs.length > 0 && !activeId && (
+            <p className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-200">
+              Elige una organización para activarla y ver sus proyectos.
+            </p>
+          )}
 
           <div className="max-h-56 space-y-1 overflow-auto">
             {orgs.length === 0 && <p className="text-xs text-muted-foreground">Aún no perteneces a ninguna.</p>}

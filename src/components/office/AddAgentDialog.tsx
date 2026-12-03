@@ -6,6 +6,7 @@
  * La UI no conoce el runtime: sólo seats, roles y estado.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { X } from 'lucide-react';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -78,6 +79,15 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
       setLoading(false);
     }
   }, [sessionId]);
+
+  // Escape cierra el diálogo.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   useEffect(() => {
     void load();
@@ -180,12 +190,24 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 md:p-8">
-      <div className="w-full max-w-3xl rounded-2xl border border-border/70 bg-background/95 shadow-2xl">
+    <div
+      className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm md:p-8"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl rounded-2xl border border-white/10 bg-[#0b0f14] shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-agent-title"
+        onClick={(event) => event.stopPropagation()}
+      >
         <header className="flex items-start justify-between gap-3 border-b border-border/50 px-5 py-4">
           <div>
             <p className="text-[11px] font-heading uppercase tracking-[0.14em] text-muted-foreground">Add Agent</p>
-            <h3 className="text-lg font-heading font-semibold text-foreground">Conectar un agente a esta sesión</h3>
+            <h3 id="add-agent-title" className="text-lg font-heading font-semibold text-foreground">
+              Conectar un agente a esta sesión
+            </h3>
             <p className="mt-1 text-xs text-muted-foreground">
               Un agente externo = un seat. El Dashboard le asigna rol, identidad y acceso MCP.
             </p>
@@ -193,8 +215,10 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full border border-border/70 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
+            aria-label="Cerrar"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs text-white transition-colors hover:bg-white/15"
           >
+            <X className="h-3.5 w-3.5" aria-hidden />
             Cerrar
           </button>
         </header>
