@@ -78,7 +78,7 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
           </Link>
         ) : null}
         <h1 className="font-heading text-base font-semibold text-foreground">{title}</h1>
-        {pathname !== '/home' && <WorkspaceSwitcher />}
+        <WorkspaceSwitcher />
       </div>
 
       <div className="flex items-center gap-3 md:gap-4">
