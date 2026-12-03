@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "dev:grant": "node script/dev-grant-membership.mjs",
+    "siwe:check": "node script/auth-siwe-check.mjs",
+    "siwe:domain:check": "node --test script/siwe-domain-check.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint --dir app --dir src --dir convex --dir components",
@@ -49,6 +51,7 @@
     "rehype-sanitize": "^6.0.0",
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
+    "siwe": "^3.0.0",
     "stripe": "^22.3.0",
     "ws": "^8.19.0",
     "zod": "^3.25.76"

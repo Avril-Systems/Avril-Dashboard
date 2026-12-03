@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as authNonce from "../authNonce.js";
 import type * as bootstrap from "../bootstrap.js";
 import type * as chats from "../chats.js";
 import type * as crons from "../crons.js";
@@ -43,6 +44,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  authNonce: typeof authNonce;
   bootstrap: typeof bootstrap;
   chats: typeof chats;
   crons: typeof crons;

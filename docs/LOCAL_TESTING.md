@@ -66,6 +66,32 @@ Esa sesión ya trae: orquestador `swarm-strategy`, los 4 arneses y el agente ext
 
 ---
 
+## 3-bis. Login SIWE (F1)
+
+El login ya no firma un texto libre: el servidor emite un mensaje **EIP-4361** y la wallet lo firma.
+
+```
+GET  /api/auth/nonce?address=0x…   → mensaje EIP-4361 (dominio, uri, chainId, nonce, issuedAt)
+cliente                            → personal_sign del mensaje
+POST /api/auth/session             → verifica dominio + firma + nonce de un solo uso
+                                     y emite cookie v2 con { address, authProvider }
+```
+
+- **Hay que volver a iniciar sesión**: las cookies anteriores (v1) quedan invalidadas a propósito.
+- El nonce vive en Convex (`authNonces`), caduca en 5 minutos y se consume al verificar.
+- El dominio sale de `NEXT_PUBLIC_APP_URL` + `SIWE_ALLOWED_DOMAINS`; en dev se acepta el host real.
+- El proveedor es un metadato (`authProvider`): hoy `waap` o `injected`. La capa es agnóstica —
+  migrar a `@celomx/wallet-embed` solo añade adaptadores.
+
+Pruebas:
+
+```bash
+npm run siwe:domain:check   # allowlist de dominios, chain, statement
+npm run siwe:check          # E2E: challenge, login, replay, firma ajena, dominio ajeno, mensaje viejo
+```
+
+---
+
 ## 4. Probar lo que ya existía
 
 ### Orquestador y chat

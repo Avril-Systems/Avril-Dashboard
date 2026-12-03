@@ -7,6 +7,18 @@ export default defineSchema({
     .index('by_email', ['email'])
     .index('by_wallet', ['walletAddress']),
   organizations: defineTable({ name: v.string(), slug: v.string(), createdAt: v.string() }).index('by_slug', ['slug']),
+  /**
+   * Nonces de login SIWE (F1): uno vigente por address, de un solo uso.
+   * Se consume al verificar la firma; TTL corto (5 min).
+   */
+  authNonces: defineTable({
+    address: v.string(),
+    nonce: v.string(),
+    expiresAt: v.number(),
+  })
+    .index('by_address', ['address'])
+    .index('by_expiresAt', ['expiresAt']),
+
   memberships: defineTable({ userId: v.id('users'), organizationId: v.id('organizations'), role: v.union(v.literal('owner'), v.literal('admin'), v.literal('operator'), v.literal('viewer')) }).index('by_org_user', ['organizationId', 'userId']),
   agents: defineTable({
     organizationId: v.id('organizations'),
