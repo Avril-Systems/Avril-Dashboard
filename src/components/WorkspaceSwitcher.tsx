@@ -147,7 +147,7 @@ export default function WorkspaceSwitcher() {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-[70] mt-2 w-80 rounded-xl border border-white/10 bg-[#0b0f14]/95 p-3 shadow-xl backdrop-blur">
+        <div className="absolute left-0 z-[70] mt-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-white/10 bg-[#0b0f14] p-3 shadow-xl">
           {error && <p className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">{error}</p>}
 
           <div className="mb-2 flex items-center justify-between">

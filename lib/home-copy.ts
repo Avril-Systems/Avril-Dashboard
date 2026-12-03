@@ -62,7 +62,7 @@ export const homeCopy = {
       agent: 'agent',
       agents: 'agents',
       demoNote:
-        'Shared workspace: every organization in this build is visible to all sign-ins. Per-wallet scoping is still pending.',
+        'Workspace scoped: these projects belong to your active workspace. Use the workspace selector in the top bar to switch or invite collaborators.',
     },
     agents: {
       title: 'Connected agents',
@@ -216,7 +216,7 @@ export const homeCopy = {
       agent: 'agente',
       agents: 'agentes',
       demoNote:
-        'Workspace compartido: en esta versión todas las organizaciones son visibles para cualquier sesión. Falta el filtrado por wallet.',
+        'Ámbito de workspace: estos proyectos pertenecen a tu espacio activo. Usa el selector del topbar para cambiar de espacio o invitar colaboradores.',
     },
     agents: {
       title: 'Agentes conectados',
