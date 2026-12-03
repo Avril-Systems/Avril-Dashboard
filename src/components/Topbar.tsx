@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Home, Menu } from 'lucide-react';
 import { useWaaP } from './WaaPProvider';
@@ -35,6 +35,7 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
     (pathname.startsWith('/agents') ? 'Agents' : undefined) ??
     'Avril Dashboard';
   const { address, logout } = useWaaP();
+  const router = useRouter();
   const [copied, setCopied] = useState(false);
   const isHome = pathname === '/home' || pathname === '/';
 
@@ -90,7 +91,15 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
             {copied ? 'Copied' : 'Copy address'}
           </button>
         )}
-        <button onClick={() => void logout()} className="btn-ghost text-xs">
+        <button
+          onClick={() => {
+            void (async () => {
+              await logout();
+              router.push('/');
+            })();
+          }}
+          className="btn-ghost text-xs"
+        >
           Logout
         </button>
       </div>

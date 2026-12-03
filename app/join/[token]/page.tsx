@@ -54,7 +54,10 @@ export default function JoinPage() {
         {state === 'auth' && (
           <div className="mt-3 space-y-2">
             <p className="text-sm text-muted-foreground">Primero inicia sesión con tu wallet.</p>
-            <Link href="/home" className="inline-block rounded-lg border border-white/10 px-3 py-1.5 text-xs text-foreground">
+            <Link
+              href={`/home?returnTo=${encodeURIComponent(`/join/${token}`)}`}
+              className="inline-block rounded-lg border border-white/10 px-3 py-1.5 text-xs text-foreground"
+            >
               Ir a iniciar sesión
             </Link>
           </div>

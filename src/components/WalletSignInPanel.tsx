@@ -2,13 +2,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Wallet } from 'lucide-react';
 import { useWaaP } from '@/src/components/WaaPProvider';
 import { signInWithWallet } from '@/src/lib/establishWalletSession';
+import { resolvePostLoginTarget } from '@/src/lib/postLoginTarget';
 import { MarketingBrandButton } from '@/components/marketing/marketing-brand-button';
 
 export function WalletSignInPanel() {
   const { login, refreshWalletSession } = useWaaP();
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -18,6 +21,7 @@ export function WalletSignInPanel() {
     try {
       await signInWithWallet(login);
       await refreshWalletSession();
+      router.replace(resolvePostLoginTarget());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
     } finally {

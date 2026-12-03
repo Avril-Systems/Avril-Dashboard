@@ -32,17 +32,22 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 export function MarketingNavbar() {
   const router = useRouter();
   const { t } = useLanguage();
-  const { login, refreshWalletSession } = useWaaP();
+  const { login, refreshWalletSession, isAuthenticated } = useWaaP();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSignIn() {
+    // Flujo 01: tras el login se entra al Home, no al Agent Office.
+    if (isAuthenticated) {
+      router.push('/home');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await withTimeout(signInWithWallet(login), SIGN_IN_TIMEOUT_MS, t.nav.signInTimeout);
       await refreshWalletSession();
-      router.push('/agents/office');
+      router.push('/home');
     } catch (err) {
       setError(err instanceof Error ? err.message : t.nav.signInFailed);
     } finally {
