@@ -19,10 +19,12 @@ import {
 import { HarnessInputError, normalizeActivityInput } from '@/src/lib/harnessInput';
 import {
   assignHarnessActivity,
+  enqueueExtensionInvocation,
   getHarnessActivityResult,
   getHarnessConnections,
   getRunEvents,
   isSafeId,
+  listSessionExtensions,
   listTenantActivities,
   sendRunCommand,
   SwarmyConfigError,
@@ -206,7 +208,7 @@ async function getActivityResult(args: Record<string, unknown>, scopeHarness: st
 /** Ejecuta una tool de LECTURA ya validada por `parseToolCall`. Las de escritura se rechazan. */
 export async function executeAgentTool(
   call: ToolCall,
-  context: { sessionId: string; harnessType?: string | null; agentKey?: string }
+  context: { sessionId: string; harnessType?: string | null; agentKey?: string; actorAddress?: string | null }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
   if (!def) {
@@ -259,6 +261,73 @@ export async function executeAgentTool(
         };
       case 'harness_health':
         return { tool: call.tool, ok: true, data: await harnessHealth() };
+      case 'list_extensions': {
+        if (!context.actorAddress) {
+          return { tool: call.tool, ok: false, error: 'Esta herramienta requiere sesión de operador verificada.' };
+        }
+        const rows = await listSessionExtensions({
+            sessionId: context.sessionId,
+            agentKey: context.agentKey ?? 'agent',
+            actorAddress: context.actorAddress,
+          });
+          return {
+            tool: call.tool,
+            ok: true,
+            data: {
+              extensions: rows.slice(0, MAX_ITEMS).map((row) => ({
+                key: row.key,
+                name: row.name,
+                type: row.type,
+                enabled: row.extensionEnabled && row.assignmentEnabled,
+                allowedTools: row.allowedTools,
+              })),
+            },
+          };
+      }
+      case 'invoke_extension': {
+        if (!context.actorAddress) {
+          return { tool: call.tool, ok: false, error: 'Esta herramienta requiere sesión de operador verificada.' };
+        }
+        const extensionKey = asString(call.args.extensionKey, 64);
+        const toolId = asString(call.args.toolId, 64);
+        if (!extensionKey || !toolId) {
+          return { tool: call.tool, ok: false, error: 'Faltan extensionKey y toolId.' };
+        }
+        const rows = await listSessionExtensions({
+            sessionId: context.sessionId,
+            agentKey: context.agentKey ?? 'agent',
+            actorAddress: context.actorAddress,
+          });
+          const extension = rows.find((row) => row.key === extensionKey);
+          if (!extension) {
+            return { tool: call.tool, ok: false, error: `La capacidad '${extensionKey}' no está asignada a este agente.` };
+          }
+          if (!extension.extensionEnabled || !extension.assignmentEnabled) {
+            return { tool: call.tool, ok: false, error: `La capacidad '${extensionKey}' está deshabilitada.` };
+          }
+          if (!extension.allowedTools.includes(toolId)) {
+            return { tool: call.tool, ok: false, error: `La tool '${toolId}' no está permitida para '${extensionKey}'.` };
+          }
+          const queued = await enqueueExtensionInvocation({
+            sessionId: context.sessionId,
+            agentKey: context.agentKey ?? 'agent',
+            extensionId: extension.extensionId,
+            toolId,
+            args: (call.args.args as Record<string, unknown>) ?? {},
+            actorAddress: context.actorAddress,
+            harnessType: context.harnessType ?? undefined,
+          });
+          return {
+            tool: call.tool,
+            ok: true,
+            data: {
+              ...queued,
+              extensionKey,
+              toolId,
+              note: 'En cola: la ejecuta el worker. Consulta el resultado con get_activity_result.',
+            },
+          };
+      }
       case 'list_agents': {
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };

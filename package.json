@@ -19,9 +19,10 @@
     "agents:check": "node --test script/agent-tool-protocol-check.mjs script/agent-meta-check.mjs script/inference-check.mjs script/intention-args-check.mjs",
     "harness:python:setup": "python3.11 -m venv .harness-venv && .harness-venv/bin/pip install -r harness/original/marketing/requirements.txt",
     "metacognition:check": "node --test script/metacognition-check.mjs",
-  "mcp:client:check": "node --test script/mcp-client-tests.mjs",
-  "extensions:check": "node --test script/extensions-policy-check.mjs",
-  "mcp:client:live": "node script/mcp-client-check.mjs",
+    "mcp:client:check": "node --test script/mcp-client-tests.mjs",
+    "extensions:check": "node --test script/extensions-policy-check.mjs",
+    "extensions:e2e": "node script/extensions-e2e-check.mjs",
+    "mcp:client:live": "node script/mcp-client-check.mjs",
     "swarmy:register": "node script/register-swarmy-agents.mjs",
     "harness:worker:reactive": "WORKER_MODE=reactive node ./script/harness-worker.mjs",
     "worker:reactive:check": "node script/worker-reactive-check.mjs"

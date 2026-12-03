@@ -31,6 +31,23 @@ export const ACTIVITY_KEYS = [
 export type ActivityKey = (typeof ACTIVITY_KEYS)[number];
 
 /**
+ * Actividades del sistema: no pertenecen a un arnés concreto ni tienen input
+ * fijo en el catálogo. Se encolan en la misma cola y las ejecuta el mismo
+ * worker, pero el validador por arnés no aplica.
+ *
+ * `extension_invoke` NO está en READ_ONLY_ACTIVITY_KEYS a propósito: si el worker
+ * muere a mitad, la actividad queda `blocked` para revisión humana.
+ */
+export const SYSTEM_ACTIVITY_KEYS = ['extension_invoke'] as const;
+export type SystemActivityKey = (typeof SYSTEM_ACTIVITY_KEYS)[number];
+
+const SYSTEM_ACTIVITY_SET = new Set<string>(SYSTEM_ACTIVITY_KEYS);
+
+export function isSystemActivity(value: unknown): value is SystemActivityKey {
+  return typeof value === 'string' && SYSTEM_ACTIVITY_SET.has(value);
+}
+
+/**
  * Allowlist de recuperación automática.
  *
  * Solo estas actividades pueden reencolarse si el worker muere después del
@@ -115,6 +132,15 @@ const DEFAULT_SUPPORT_TICKET = JSON.stringify(
   null,
   2
 );
+
+const SYSTEM_ACTIVITY_DEF: ActivityDef = {
+  key: 'extension_invoke' as ActivityKey,
+  label: 'Invocar extensión',
+  description: 'Invoca una tool de una capacidad asignada al agente. La ejecuta el worker.',
+  defaultTitle: 'Invocar extensión',
+  origin: 'additional',
+  inputFields: [],
+};
 
 export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
   prospecting: {
@@ -349,6 +375,7 @@ export function isActivityKey(value: unknown): value is ActivityKey {
 export function getActivityDef(harnessType: HarnessType, activity?: string): ActivityDef {
   const harness = HARNESS_CATALOG[harnessType];
   if (!activity) return harness.activities[0];
+  if (isSystemActivity(activity)) return SYSTEM_ACTIVITY_DEF;
   const hit = harness.activities.find((a) => a.key === activity);
   if (!hit) throw new Error(`La actividad '${activity}' no existe para el arnés '${harnessType}'.`);
   return hit;
@@ -357,6 +384,7 @@ export function getActivityDef(harnessType: HarnessType, activity?: string): Act
 /** Cada arnés declara una o más actividades; esta valida el par exacto. */
 export function isActivityForHarness(harnessType: unknown, activity: unknown): boolean {
   if (!isHarnessType(harnessType)) return false;
+  if (isSystemActivity(activity)) return true;
   return HARNESS_CATALOG[harnessType].activities.some((a) => a.key === activity);
 }
 

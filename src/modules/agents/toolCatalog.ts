@@ -24,7 +24,9 @@ export type AgentToolName =
   | 'get_my_intention'
   | 'set_strategy'
   | 'set_harness_intention'
-  | 'set_my_intention';
+  | 'set_my_intention'
+  | 'list_extensions'
+  | 'invoke_extension';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -90,6 +92,24 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         required: true,
         description: 'activityId devuelto por list_activities o run_overview.',
       },
+    ],
+  },
+  {
+    name: 'list_extensions',
+    kind: 'read',
+    description:
+      'Capacidades (MCP/tools) asignadas a este agente en esta sesión. Devuelve key, tipo, tools permitidas y si están habilitadas. Solo lectura.',
+    args: [],
+  },
+  {
+    name: 'invoke_extension',
+    kind: 'read',
+    description:
+      'Solicita ejecutar una tool de una capacidad asignada. NO devuelve el resultado en el turno: encola la invocación en la cola durable y devuelve activityId. Consulta después con get_activity_result. Solo tools de lectura; las escrituras están deshabilitadas.',
+    args: [
+      { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
+      { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool permitida.' },
+      { name: 'args', type: 'object', description: 'Argumentos de la tool (sin secretos).' },
     ],
   },
   {

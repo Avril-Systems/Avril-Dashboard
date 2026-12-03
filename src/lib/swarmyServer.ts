@@ -235,3 +235,82 @@ export async function assignHarnessActivity(input: {
     createdBy: input.createdBy ?? 'dashboard',
   })) as { activityId: string; runId: string; status: 'queued' };
 }
+
+// ─── Capacidades (P3) ────────────────────────────────────────────────────────
+// Las funciones viven en convex/extensions.ts y exigen serverSecret + actorAddress.
+// El rol se resuelve en Convex desde memberships: aquí no se afirma nada.
+
+export type SessionExtensionRow = {
+  assignmentId: string;
+  extensionId: string;
+  key: string;
+  name: string;
+  type: string;
+  endpointUrl?: string;
+  extensionEnabled: boolean;
+  assignmentEnabled: boolean;
+  allowedTools: string[];
+};
+
+export async function listSessionExtensions(input: {
+  organizationId?: string;
+  sessionId: string;
+  agentKey: string;
+  actorAddress: string;
+}): Promise<SessionExtensionRow[]> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensions.listSessionExtensionsServer, {
+    serverSecret: c.serverSecret,
+    ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+    sessionId: input.sessionId,
+    agentKey: input.agentKey,
+    actorAddress: input.actorAddress,
+  })) as SessionExtensionRow[];
+}
+
+export async function enqueueExtensionInvocation(input: {
+  organizationId?: string;
+  sessionId: string;
+  agentKey: string;
+  extensionId: string;
+  toolId: string;
+  args: Record<string, unknown>;
+  actorAddress: string;
+  harnessType?: string;
+}): Promise<{ activityId: string; runId: string; status: 'queued' }> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    tenantId: c.tenantId,
+    workspaceId: c.workspaceId,
+    ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+    sessionId: input.sessionId,
+    agentKey: input.agentKey,
+    extensionId: input.extensionId,
+    toolId: input.toolId,
+    args: input.args,
+    harnessType: input.harnessType,
+  })) as { activityId: string; runId: string; status: 'queued' };
+}
+
+export async function resolveExtensionInvocation(input: {
+  organizationId: string;
+  sessionId: string;
+  agentKey: string;
+  extensionId: string;
+  toolId: string;
+}): Promise<Record<string, unknown>> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensions.resolveExtensionInvocationServer, {
+    serverSecret: c.serverSecret,
+    organizationId: input.organizationId,
+    sessionId: input.sessionId,
+    agentKey: input.agentKey,
+    extensionId: input.extensionId,
+    toolId: input.toolId,
+  })) as Record<string, unknown>;
+}

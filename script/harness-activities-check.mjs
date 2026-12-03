@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIVITY_KEYS, HARNESS_CATALOG, HARNESS_TYPES, getActivityDef } from '../convex/lib/harnessActivities.ts';
+import {
+  ACTIVITY_KEYS,
+  HARNESS_CATALOG,
+  HARNESS_TYPES,
+  READ_ONLY_ACTIVITY_KEYS,
+  SYSTEM_ACTIVITY_KEYS,
+  getActivityDef,
+  isActivityForHarness,
+} from '../convex/lib/harnessActivities.ts';
 import { ACTIVITY_ADAPTERS } from './harness-activity-adapters.mjs';
 import { HarnessInputError, normalizeActivityInput } from '../src/lib/harnessInput.ts';
 import { extractHtmlSignals } from './harness-adapters.mjs';
@@ -28,8 +36,19 @@ test('catálogo: 4 arneses, 8 actividades (original + adicional) y campos declar
 test('cada actividad del catálogo tiene un ejecutor real (y viceversa)', () => {
   const catalogKeys = HARNESS_TYPES.flatMap((h) => HARNESS_CATALOG[h].activities.map((a) => a.key)).sort();
   assert.deepEqual([...ACTIVITY_KEYS].sort(), catalogKeys);
-  assert.deepEqual(Object.keys(ACTIVITY_ADAPTERS).sort(), catalogKeys);
-  for (const key of catalogKeys) assert.equal(typeof ACTIVITY_ADAPTERS[key], 'function');
+
+  // El registro de adaptadores cubre el catálogo + las actividades del sistema.
+  const expectedAdapters = [...catalogKeys, ...SYSTEM_ACTIVITY_KEYS].sort();
+  assert.deepEqual(Object.keys(ACTIVITY_ADAPTERS).sort(), expectedAdapters);
+  for (const key of expectedAdapters) assert.equal(typeof ACTIVITY_ADAPTERS[key], 'function');
+});
+
+test('las actividades del sistema son válidas para cualquier arnés y no se reencolan solas', () => {
+  for (const key of SYSTEM_ACTIVITY_KEYS) {
+    for (const harness of HARNESS_TYPES) assert.equal(isActivityForHarness(harness, key), true);
+    assert.equal(isActivityForHarness('nope', key), false);
+    assert.equal(READ_ONLY_ACTIVITY_KEYS.includes(key), false, `${key} no debe reencolarse automáticamente`);
+  }
 });
 
 test('actividad original de prospección no requiere parámetros', () => {

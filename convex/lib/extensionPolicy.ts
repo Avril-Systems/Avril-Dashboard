@@ -43,7 +43,7 @@ export type ExtensionDefinition = {
   tools: ExtensionTool[];
 };
 
-export type ExtensionRecord = ExtensionDefinition & { enabled: boolean };
+export type ExtensionRecord = ExtensionDefinition & { enabled: boolean; organizationId: string };
 
 export type AssignmentRecord = {
   organizationId: string;

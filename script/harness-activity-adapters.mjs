@@ -1,4 +1,5 @@
 /** Registro único de actividades -> ejecutor real. Originales + adicionales. */
+import { compactSearchResults, connectMcp } from '../src/lib/mcpClient.ts';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import {
   runOriginalB2B,
@@ -18,4 +19,60 @@ export const ACTIVITY_ADAPTERS = {
   account_qualification: runB2B,
   site_audit: runMarketing,
   incident_triage: runSupport,
+  // Actividad del sistema: invocación de una capacidad asignada (P3).
+  extension_invoke: runExtensionInvocation,
 };
+
+const EXTENSION_MAX_ITEMS = 5;
+
+/**
+ * Ejecuta una tool de una capacidad asignada usando el cliente MCP como único
+ * transporte. Revalida la autorización en ejecución: si la asignación fue
+ * revocada o la extensión deshabilitada, no se llama al servidor externo.
+ */
+async function runExtensionInvocation(input, ctx) {
+  const extensionId = String(input?.extensionId ?? '');
+  const toolId = String(input?.toolId ?? '');
+  const sessionId = String(input?.sessionId ?? '');
+  const agentKey = String(input?.agentKey ?? '');
+  if (!extensionId || !toolId || !sessionId || !agentKey) {
+    throw new Error('extension_invoke: input incompleto.');
+  }
+
+  const plan = await ctx.convex.query(ctx.anyApi.extensions.resolveExtensionInvocationServer, {
+    serverSecret: ctx.serverSecret,
+    organizationId: input.organizationId,
+    sessionId,
+    agentKey,
+    extensionId,
+    toolId,
+  });
+  if (!plan?.allowed) throw new Error(`extension_denied:${plan?.code ?? 'unknown'}`);
+  if (!plan.endpointUrl) throw new Error('extension_missing_endpoint');
+
+  ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}`);
+  const connection = await connectMcp(plan.endpointUrl);
+  if (!connection.ok) throw new Error(`mcp_initialize_failed:${connection.kind ?? 'error'}`);
+
+  const listed = await connection.data.listTools();
+  if (!listed.ok) throw new Error(`mcp_tools_failed:${listed.kind ?? 'error'}`);
+  const tool = listed.data.find((candidate) => candidate.name === toolId);
+  if (!tool) throw new Error(`mcp_tool_missing:${toolId}`);
+
+  const called = await connection.data.callTool(toolId, input.args ?? {}, listed.data);
+  if (!called.ok) throw new Error(`mcp_call_failed:${called.kind ?? 'error'}:${String(called.message ?? '')}`);
+
+  const structured = called.data?.structured ?? null;
+  const items = compactSearchResults(structured, EXTENSION_MAX_ITEMS);
+  return {
+    summary: {
+      extensionKey: plan.extensionKey ?? null,
+      toolId,
+      latencyMs: called.latencyMs ?? null,
+      httpStatus: called.httpStatus ?? null,
+      resultCount: items.length,
+    },
+    items,
+    text: typeof called.data?.text === 'string' ? called.data.text.slice(0, 1000) : null,
+  };
+}

@@ -18,6 +18,7 @@ import type * as http from "../http.js";
 import type * as lib_agentAreas from "../lib/agentAreas.js";
 import type * as lib_authz from "../lib/authz.js";
 import type * as lib_companyDisplayName from "../lib/companyDisplayName.js";
+import type * as lib_extensionAccess from "../lib/extensionAccess.js";
 import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
 import type * as lib_founderPrompts from "../lib/founderPrompts.js";
 import type * as lib_harnessActivities from "../lib/harnessActivities.js";
@@ -52,6 +53,7 @@ declare const fullApi: ApiFromModules<{
   "lib/agentAreas": typeof lib_agentAreas;
   "lib/authz": typeof lib_authz;
   "lib/companyDisplayName": typeof lib_companyDisplayName;
+  "lib/extensionAccess": typeof lib_extensionAccess;
   "lib/extensionPolicy": typeof lib_extensionPolicy;
   "lib/founderPrompts": typeof lib_founderPrompts;
   "lib/harnessActivities": typeof lib_harnessActivities;

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, rejectLargePayload, requireDashboardToken } from '@/src/lib/apiSecurity';
+import { readSession } from '@/src/lib/sessionAuth';
 import {
   cancelAgentToolProposal,
   claimAgentToolProposal,
@@ -477,6 +478,9 @@ function proposalError(reason: string): { status: number; code: ApiErrorCode } {
 
 export async function POST(req: Request) {
   try {
+    /** Wallet verificada por cookie firmada; null si no hay sesión. */
+    const actorAddress = readSession(req)?.address ?? null;
+
     if (!requireDashboardToken(req)) {
       return errorResponse(401, 'UNAUTHORIZED', 'Unauthorized');
     }
@@ -1142,6 +1146,7 @@ export async function POST(req: Request) {
             sessionId: agentSessionId,
             harnessType: harnessScope,
             agentKey: agentAuthorId ?? 'agent',
+            actorAddress,
           });
           readCount += 1;
           toolCalls.push({
