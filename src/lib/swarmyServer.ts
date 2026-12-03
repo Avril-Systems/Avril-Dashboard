@@ -314,3 +314,101 @@ export async function resolveExtensionInvocation(input: {
     toolId: input.toolId,
   })) as Record<string, unknown>;
 }
+
+export type AgentCapabilityRow = {
+  extensionId: string;
+  assignmentId: string | null;
+  key: string;
+  name: string;
+  type: string;
+  tools: Array<{ name: string; permission: string; requiresHumanApproval: boolean }>;
+  extensionEnabled: boolean;
+  assigned: boolean;
+  assignmentEnabled: boolean;
+  allowedTools: string[];
+  updatedAt: string;
+};
+
+export async function listAgentCapabilities(input: {
+  sessionId: string;
+  agentKey: string;
+  actorAddress: string;
+}): Promise<AgentCapabilityRow[]> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensions.listAgentCapabilitiesServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    sessionId: input.sessionId,
+    agentKey: input.agentKey,
+  })) as AgentCapabilityRow[];
+}
+
+export type ExtensionRunRow = {
+  activityId: string;
+  runId: string;
+  status: string;
+  toolId: string;
+  extensionKey: string;
+  createdAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  summary: Record<string, unknown> | null;
+};
+
+export async function listExtensionRuns(input: {
+  sessionId: string;
+  agentKey: string;
+  actorAddress: string;
+  limit?: number;
+}): Promise<ExtensionRunRow[]> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensions.listExtensionRunsServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    tenantId: c.tenantId,
+    sessionId: input.sessionId,
+    agentKey: input.agentKey,
+    limit: input.limit,
+  })) as ExtensionRunRow[];
+}
+
+export async function assignExtensionToAgent(input: {
+  sessionId: string;
+  agentKey: string;
+  extensionId: string;
+  enabled: boolean;
+  allowedTools: string[];
+  actorAddress: string;
+}): Promise<{ assignmentId: string }> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  const result = (await client.mutation(anyApi.extensions.assignExtensionToAgentServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    sessionId: input.sessionId,
+    agentKey: input.agentKey,
+    extensionId: input.extensionId,
+    enabled: input.enabled,
+    allowedTools: input.allowedTools,
+    actor: input.actorAddress.toLowerCase(),
+  })) as { assignmentId: string };
+  return { assignmentId: result.assignmentId };
+}
+
+export async function setAssignmentEnabled(input: {
+  assignmentId: string;
+  enabled: boolean;
+  actorAddress: string;
+}): Promise<void> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  await client.mutation(anyApi.extensions.setAssignmentEnabledServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    assignmentId: input.assignmentId,
+    enabled: input.enabled,
+    actor: input.actorAddress.toLowerCase(),
+  });
+}

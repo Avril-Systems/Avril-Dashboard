@@ -167,7 +167,7 @@ export const assignExtensionToAgentServer = mutation({
   args: {
     serverSecret: v.string(),
     actorAddress: v.string(),
-    organizationId: v.id('organizations'),
+    organizationId: v.optional(v.id('organizations')),
     sessionId: v.id('orchestrationSessions'),
     agentKey: v.string(),
     extensionId: v.id('extensions'),
@@ -178,15 +178,16 @@ export const assignExtensionToAgentServer = mutation({
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
-    await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'admin');
 
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error('session_not_found');
     }
-    if (String(session.organizationId) !== String(args.organizationId)) {
+    if (args.organizationId && String(session.organizationId) !== String(args.organizationId)) {
       throw new Error('session_org_mismatch');
     }
+    const organizationId = session.organizationId;
+    await requireOrgRole(ctx, organizationId, args.actorAddress, 'admin');
 
     const agent = await ctx.db
       .query('orchestrationAgents')
@@ -200,7 +201,7 @@ export const assignExtensionToAgentServer = mutation({
     if (!extension) {
       throw new Error('extension_not_found');
     }
-    if (String(extension.organizationId) !== String(args.organizationId)) {
+    if (String(extension.organizationId) !== String(organizationId)) {
       throw new Error('extension_org_mismatch');
     }
     if (args.credentialRef && !isSafeCredentialRef(args.credentialRef)) {
@@ -235,7 +236,7 @@ export const assignExtensionToAgentServer = mutation({
     }
 
     const assignmentId = await ctx.db.insert('agentExtensionAssignments', {
-      organizationId: args.organizationId,
+      organizationId,
       sessionId: args.sessionId,
       agentKey: args.agentKey,
       extensionId: args.extensionId,
@@ -256,22 +257,22 @@ export const setAssignmentEnabledServer = mutation({
   args: {
     serverSecret: v.string(),
     actorAddress: v.string(),
-    organizationId: v.id('organizations'),
+    organizationId: v.optional(v.id('organizations')),
     assignmentId: v.id('agentExtensionAssignments'),
     enabled: v.boolean(),
     actor: v.string(),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
-    await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'admin');
 
     const assignment = await ctx.db.get(args.assignmentId);
     if (!assignment) {
       throw new Error('assignment_not_found');
     }
-    if (String(assignment.organizationId) !== String(args.organizationId)) {
+    if (args.organizationId && String(assignment.organizationId) !== String(args.organizationId)) {
       throw new Error('assignment_org_mismatch');
     }
+    await requireOrgRole(ctx, assignment.organizationId, args.actorAddress, 'admin');
 
     await ctx.db.patch(args.assignmentId, {
       enabled: args.enabled,
@@ -636,5 +637,112 @@ export const resolveExtensionInvocationServer = query({
       toolId: args.toolId,
       permission: decision.tool?.permission ?? 'read',
     };
+  },
+});
+
+/**
+ * Capacidades de la organización vistas desde un agente: incluye las asignadas
+ * y las no asignadas, para que la UI pueda habilitar/deshabilitar.
+ */
+export const listAgentCapabilitiesServer = query({
+  args: {
+    serverSecret: v.string(),
+    actorAddress: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) throw new Error('session_not_found');
+    await requireOrgRole(ctx, session.organizationId, args.actorAddress, 'operator');
+
+    const agent = await ctx.db
+      .query('orchestrationAgents')
+      .withIndex('by_session_agentKey', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', args.agentKey))
+      .first();
+    if (!agent) throw new Error('agent_not_in_session');
+
+    const extensions = await ctx.db
+      .query('extensions')
+      .withIndex('by_org', (q) => q.eq('organizationId', session.organizationId))
+      .collect();
+
+    const assignments = await ctx.db
+      .query('agentExtensionAssignments')
+      .withIndex('by_session_agent', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', args.agentKey))
+      .collect();
+    const byExtension = new Map(assignments.map((assignment) => [String(assignment.extensionId), assignment]));
+
+    return extensions.map((extension) => {
+      const assignment = byExtension.get(String(extension._id));
+      return {
+        extensionId: extension._id,
+        assignmentId: assignment?._id ?? null,
+        key: extension.key,
+        name: extension.name,
+        type: extension.type,
+        tools: extension.tools,
+        extensionEnabled: extension.enabled,
+        assigned: Boolean(assignment),
+        assignmentEnabled: assignment?.enabled ?? false,
+        allowedTools: assignment?.allowedTools ?? [],
+        updatedAt: assignment?.updatedAt ?? extension.updatedAt,
+      };
+    });
+  },
+});
+
+/**
+ * Ejecuciones reales de capacidades para un agente: actividades `extension_invoke`
+ * de la cola durable, con su estado y su resultado resumido.
+ */
+export const listExtensionRunsServer = query({
+  args: {
+    serverSecret: v.string(),
+    actorAddress: v.string(),
+    tenantId: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.string(),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) throw new Error('session_not_found');
+    await requireOrgRole(ctx, session.organizationId, args.actorAddress, 'operator');
+
+    const limit = Math.min(50, Math.max(1, Math.trunc(args.limit ?? 20)));
+    const rows = await ctx.db
+      .query('harnessActivities')
+      .withIndex('by_tenant_createdAt', (q) => q.eq('tenantId', args.tenantId))
+      .order('desc')
+      .take(limit * 5);
+
+    const sessionId = String(args.sessionId);
+    return rows
+      .filter((row) => {
+        if (row.activity !== 'extension_invoke') return false;
+        const input = (row.input ?? {}) as Record<string, unknown>;
+        return String(input.sessionId ?? '') === sessionId && String(input.agentKey ?? '') === args.agentKey;
+      })
+      .slice(0, limit)
+      .map((row) => {
+        const input = (row.input ?? {}) as Record<string, unknown>;
+        const result = (row.result ?? null) as Record<string, unknown> | null;
+        return {
+          activityId: row.activityId,
+          runId: row.runId,
+          status: row.status,
+          toolId: String(input.toolId ?? ''),
+          extensionKey: String(input.extensionKey ?? ''),
+          createdAt: row.createdAt,
+          finishedAt: row.finishedAt ?? null,
+          error: row.error ?? null,
+          summary: (result?.summary ?? null) as Record<string, unknown> | null,
+        };
+      });
   },
 });
