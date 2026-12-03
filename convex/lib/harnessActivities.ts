@@ -30,6 +30,35 @@ export const ACTIVITY_KEYS = [
 ] as const;
 export type ActivityKey = (typeof ACTIVITY_KEYS)[number];
 
+/**
+ * Allowlist de recuperación automática.
+ *
+ * Solo estas actividades pueden reencolarse si el worker muere después del
+ * claim. Todas leen fuentes externas y/o escriben artefactos temporales dentro
+ * de un directorio efímero; ninguna publica, envía ni muta un sistema externo.
+ *
+ * Regla S01: una actividad nueva NO se añade aquí por defecto. Si no está en la
+ * lista, una interrupción la deja `blocked` para revisión humana. Si un adaptador
+ * existente cambia a un efecto externo de escritura, hay que quitar su key.
+ */
+export const READ_ONLY_ACTIVITY_KEYS = [
+  'support_ticket_triage',
+  'b2b_intake_original',
+  'github_discovery_original',
+  'marketing_campaign',
+  'incident_triage',
+  'account_qualification',
+  'github_discovery',
+  'site_audit',
+] as const;
+
+const READ_ONLY_ACTIVITY_SET = new Set<string>(READ_ONLY_ACTIVITY_KEYS);
+
+export function isReadOnlyActivity(value: unknown): boolean {
+  return typeof value === 'string' && READ_ONLY_ACTIVITY_SET.has(value);
+}
+
+
 export type InputFieldType = 'text' | 'url' | 'number' | 'textarea' | 'select';
 
 export type InputOption = { value: string; label: string };

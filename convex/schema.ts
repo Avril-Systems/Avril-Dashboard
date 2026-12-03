@@ -491,6 +491,10 @@ export default defineSchema({
     updatedAt: v.string(),
     startedAt: v.optional(v.string()),
     finishedAt: v.optional(v.string()),
+    /** Worker que reclamó la actividad y lease para recuperarla si muere. */
+    claimedBy: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
+    attempt: v.optional(v.number()),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
     .index("by_tenant_status", ["tenantId", "status"])
