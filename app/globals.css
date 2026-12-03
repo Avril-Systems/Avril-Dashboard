@@ -561,3 +561,20 @@ a:focus-visible {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+
+/* ── WaaP (human.tech) 1.2 ──────────────────────────────────────────────────
+   El SDK monta un iframe fijo de 380x600 y su modal de confirmación de firma
+   no cabe: se recorta por abajo y desaparecen los botones. El wrapper es un
+   div NUESTRO (no vive dentro del iframe), así que podemos darle más altura.
+   !important es necesario porque el SDK fija las dimensiones inline. */
+#waap-wallet-iframe-wrapper,
+#silk-wallet-iframe-wrapper {
+  height: min(780px, 94vh) !important;
+  width: min(420px, 94vw) !important;
+  max-height: 94vh !important;
+}
+
+#waap-wallet-iframe,
+#silk-wallet-iframe {
+  border-radius: 20px;
+}
