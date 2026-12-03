@@ -43,7 +43,7 @@ export default function WorkspaceSwitcher() {
       setActiveId(body.activeOrganizationId ?? null);
       setRole(body.role ?? null);
     } else {
-      setError(body?.error?.message ?? 'No se pudieron cargar tus organizaciones.');
+      setError(body?.error?.message ?? 'No se pudieron cargar tus espacios de trabajo.');
     }
     setLoading(false);
   }, []);
@@ -87,7 +87,7 @@ export default function WorkspaceSwitcher() {
     });
     setBusy(false);
     if (res.ok) window.location.reload();
-    else setError('No se pudo cambiar de organización.');
+    else setError('No se pudo cambiar de espacio de trabajo.');
   }
 
   async function createOrg() {
@@ -102,7 +102,7 @@ export default function WorkspaceSwitcher() {
     });
     setBusy(false);
     if (res.ok) window.location.reload();
-    else setError('No se pudo crear la organización.');
+    else setError('No se pudo crear el espacio de trabajo.');
   }
 
   async function invite() {
@@ -137,7 +137,7 @@ export default function WorkspaceSwitcher() {
         aria-haspopup="menu"
       >
         <Building2 className="h-3.5 w-3.5" aria-hidden />
-        <span className="max-w-[120px] truncate">{active?.name ?? 'Sin organización'}</span>
+        <span className="max-w-[120px] truncate">{active?.name ?? 'Sin espacio de trabajo'}</span>
         {role && (
           <span className="hidden shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground sm:inline">
             {ROLE_LABEL[role] ?? role}
@@ -151,13 +151,13 @@ export default function WorkspaceSwitcher() {
           {error && <p className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">{error}</p>}
 
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tus organizaciones</p>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Tus espacios de trabajo</p>
             {role && <span className="text-[10px] text-muted-foreground">{ROLE_LABEL[role] ?? role}</span>}
           </div>
 
           {orgs.length > 0 && !activeId && (
             <p className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-200">
-              Elige una organización para activarla y ver sus proyectos.
+              Elige un espacio de trabajo para activarlo y ver sus sesiones.
             </p>
           )}
 
@@ -191,7 +191,7 @@ export default function WorkspaceSwitcher() {
                 <input
                   value={newName}
                   onChange={(event) => setNewName(event.target.value)}
-                  placeholder="Nombre de la organización"
+                  placeholder="Nombre del espacio de trabajo"
                   className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/30 px-2 py-1 text-xs text-foreground"
                 />
                 <button
@@ -209,7 +209,7 @@ export default function WorkspaceSwitcher() {
                 onClick={() => setCreating(true)}
                 className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden /> Crear organización
+                <Plus className="h-3.5 w-3.5" aria-hidden /> Crear espacio de trabajo
               </button>
             )}
 
