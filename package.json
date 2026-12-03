@@ -20,6 +20,7 @@
     "harness:python:setup": "python3.11 -m venv .harness-venv && .harness-venv/bin/pip install -r harness/original/marketing/requirements.txt",
     "metacognition:check": "node --test script/metacognition-check.mjs",
   "mcp:client:check": "node --test script/mcp-client-tests.mjs",
+  "extensions:check": "node --test script/extensions-policy-check.mjs",
   "mcp:client:live": "node script/mcp-client-check.mjs",
     "swarmy:register": "node script/register-swarmy-agents.mjs",
     "harness:worker:reactive": "WORKER_MODE=reactive node ./script/harness-worker.mjs",

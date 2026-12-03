@@ -504,4 +504,56 @@ export default defineSchema({
     .index("by_tenant_harness_createdAt", ["tenantId", "harnessType", "createdAt"])
     .index("by_tenant_run", ["tenantId", "runId"])
     .index("by_tenant_createdAt", ["tenantId", "createdAt"]),
+
+  /**
+   * Registro de capacidades (P2). Catálogo por organización de tools, skills,
+   * APIs e integraciones MCP. No ejecuta nada: solo declara qué existe.
+   */
+  extensions: defineTable({
+    organizationId: v.id("organizations"),
+    /** Identificador estable dentro de la organización. */
+    key: v.string(),
+    name: v.string(),
+    type: v.union(v.literal("mcp"), v.literal("api"), v.literal("tool"), v.literal("skill")),
+    endpointUrl: v.optional(v.string()),
+    /** Configuración no secreta: jamás credenciales. */
+    config: v.optional(v.any()),
+    tools: v.array(
+      v.object({
+        name: v.string(),
+        permission: v.union(v.literal("read"), v.literal("write")),
+        requiresHumanApproval: v.boolean(),
+      })
+    ),
+    /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
+    defaultCredentialRef: v.optional(v.string()),
+    enabled: v.boolean(),
+    createdBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index("by_org", ["organizationId"])
+    .index("by_org_key", ["organizationId", "key"]),
+
+  /**
+   * Asignación de una capacidad a un agente concreto dentro de una sesión.
+   * El aislamiento es (organizationId, sessionId, agentKey): dos sesiones con el
+   * mismo agentKey no comparten capacidades.
+   */
+  agentExtensionAssignments: defineTable({
+    organizationId: v.id("organizations"),
+    sessionId: v.id("orchestrationSessions"),
+    agentKey: v.string(),
+    extensionId: v.id("extensions"),
+    enabled: v.boolean(),
+    allowedTools: v.array(v.string()),
+    credentialRef: v.optional(v.string()),
+    updatedBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index("by_org", ["organizationId"])
+    .index("by_session_agent", ["sessionId", "agentKey"])
+    .index("by_extension", ["extensionId"])
+    .index("by_scope_extension", ["sessionId", "agentKey", "extensionId"]),
 });
