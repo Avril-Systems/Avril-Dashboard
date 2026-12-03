@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:grant": "node script/dev-grant-membership.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint --dir app --dir src --dir convex --dir components",
