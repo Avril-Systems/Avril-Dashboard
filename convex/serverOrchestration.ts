@@ -886,6 +886,7 @@ export const assignHarnessActivity = mutation({
     input: v.optional(v.any()),
     createdBy: v.optional(v.string()),
     runId: v.optional(v.string()),
+    organizationId: v.optional(v.id('organizations')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -924,6 +925,7 @@ export const assignHarnessActivity = mutation({
       createdBy,
       createdAt: nowIso,
       updatedAt: nowIso,
+      ...(args.organizationId ? { organizationId: args.organizationId } : {}),
     });
 
     await ctx.db.insert("orchestratorEvents", {
@@ -1246,6 +1248,7 @@ export const listHarnessActivities = query({
     status: v.optional(harnessActivityStatusValidator),
     includeResult: v.optional(v.boolean()),
     limit: v.optional(v.number()),
+    organizationId: v.optional(v.id('organizations')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);

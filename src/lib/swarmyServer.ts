@@ -181,6 +181,7 @@ export type HarnessActivityRow = {
 };
 
 export async function listTenantActivities(input: {
+  organizationId?: string;
   runId?: string;
   harnessType?: string;
   status?: HarnessActivityRow['status'];
@@ -192,6 +193,7 @@ export async function listTenantActivities(input: {
   return (await client.query(anyApi.serverOrchestration.listHarnessActivities, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
+    ...(input.organizationId ? { organizationId: input.organizationId } : {}),
     ...(input.runId ? { runId: input.runId } : {}),
     ...(input.harnessType ? { harnessType: input.harnessType } : {}),
     ...(input.status ? { status: input.status } : {}),
@@ -216,6 +218,7 @@ export async function listRunActivities(runId: string): Promise<HarnessActivityR
 }
 
 export async function assignHarnessActivity(input: {
+  organizationId?: string;
   harnessType: string;
   activity: string;
   title?: string;
@@ -228,6 +231,7 @@ export async function assignHarnessActivity(input: {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
     workspaceId: c.workspaceId,
+    ...(input.organizationId ? { organizationId: input.organizationId } : {}),
     harnessType: input.harnessType,
     activity: input.activity,
     title: input.title,

@@ -3,6 +3,8 @@ import crypto from 'crypto';
 const NONCE_COOKIE = 'ad_nonce';
 const SESSION_COOKIE = 'ad_session';
 
+export type OrgRole = 'owner' | 'admin' | 'operator' | 'viewer';
+
 export type SessionPayload = {
   address: string;
   human: boolean;
@@ -11,6 +13,9 @@ export type SessionPayload = {
   v: 2;
   /** Proveedor que produjo la firma; metadato, no lógica. */
   authProvider?: 'waap' | 'injected' | 'privy' | 'thirdweb' | 'external' | null;
+  /** Organización activa (F4). El isolation por organización sale de aquí. */
+  organizationId?: string | null;
+  role?: OrgRole | null;
   plan?: string;
   luckIdeaId?: string;
 };
@@ -72,6 +77,8 @@ export function createSessionToken(
     luckIdeaId?: string;
     exp?: number;
     authProvider?: SessionPayload['authProvider'];
+    organizationId?: string | null;
+    role?: OrgRole | null;
   }
 ) {
   const payload: SessionPayload = {
@@ -80,6 +87,8 @@ export function createSessionToken(
     v: 2,
     exp: options?.exp ?? Date.now() + 1000 * 60 * 60 * 12,
     ...(options?.authProvider ? { authProvider: options.authProvider } : {}),
+    ...(options?.organizationId ? { organizationId: options.organizationId } : {}),
+    ...(options?.role ? { role: options.role } : {}),
     ...(options?.plan ? { plan: options.plan } : {}),
     ...(options?.luckIdeaId ? { luckIdeaId: options.luckIdeaId } : {}),
   };
@@ -131,6 +140,8 @@ export function refreshSessionToken(session: SessionPayload, patch: Partial<Pick
     plan: patch.plan ?? session.plan,
     luckIdeaId: patch.luckIdeaId ?? session.luckIdeaId,
     authProvider: session.authProvider ?? undefined,
+    organizationId: session.organizationId ?? undefined,
+    role: session.role ?? undefined,
     exp: session.exp,
   });
 }

@@ -9,6 +9,7 @@ import {
   hasSessionSecret,
   readSession,
 } from '@/src/lib/sessionAuth';
+import { listMyOrganizations } from '@/src/lib/organizationsServer';
 import { assertAllowedSiweDomain } from '@/src/lib/siwe/domain';
 import { isWalletProviderId, type WalletProviderId } from '@/src/lib/wallet/types';
 
@@ -94,7 +95,21 @@ export async function POST(req: Request) {
   }
 
   const authProvider: WalletProviderId | null = isWalletProviderId(body.authProvider) ? body.authProvider : null;
-  const token = createSessionToken(recovered, { authProvider });
+
+  // Organización activa: la primera membresía de la wallet (si existe).
+  let activeOrganizationId: string | null = null;
+  let activeRole: 'owner' | 'admin' | 'operator' | 'viewer' | null = null;
+  try {
+    const organizations = await listMyOrganizations(recovered.toLowerCase());
+    if (organizations.length > 0) {
+      activeOrganizationId = organizations[0].organizationId;
+      activeRole = organizations[0].role;
+    }
+  } catch {
+    // Si Convex no responde, la sesión se emite sin organización y la UI pedirá elegir.
+  }
+
+  const token = createSessionToken(recovered, { authProvider, organizationId: activeOrganizationId, role: activeRole });
   if (!token) {
     return NextResponse.json({ ok: false, error: 'Session secret missing.' }, { status: 500 });
   }
@@ -111,6 +126,8 @@ export async function GET(req: Request) {
     ok: true,
     address: session.address,
     authProvider: session.authProvider ?? null,
+    organizationId: session.organizationId ?? null,
+    role: session.role ?? null,
     plan: session.plan ?? null,
     luckIdeaId: session.luckIdeaId ?? null,
   });

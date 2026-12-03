@@ -524,6 +524,7 @@ export const enqueueExtensionInvocationServer = mutation({
       title: `Invocar ${extension.name}: ${args.toolId}`.slice(0, 120),
       input,
       status: 'queued',
+      organizationId,
       createdBy: args.actorAddress.toLowerCase().slice(0, 80),
       createdAt: nowIso,
       updatedAt: nowIso,

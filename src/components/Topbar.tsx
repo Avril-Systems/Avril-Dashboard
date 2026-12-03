@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Home, Menu } from 'lucide-react';
 import { useWaaP } from './WaaPProvider';
 import ThemePillarToggle from './ThemePillarToggle';
+import WorkspaceSwitcher from './WorkspaceSwitcher';
 import { cn } from '@/lib/utils';
 
 const TITLES: Record<string, string> = {
@@ -76,6 +77,7 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
           </Link>
         ) : null}
         <h1 className="font-heading text-base font-semibold text-foreground">{title}</h1>
+        <WorkspaceSwitcher />
       </div>
 
       <div className="flex items-center gap-3 md:gap-4">

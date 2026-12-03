@@ -6,6 +6,7 @@
     "dev": "next dev",
     "dev:grant": "node script/dev-grant-membership.mjs",
     "siwe:check": "node script/auth-siwe-check.mjs",
+    "org:check": "node script/org-isolation-check.mjs",
     "siwe:domain:check": "node --test script/siwe-domain-check.mjs",
     "build": "next build",
     "start": "next start",

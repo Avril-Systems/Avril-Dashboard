@@ -1,3 +1,4 @@
+import { orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
 import { NextResponse } from 'next/server';
 import { rejectLargePayload } from '@/src/lib/apiSecurity';
 import { isHarnessType } from '@/convex/lib/harnessActivities';
@@ -21,6 +22,9 @@ export async function GET(req: Request) {
   const denied = guardRequest(req, 'activities', 180);
   if (denied) return denied;
   try {
+    const org = readActiveOrg(req);
+    if (!org) return orgRequiredResponse();
+
     const params = new URL(req.url).searchParams;
     const runId = params.get('runId')?.trim() || undefined;
     const harnessType = params.get('harnessType')?.trim() || undefined;
@@ -40,6 +44,7 @@ export async function GET(req: Request) {
     }
 
     const activities = await listTenantActivities({
+      organizationId: org.organizationId,
       runId,
       harnessType,
       status: status as HarnessActivityRow['status'] | undefined,
@@ -67,11 +72,15 @@ export async function POST(req: Request) {
   }
 
   try {
+    const org = readActiveOrg(req);
+    if (!org) return orgRequiredResponse();
+
     const body = (await req.json().catch(() => ({}))) as AssignBody;
     const normalized = normalizeActivityInput(body.harnessType, body.activity, body.input);
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : undefined;
 
     const assigned = await assignHarnessActivity({
+      organizationId: org.organizationId,
       harnessType: normalized.harnessType as HarnessType,
       activity: body.activity as string,
       title: title || undefined,

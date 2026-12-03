@@ -1,3 +1,4 @@
+import { forbiddenResponse, orgRequiredResponse, readActiveOrg, sessionBelongsToOrg } from '@/src/lib/orgSession';
 import { NextResponse } from 'next/server';
 import { getSessionIntentions } from '@/src/lib/convexServer';
 import { errorResponse, guardRequest, isSafeId } from '@/src/lib/swarmyServer';
@@ -20,6 +21,10 @@ export async function GET(req: Request) {
         { status: 400 }
       );
     }
+
+    const org = readActiveOrg(req);
+    if (!org) return orgRequiredResponse();
+    if (!(await sessionBelongsToOrg(sessionId, org.organizationId))) return forbiddenResponse();
 
     const intentions = await getSessionIntentions({ sessionId });
     return NextResponse.json({ ok: true, sessionId, ...intentions });

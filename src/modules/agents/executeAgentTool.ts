@@ -208,7 +208,13 @@ async function getActivityResult(args: Record<string, unknown>, scopeHarness: st
 /** Ejecuta una tool de LECTURA ya validada por `parseToolCall`. Las de escritura se rechazan. */
 export async function executeAgentTool(
   call: ToolCall,
-  context: { sessionId: string; harnessType?: string | null; agentKey?: string; actorAddress?: string | null }
+  context: {
+    sessionId: string;
+    harnessType?: string | null;
+    agentKey?: string;
+    actorAddress?: string | null;
+    organizationId?: string | null;
+  }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
   if (!def) {
@@ -445,7 +451,12 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
  */
 export async function executeConfirmedAgentTool(
   call: ToolCall,
-  context: { sessionId: string; harnessType?: string | null; agentKey?: string }
+  context: {
+    sessionId: string;
+    harnessType?: string | null;
+    agentKey?: string;
+    organizationId?: string | null;
+  }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
   if (!def) {
@@ -516,6 +527,7 @@ export async function executeConfirmedAgentTool(
         const title = asString(call.args.title, 120);
         const normalized = normalizeActivityInput(harnessType, activity, call.args.input ?? {});
         const assigned = await assignHarnessActivity({
+          organizationId: context.organizationId ?? undefined,
           harnessType: normalized.harnessType,
           activity: activity as string,
           title: title || undefined,

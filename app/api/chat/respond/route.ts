@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, rejectLargePayload, requireDashboardToken } from '@/src/lib/apiSecurity';
+import { orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
 import { readSession } from '@/src/lib/sessionAuth';
 import {
   cancelAgentToolProposal,
@@ -485,6 +486,9 @@ export async function POST(req: Request) {
       return errorResponse(401, 'UNAUTHORIZED', 'Unauthorized');
     }
 
+    const org = readActiveOrg(req);
+    if (!org) return orgRequiredResponse();
+
     const ip = getClientIp(req);
     if (hitRateLimit(`respond:${ip}`, 30)) {
       return errorResponse(429, 'RATE_LIMITED', 'Rate limit exceeded', { retryable: true });
@@ -666,6 +670,7 @@ export async function POST(req: Request) {
         sessionId: claim.proposal.sessionId,
         harnessType: confirmHarness,
         agentKey: claim.proposal.agentKey,
+        organizationId: org.organizationId,
       });
 
       try {
@@ -886,7 +891,7 @@ export async function POST(req: Request) {
 
       let existingChats: any[];
       try {
-        existingChats = await listChats({ organizationId: body.organizationId });
+        existingChats = await listChats({ organizationId: org.organizationId });
       } catch (err) {
         return errorResponse(502, 'CONVEX_ERROR', 'Failed to validate chat against Convex.', {
           retryable: true,
@@ -1147,6 +1152,7 @@ export async function POST(req: Request) {
             harnessType: harnessScope,
             agentKey: agentAuthorId ?? 'agent',
             actorAddress,
+            organizationId: org.organizationId,
           });
           readCount += 1;
           toolCalls.push({
@@ -1242,6 +1248,7 @@ export async function POST(req: Request) {
           }
           const outcome = await executeConfirmedAgentTool(call, {
             sessionId: agentSessionId,
+            organizationId: org.organizationId,
             harnessType: harnessScope,
             agentKey: agentAuthorId ?? 'agent',
           });
@@ -1383,7 +1390,7 @@ export async function POST(req: Request) {
       if (extracted) {
         ignitionReady = extracted.nextStatus === 'ready';
         try {
-          const organizationId = body.organizationId?.trim() || (await getDefaultOrganizationId());
+          const organizationId = org.organizationId;
           await upsertChatIgnitionDraft({
             organizationId,
             chatId,
@@ -1402,7 +1409,7 @@ export async function POST(req: Request) {
 
     if (mode === 'architect' && isFolderAgentBriefMessage(message)) {
       try {
-        const organizationId = body.organizationId?.trim() || (await getDefaultOrganizationId());
+        const organizationId = org.organizationId;
         const capturedFromJson =
           architectPayload !== null &&
           typeof architectPayload.captured === 'object' &&

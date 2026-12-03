@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, requireDashboardToken } from '@/src/lib/apiSecurity';
+import { forbiddenResponse, orgRequiredResponse, readActiveOrg, sessionBelongsToOrg } from '@/src/lib/orgSession';
 import {
   getOrchestrationSession,
   getOrchestrationSessionByChat,
@@ -36,6 +37,12 @@ export async function GET(req: Request) {
         { ok: false, error: { code: 'BAD_REQUEST', message: 'sessionId or chatId is required' } },
         { status: 400 }
       );
+    }
+
+    const org = readActiveOrg(req);
+    if (!org) return orgRequiredResponse();
+    if (!(await sessionBelongsToOrg(resolvedSessionId, org.organizationId))) {
+      return forbiddenResponse();
     }
 
     const [session, agents, events] = await Promise.all([

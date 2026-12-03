@@ -92,6 +92,31 @@ npm run siwe:check          # E2E: challenge, login, replay, firma ajena, domini
 
 ---
 
+## 3-ter. Organizaciones, aislamiento e invitaciones (F4)
+
+Cada wallet puede pertenecer a varias organizaciones. La **activa** vive en la cookie de sesión
+y todas las rutas de proyectos la leen de ahí (nunca del body ni de un "default").
+
+- **Selector** en el Topbar: lista tus organizaciones, crea una nueva y cambia la activa.
+- **Invitar**: botón en el selector (solo `admin`/`owner`) → genera un link `/join/<token>`
+  válido 7 días con rol `operator`. El colega entra con su wallet y acepta.
+- **Proyectos existentes**: viven en la organización `Default`. Para verlos con tu wallet:
+
+```bash
+npm run dev:grant -- 0xTU_WALLET admin   # te agrega a Default
+```
+
+- Si una wallet no tiene organización, las rutas de proyectos responden
+  `409 ORGANIZATION_REQUIRED` y el selector invita a crear una.
+
+Verificación:
+
+```bash
+npm run org:check   # A y B con organizaciones distintas; invitación; aislamiento
+```
+
+---
+
 ## 4. Probar lo que ya existía
 
 ### Orquestador y chat

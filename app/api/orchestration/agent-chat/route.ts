@@ -1,3 +1,4 @@
+import { forbiddenResponse, orgRequiredResponse, readActiveOrg, sessionBelongsToOrg } from '@/src/lib/orgSession';
 import { NextResponse } from 'next/server';
 import {
   getAgentChat,
@@ -31,6 +32,10 @@ export async function GET(req: Request) {
         { status: 400 }
       );
     }
+
+    const org = readActiveOrg(req);
+    if (!org) return orgRequiredResponse();
+    if (!(await sessionBelongsToOrg(sessionId, org.organizationId))) return forbiddenResponse();
 
     const resolved = await getAgentChat({ sessionId, agentKey });
     if (!resolved) {

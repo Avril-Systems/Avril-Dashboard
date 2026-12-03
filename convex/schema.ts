@@ -11,6 +11,22 @@ export default defineSchema({
    * Nonces de login SIWE (F1): uno vigente por address, de un solo uso.
    * Se consume al verificar la firma; TTL corto (5 min).
    */
+  /**
+   * Invitaciones a una organización (F4). El token es el único secreto:
+   * quien lo tiene y firma con su wallet puede unirse con el rol indicado.
+   */
+  organizationInvites: defineTable({
+    organizationId: v.id('organizations'),
+    token: v.string(),
+    role: v.union(v.literal('owner'), v.literal('admin'), v.literal('operator'), v.literal('viewer')),
+    createdBy: v.string(),
+    expiresAt: v.number(),
+    acceptedAt: v.optional(v.number()),
+    acceptedBy: v.optional(v.string()),
+  })
+    .index('by_token', ['token'])
+    .index('by_org', ['organizationId']),
+
   authNonces: defineTable({
     address: v.string(),
     nonce: v.string(),
@@ -509,6 +525,8 @@ export default defineSchema({
     claimedBy: v.optional(v.string()),
     leaseExpiresAt: v.optional(v.number()),
     attempt: v.optional(v.number()),
+    /** Organización dueña (F4): aísla actividades entre organizaciones. */
+    organizationId: v.optional(v.id('organizations')),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
     .index("by_tenant_status", ["tenantId", "status"])
