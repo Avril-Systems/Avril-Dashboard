@@ -6,6 +6,7 @@
  * La UI no conoce el runtime: sólo seats, roles y estado.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
@@ -56,6 +57,11 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [orchestratorKey, setOrchestratorKey] = useState<string | null>(orchestratorAgentKey);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const load = useCallback(async () => {
     setError('');
@@ -189,20 +195,26 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
     }
   }
 
-  return (
+  if (!mounted) return null;
+
+  // Portal al body: el panel que lo contiene tiene backdrop-blur y crea un
+  // contexto de apilamiento, así que un `fixed` normal quedaba recortado por
+  // el topbar. Con portal, el diálogo se centra sobre el viewport completo.
+  return createPortal(
     <div
-      className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm md:p-8"
+      className="fixed inset-0 z-[100] overflow-y-auto bg-black/70 backdrop-blur-sm"
       role="presentation"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-3xl rounded-2xl border border-white/10 bg-[#0b0f14] shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-agent-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="flex items-start justify-between gap-3 border-b border-border/50 px-5 py-4">
+      <div className="flex min-h-full items-center justify-center p-4 md:p-8">
+        <div
+          className="relative flex max-h-[calc(100vh-2rem)] w-full max-w-3xl flex-col rounded-2xl border border-white/10 bg-[#0b0f14] shadow-2xl"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-agent-title"
+          onClick={(event) => event.stopPropagation()}
+        >
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
           <div>
             <p className="text-[11px] font-heading uppercase tracking-[0.14em] text-muted-foreground">Add Agent</p>
             <h3 id="add-agent-title" className="text-lg font-heading font-semibold text-foreground">
@@ -223,7 +235,7 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
           </button>
         </header>
 
-        <div className="space-y-4 px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div className="flex flex-wrap gap-2 text-xs">
             <span className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 font-heading text-brand">
               Avril Enterprise
@@ -426,7 +438,9 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
             )}
           </section>
         </div>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
