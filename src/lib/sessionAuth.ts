@@ -108,7 +108,11 @@ export function clearSessionCookie() {
 
 export function readSession(req: Request): SessionPayload | null {
   const cookies = parseCookies(req);
-  const token = cookies[SESSION_COOKIE];
+  return readSessionToken(cookies[SESSION_COOKIE]);
+}
+
+/** Verifica un token de sesión ya extraído (cookies() de Next o una cabecera). */
+export function readSessionToken(token: string | undefined | null): SessionPayload | null {
   if (!token) return null;
 
   const [body, sig] = token.split('.');

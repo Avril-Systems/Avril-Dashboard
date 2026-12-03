@@ -9,7 +9,7 @@ import WorkspaceSwitcher from './WorkspaceSwitcher';
 import { cn } from '@/lib/utils';
 
 const TITLES: Record<string, string> = {
-  '/home': 'Home',
+  '/home': 'Workspace',
   '/start/idea': 'Build from my idea',
   '/founder/control-plane': 'Founder Control Plane',
   '/verify': 'Verification',
@@ -74,7 +74,7 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
             )}
           >
             <Home className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden sm:inline">Home</span>
+            <span className="hidden sm:inline">Workspace</span>
           </Link>
         ) : null}
         <h1 className="font-heading text-base font-semibold text-foreground">{title}</h1>
