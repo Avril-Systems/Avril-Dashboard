@@ -1,0 +1,408 @@
+'use client';
+
+/**
+ * Add Agent — conectar agentes externos a esta sesión.
+ * Primera fuente: Avril Enterprise (conector del launcher Hermes).
+ * La UI no conoce el runtime: sólo seats, roles y estado.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
+
+type Seat = {
+  companyId: string;
+  name: string;
+  engine: string;
+  status: string;
+  url: string | null;
+  apiPort: number | null;
+  binding: { sessionId: string; agentKey: string } | null;
+};
+
+type ExternalAgent = {
+  agentKey: string;
+  name: string;
+  role: string | null;
+  status: string;
+  external: {
+    source: string | null;
+    engine: string | null;
+    companyId: string | null;
+    connected: boolean;
+    seatRef: string | null;
+  } | null;
+};
+
+type Props = {
+  sessionId: string;
+  orchestratorAgentKey: string | null;
+  onClose: () => void;
+  onChanged: () => void;
+};
+
+function authHeaders(): Record<string, string> {
+  return DASHBOARD_TOKEN ? { 'x-dashboard-token': DASHBOARD_TOKEN } : {};
+}
+
+export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClose, onChanged }: Props) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [seats, setSeats] = useState<Seat[]>([]);
+  const [agents, setAgents] = useState<ExternalAgent[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [role, setRole] = useState<'worker' | 'orchestrator'>('worker');
+  const [move, setMove] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [orchestratorKey, setOrchestratorKey] = useState<string | null>(orchestratorAgentKey);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const res = await fetch(`/api/orchestration/agents/available?sessionId=${encodeURIComponent(sessionId)}`, {
+        cache: 'no-store',
+        credentials: 'include',
+        headers: authHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setError(data?.error?.message || 'No se pudieron cargar los agentes.');
+        return;
+      }
+      setSeats(Array.isArray(data.seats) ? data.seats : []);
+      setAgents(Array.isArray(data.agents) ? data.agents : []);
+      setOrchestratorKey(data.orchestratorAgentKey ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error de red');
+    } finally {
+      setLoading(false);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const externalAgents = useMemo(
+    () => agents.filter((agent) => agent.external && Boolean(agent.external.companyId)),
+    [agents]
+  );
+  const selectedSeat = seats.find((seat) => seat.companyId === selected) ?? null;
+  const bindingElsewhere = Boolean(selectedSeat?.binding && selectedSeat.binding.sessionId !== sessionId);
+
+  async function connect() {
+    if (!selectedSeat) return;
+    setBusy('connect');
+    setNotice('');
+    setError('');
+    try {
+      const res = await fetch('/api/orchestration/agents/connect', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          sessionId,
+          companyId: selectedSeat.companyId,
+          role,
+          move: move || !bindingElsewhere,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        if (data?.error?.code === 'SEAT_IN_ANOTHER_SESSION') {
+          setError('Ese agente ya está conectado a otra sesión. Marcá “mover” para revocar el acceso anterior.');
+          return;
+        }
+        setError(data?.error?.message || 'No se pudo conectar el agente.');
+        return;
+      }
+      setNotice(`${selectedSeat.name} conectado${role === 'orchestrator' ? ' como orquestador' : ''}.`);
+      setSelected(null);
+      setMove(false);
+      await load();
+      onChanged();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function disconnect(agent: ExternalAgent) {
+    if (!agent.external?.companyId) return;
+    if (!window.confirm(`¿Desconectar ${agent.name}? Se revoca su acceso MCP y su lugar en el router.`)) return;
+    setBusy(`disconnect:${agent.agentKey}`);
+    setError('');
+    try {
+      const res = await fetch('/api/orchestration/agents/disconnect', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ sessionId, agentKey: agent.agentKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setError(data?.error?.message || 'No se pudo desconectar.');
+        return;
+      }
+      setNotice(`${agent.name} desconectado.`);
+      await load();
+      onChanged();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function makeOrchestrator(agentKey: string | null) {
+    setBusy('orchestrator');
+    setError('');
+    try {
+      const res = await fetch('/api/orchestration/agents/orchestrator', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ sessionId, agentKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setError(data?.error?.message || 'No se pudo cambiar el orquestador.');
+        return;
+      }
+      setOrchestratorKey(data.orchestratorAgentKey ?? null);
+      setNotice(
+        data.orchestratorAgentKey
+          ? `Orquestador: ${data.orchestratorAgentKey}`
+          : 'Orquestador nativo (OOTB) restaurado.'
+      );
+      await load();
+      onChanged();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 md:p-8">
+      <div className="w-full max-w-3xl rounded-2xl border border-border/70 bg-background/95 shadow-2xl">
+        <header className="flex items-start justify-between gap-3 border-b border-border/50 px-5 py-4">
+          <div>
+            <p className="text-[11px] font-heading uppercase tracking-[0.14em] text-muted-foreground">Add Agent</p>
+            <h3 className="text-lg font-heading font-semibold text-foreground">Conectar un agente a esta sesión</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Un agente externo = un seat. El Dashboard le asigna rol, identidad y acceso MCP.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full border border-border/70 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            Cerrar
+          </button>
+        </header>
+
+        <div className="space-y-4 px-5 py-4">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 font-heading text-brand">
+              Avril Enterprise
+            </span>
+            <span className="rounded-full border border-border/60 px-3 py-1 text-muted-foreground">
+              Avril Lab · próximamente
+            </span>
+            <span className="rounded-full border border-border/60 px-3 py-1 text-muted-foreground">
+              Bring your own · próximamente
+            </span>
+          </div>
+
+          {error && (
+            <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</p>
+          )}
+          {notice && (
+            <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+              {notice}
+            </p>
+          )}
+
+          <section>
+            <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
+              Empleados Enterprise disponibles
+            </h4>
+            {loading ? (
+              <p className="text-xs text-muted-foreground">Cargando seats…</p>
+            ) : seats.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No hay seats Enterprise listos.</p>
+            ) : (
+              <ul className="space-y-2">
+                {seats.map((seat) => {
+                  const isHere = Boolean(seat.binding && seat.binding.sessionId === sessionId);
+                  const isElsewhere = Boolean(seat.binding && seat.binding.sessionId !== sessionId);
+                  return (
+                    <li
+                      key={seat.companyId}
+                      className={`rounded-xl border p-3 ${
+                        selected === seat.companyId
+                          ? 'border-brand/50 bg-brand/10'
+                          : 'border-border/60 bg-surface/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex min-w-0 cursor-pointer items-center gap-2">
+                          <input
+                            type="radio"
+                            name="seat"
+                            checked={selected === seat.companyId}
+                            onChange={() => {
+                              setSelected(seat.companyId);
+                              setMove(false);
+                              setRole(orchestratorKey ? 'worker' : 'worker');
+                            }}
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium text-foreground">{seat.name}</span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {seat.engine} · {seat.status}
+                              {seat.url ? ` · ${seat.url.replace(/\/login$/, '')}` : ''}
+                            </span>
+                          </span>
+                        </label>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${
+                            isHere
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                              : isElsewhere
+                                ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                                : 'border-border/60 text-muted-foreground'
+                          }`}
+                        >
+                          {isHere ? 'En esta sesión' : isElsewhere ? 'En otra sesión' : 'Disponible'}
+                        </span>
+                      </div>
+
+                      {selected === seat.companyId && (
+                        <div className="mt-3 space-y-2 border-t border-border/40 pt-3">
+                          <div className="flex flex-wrap items-center gap-3 text-xs">
+                            <label className="flex items-center gap-1">
+                              <input
+                                type="radio"
+                                name="role"
+                                checked={role === 'worker'}
+                                onChange={() => setRole('worker')}
+                              />
+                              Worker
+                            </label>
+                            <label className="flex items-center gap-1">
+                              <input
+                                type="radio"
+                                name="role"
+                                checked={role === 'orchestrator'}
+                                onChange={() => setRole('orchestrator')}
+                              />
+                              Orquestador
+                            </label>
+                            <span className="text-muted-foreground">
+                              {role === 'orchestrator'
+                                ? 'Reemplaza al orquestador actual (uno por sesión).'
+                                : 'Trabaja bajo el orquestador activo.'}
+                            </span>
+                          </div>
+
+                          {bindingElsewhere && (
+                            <label className="flex items-start gap-2 text-xs text-amber-200">
+                              <input type="checkbox" checked={move} onChange={(e) => setMove(e.target.checked)} />
+                              Mover a esta sesión y revocar el acceso anterior (
+                              {selectedSeat?.binding?.agentKey}).
+                            </label>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={busy === 'connect' || (bindingElsewhere && !move)}
+                            onClick={() => void connect()}
+                            className="rounded-lg bg-brand px-3 py-1.5 text-xs font-heading font-medium text-background disabled:opacity-50"
+                          >
+                            {busy === 'connect' ? 'Conectando…' : 'Conectar agente'}
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="border-t border-border/50 pt-4">
+            <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
+              Orquestador de la sesión
+            </h4>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-full border border-border/60 px-2 py-0.5 text-muted-foreground">
+                {orchestratorKey ?? 'Nativo OOTB'}
+              </span>
+              <button
+                type="button"
+                disabled={busy === 'orchestrator' || !orchestratorKey}
+                onClick={() => void makeOrchestrator(null)}
+                className="rounded-lg border border-border/70 px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+              >
+                Volver al nativo
+              </button>
+            </div>
+          </section>
+
+          <section className="border-t border-border/50 pt-4">
+            <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
+              Agentes externos conectados
+            </h4>
+            {externalAgents.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Ninguno todavía.</p>
+            ) : (
+              <ul className="space-y-2">
+                {externalAgents.map((agent) => {
+                  const connected = agent.external?.connected !== false;
+                  return (
+                    <li
+                      key={agent.agentKey}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-surface/40 p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-foreground">
+                          {agent.name}{' '}
+                          <span className="text-[11px] text-muted-foreground">({agent.agentKey})</span>
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {agent.external?.engine ?? 'runtime'} · {connected ? 'conectado' : 'desconectado'}
+                          {orchestratorKey === agent.agentKey ? ' · orquestador' : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {connected && orchestratorKey !== agent.agentKey && (
+                          <button
+                            type="button"
+                            disabled={busy === 'orchestrator'}
+                            onClick={() => void makeOrchestrator(agent.agentKey)}
+                            className="rounded-lg border border-border/70 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+                          >
+                            Hacer orquestador
+                          </button>
+                        )}
+                        {connected && (
+                          <button
+                            type="button"
+                            disabled={busy === `disconnect:${agent.agentKey}`}
+                            onClick={() => void disconnect(agent)}
+                            className="rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/10 disabled:opacity-50"
+                          >
+                            {busy === `disconnect:${agent.agentKey}` ? 'Desconectando…' : 'Desconectar'}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

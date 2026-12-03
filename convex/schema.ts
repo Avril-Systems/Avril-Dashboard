@@ -22,6 +22,8 @@ export default defineSchema({
     chatId: v.id('chats'),
     /** Human-facing company label for Agent Office switcher. */
     companyName: v.optional(v.string()),
+    /** Agente activo como orquestador (null/undefined = orquestador nativo OOTB). */
+    orchestratorAgentKey: v.optional(v.string()),
     status: v.union(
       v.literal('queued'),
       v.literal('spawning'),

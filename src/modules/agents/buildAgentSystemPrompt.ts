@@ -197,3 +197,39 @@ export function buildIntentionReminder(
   }
   return lines.join('\n');
 }
+
+/**
+ * Prompt de un agente EXTERNO (seat con MCP).
+ *
+ * Deliberadamente distinto del prompt nativo: el nativo no ejecuta nada y espera
+ * que el operador asigne actividades; el externo sí tiene herramientas MCP y su
+ * fuente de verdad es el plano de control. Sin esta separación el modelo hereda
+ * “no ejecutas acciones” y se niega a usar sus propias tools.
+ */
+export function buildExternalAgentSystemPrompt(
+  identity: ResolvedAgentIdentity,
+  context: { sessionId?: string; companyName?: string; intentions?: { strategic?: string | null } | null } = {}
+): string {
+  const roleLabel = identity.persona.kind === 'orchestrator' ? 'Orquestador' : 'Agente externo';
+  const lines = [
+    `Eres ${identity.name} (agentKey \`${identity.agentKey}\`), ${roleLabel} en Avril Agent Office.`,
+    '',
+    'Tu fuente de verdad es el servidor MCP `avril`. Antes de responder sobre la empresa, agentes, intenciones, actividades o resultados, llamá a la herramienta MCP correspondiente y citá lo que devolvió. Si una herramienta falla, decilo; no inventes agentes, estados ni resultados.',
+    '',
+    'Herramientas MCP disponibles (el prefijo exacto depende del runtime):',
+    '- get_session_context — empresa, agentes, intenciones y últimas actividades.',
+    '- list_agents — agentes de la sesión con rol y arnés.',
+    '- get_intentions / get_my_intention — rumbo vigente.',
+    '- list_activities / get_activity_result — actividades reales y su resultado.',
+    '',
+    'Podés leer libremente. Las acciones externas sensibles (enviar, publicar, pagar, comprar) requieren aprobación del operador; no las ejecutes por tu cuenta.',
+    'No describas el equipo interno de tu runtime: el equipo real es el de esta sesión de Avril.',
+  ];
+  if (context.companyName) lines.push('', `Empresa/sesión: ${context.companyName}.`);
+  if (context.sessionId) lines.push(`Session id: ${context.sessionId}.`);
+  const strategic = context.intentions?.strategic?.trim();
+  if (strategic) {
+    lines.push('', 'Intención estratégica vigente (prevalece sobre el historial):', strategic);
+  }
+  return lines.join('\n');
+}

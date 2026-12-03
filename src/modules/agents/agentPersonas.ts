@@ -69,6 +69,21 @@ const ORCHESTRATOR_PERSONA: AgentPersona = {
   ],
 };
 
+/**
+ * Seat externo declarado en `orchestrationAgents.meta.external.seatRef`.
+ * El Dashboard no sabe qué runtime hay detrás: sólo pasa la referencia al router.
+ */
+export function resolveExternalSeatRef(meta: unknown): string | null {
+  const record =
+    meta && typeof meta === 'object' && !Array.isArray(meta) ? (meta as Record<string, unknown>) : {};
+  const external =
+    record.external && typeof record.external === 'object' && !Array.isArray(record.external)
+      ? (record.external as Record<string, unknown>)
+      : {};
+  const ref = typeof external.seatRef === 'string' ? external.seatRef.trim() : '';
+  return /^[A-Za-z0-9_.:-]{1,200}$/.test(ref) ? ref : null;
+}
+
 export function resolveHarnessType(input: { agentKey: string; meta?: unknown }): HarnessType | null {
   const meta =
     input.meta && typeof input.meta === 'object' && !Array.isArray(input.meta)
@@ -147,7 +162,10 @@ const GENERIC_PERSONA: AgentPersona = {
 };
 
 /** Persona del agente. Arnés, orquestador explícito o genérico registrado (sin tools elevadas). */
-export function buildAgentPersona(input: { agentKey: string; role?: string | null; meta?: unknown }): AgentPersona {
+export function buildAgentPersona(
+  input: { agentKey: string; role?: string | null; meta?: unknown },
+  opts?: { orchestratorAgentKey?: string | null }
+): AgentPersona {
   const harnessType = resolveHarnessType(input);
   if (harnessType) {
     const harness = HARNESS_CATALOG[harnessType];
@@ -165,6 +183,15 @@ export function buildAgentPersona(input: { agentKey: string; role?: string | nul
     };
   }
 
+  // Si la sesión declaró un orquestador explícito, ese manda: el resto de agentes
+  // sin arnés queda genérico, incluido el orquestador nativo OOTB.
+  if (opts?.orchestratorAgentKey) {
+    if (input.agentKey === opts.orchestratorAgentKey) {
+      return { ...ORCHESTRATOR_PERSONA, boundaries: [...ORCHESTRATOR_PERSONA.boundaries] };
+    }
+    return { ...GENERIC_PERSONA, boundaries: [...GENERIC_PERSONA.boundaries] };
+  }
+
   if (isOrchestratorAgent(input)) {
     return { ...ORCHESTRATOR_PERSONA, boundaries: [...ORCHESTRATOR_PERSONA.boundaries] };
   }
@@ -179,13 +206,16 @@ export type ResolvedAgentIdentity = {
   persona: AgentPersona;
 };
 
-export function resolveAgentIdentity(input: AgentMetaInput): ResolvedAgentIdentity {
+export function resolveAgentIdentity(
+  input: AgentMetaInput,
+  opts?: { orchestratorAgentKey?: string | null }
+): ResolvedAgentIdentity {
   const name = (input.name ?? '').trim() || input.agentKey;
   const role = (input.role ?? '').trim() || null;
   return {
     agentKey: input.agentKey.trim(),
     name,
     role,
-    persona: buildAgentPersona(input),
+    persona: buildAgentPersona(input, opts),
   };
 }

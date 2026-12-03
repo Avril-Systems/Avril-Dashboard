@@ -9,6 +9,7 @@ import {
   getDefaultOrganizationId,
   getOrCreateAgentChat,
   getMetacognitionLessons,
+  getOrchestrationSession,
   getSessionIntentions,
   listChats,
   listMessages,
@@ -31,10 +32,12 @@ import {
 import {
   augmentAgentMessageForModel,
   buildAgentSystemPrompt,
+  buildExternalAgentSystemPrompt,
   buildIntentionReminder,
 } from '@/src/modules/agents/buildAgentSystemPrompt';
-import { resolveAgentIdentity } from '@/src/modules/agents/agentPersonas';
+import { resolveAgentIdentity, resolveExternalSeatRef } from '@/src/modules/agents/agentPersonas';
 import type { ResolvedAgentIdentity } from '@/src/modules/agents/agentPersonas';
+import { callAgentRouter } from '@/src/lib/agentRouter';
 import {
   getAgentTool,
   isToolAllowedForAgent,
@@ -115,6 +118,9 @@ type ApiErrorCode =
   | 'PROPOSAL_NOT_FOUND'
   | 'PROPOSAL_NOT_PENDING'
   | 'PROPOSAL_MISMATCH'
+  | 'AGENT_RUNTIME_FAILED'
+  | 'AGENT_DISCONNECTED'
+  | 'AGENT_ROUTER_NOT_CONFIGURED'
   | 'INTERNAL_ERROR';
 
 type BridgeResult =
@@ -767,6 +773,9 @@ export async function POST(req: Request) {
     let hasSummary = false;
     let summaryText: string | undefined;
     let agentIdentity: ResolvedAgentIdentity | null = null;
+    let externalSeatRef: string | null = null;
+    let externalDisconnected = false;
+    let externalEpoch: number | null = null;
     let agentTools: AgentToolDef[] = [];
     let intentionReminder: string | undefined;
 
@@ -787,12 +796,23 @@ export async function POST(req: Request) {
 
       chatId = resolved.chatId;
       agentAuthorId = resolved.agent.agentKey;
-      const identity = resolveAgentIdentity({
-        agentKey: resolved.agent.agentKey,
-        name: resolved.agent.name,
-        role: resolved.agent.role,
-        meta: resolved.agent.meta,
-      });
+      let sessionOrchestratorKey: string | null = null;
+      try {
+        const sessionRecord = await getOrchestrationSession({ sessionId: agentSessionId });
+        sessionOrchestratorKey = (sessionRecord as { orchestratorAgentKey?: string } | null)?.orchestratorAgentKey ?? null;
+      } catch {
+        sessionOrchestratorKey = null;
+      }
+
+      const identity = resolveAgentIdentity(
+        {
+          agentKey: resolved.agent.agentKey,
+          name: resolved.agent.name,
+          role: resolved.agent.role,
+          meta: resolved.agent.meta,
+        },
+        { orchestratorAgentKey: sessionOrchestratorKey }
+      );
       if (!identity.persona.authorized) {
         return errorResponse(
           403,
@@ -801,11 +821,23 @@ export async function POST(req: Request) {
         );
       }
 
+      // Agente externo (seat): el runtime nativo conversa; las tools del Dashboard
+      // quedan fuera de este camino hasta la fase de delegación.
+      externalSeatRef = resolveExternalSeatRef(resolved.agent.meta);
+      const externalMeta =
+        resolved.agent.meta && typeof resolved.agent.meta === 'object' && !Array.isArray(resolved.agent.meta)
+          ? (resolved.agent.meta as { external?: { connected?: boolean; runtimeEpoch?: unknown } }).external
+          : undefined;
+      externalDisconnected = Boolean(externalMeta && externalMeta.connected === false);
+      externalEpoch = typeof externalMeta?.runtimeEpoch === 'number' ? externalMeta.runtimeEpoch : null;
+
       // Punto 3: el orquestador ve todas las tools; cada arnés solo las suyas.
-      agentTools = toolsForAgent(identity.persona.harnessType, {
-        authorized: identity.persona.authorized,
-        orchestrator: identity.persona.kind === 'orchestrator',
-      });
+      agentTools = externalSeatRef
+        ? []
+        : toolsForAgent(identity.persona.harnessType, {
+            authorized: identity.persona.authorized,
+            orchestrator: identity.persona.kind === 'orchestrator',
+          });
 
       // Intención persistida (se relee en cada turno; sobrevive a chats y cambios de modelo).
       let sessionIntentions: Awaited<ReturnType<typeof getSessionIntentions>> | null = null;
@@ -829,12 +861,20 @@ export async function POST(req: Request) {
         metacognitionLessons = [];
       }
 
-      systemPrompt = buildAgentSystemPrompt(identity, {
-        sessionId,
-        tools: agentTools,
-        intentions: sessionIntentions,
-        metacognitionLessons,
-      });
+      if (externalSeatRef) {
+        // Agente externo: su fuente de verdad es el MCP, no el prompt nativo.
+        systemPrompt = buildExternalAgentSystemPrompt(identity, {
+          sessionId,
+          intentions: sessionIntentions,
+        });
+      } else {
+        systemPrompt = buildAgentSystemPrompt(identity, {
+          sessionId,
+          tools: agentTools,
+          intentions: sessionIntentions,
+          metacognitionLessons,
+        });
+      }
       intentionReminder = buildIntentionReminder(identity, sessionIntentions) ?? undefined;
       agentIdentity = identity;
     } else {
@@ -879,6 +919,72 @@ export async function POST(req: Request) {
       return errorResponse(502, 'CONVEX_ERROR', 'Failed to persist user message.', {
         retryable: true,
         details: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // ── Agente externo (seat) ────────────────────────────────────────────
+    // El Dashboard no conoce el runtime: resuelve `seatRef`, llama al router y
+    // persiste la respuesta en el mismo hilo. Sin tools ni propuestas aquí.
+    if (mode === 'agent' && externalSeatRef && externalDisconnected) {
+      return errorResponse(
+        409,
+        'AGENT_DISCONNECTED',
+        'Este agente externo está desconectado. Reconectalo desde Add Agent.'
+      );
+    }
+
+    if (mode === 'agent' && externalSeatRef) {
+      const runtimeSessionKey = externalEpoch
+        ? `avril:${agentSessionId}:${agentAuthorId ?? 'agent'}:${externalEpoch}`
+        : `avril:${agentSessionId}:${agentAuthorId ?? 'agent'}`;
+      const routerResult = await callAgentRouter({
+        seatRef: externalSeatRef,
+        runtimeSessionKey,
+        message,
+        ...(systemPrompt ? { systemPrompt } : {}),
+        timeoutMs: 120_000,
+      });
+
+      if (!routerResult.ok) {
+        const status = routerResult.status === 503 ? 503 : 502;
+        return errorResponse(
+          status,
+          routerResult.status === 503 ? 'AGENT_ROUTER_NOT_CONFIGURED' : 'AGENT_RUNTIME_FAILED',
+          `El runtime externo (${externalSeatRef}) no respondió.`,
+          { retryable: routerResult.status !== 503, details: routerResult.error }
+        );
+      }
+
+      const externalMeta = {
+        confidence: 'high' as const,
+        sources: [`Agent Router · ${externalSeatRef}`],
+        tools: [],
+        unknowns: [],
+        generatedAt: new Date().toISOString(),
+      };
+
+      try {
+        await sendAgentMessage({
+          chatId,
+          content: routerResult.reply,
+          authorId: agentAuthorId ?? 'agent',
+          meta: externalMeta,
+        });
+      } catch (err) {
+        return errorResponse(502, 'CONVEX_ERROR', 'Respuesta del runtime recibida, no se pudo persistir.', {
+          retryable: true,
+          details: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      return NextResponse.json({
+        ok: true,
+        mode,
+        chatId,
+        ...(agentAuthorId ? { agentKey: agentAuthorId } : {}),
+        provider: 'agent-router',
+        reply: routerResult.reply,
+        meta: externalMeta,
       });
     }
 
