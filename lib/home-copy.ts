@@ -62,7 +62,13 @@ export const homeCopy = {
       agent: 'agent',
       agents: 'agents',
       demoNote:
-        'Workspace scoped: these projects belong to your active workspace. Use the workspace selector in the top bar to switch or invite collaborators.',
+        'Workspace scoped: these projects belong to your active workspace.',
+      invite: 'Invite colleague',
+      inviteReady: 'Invitation link · valid 7 days · role operator',
+      inviteCopy: 'Copy',
+      inviteCopied: 'Copied',
+      inviteClose: 'Close',
+      inviteError: 'Could not create the invitation.',
     },
     agents: {
       title: 'Connected agents',
@@ -216,7 +222,13 @@ export const homeCopy = {
       agent: 'agente',
       agents: 'agentes',
       demoNote:
-        'Ámbito de workspace: estos proyectos pertenecen a tu espacio activo. Usa el selector del topbar para cambiar de espacio o invitar colaboradores.',
+        'Ámbito de workspace: estos proyectos pertenecen a tu espacio activo.',
+      invite: 'Invitar colega',
+      inviteReady: 'Link de invitación · válido 7 días · rol operator',
+      inviteCopy: 'Copiar',
+      inviteCopied: 'Copiado',
+      inviteClose: 'Cerrar',
+      inviteError: 'No se pudo crear la invitación.',
     },
     agents: {
       title: 'Agentes conectados',

@@ -21,6 +21,7 @@ const panelId = (value: HomeTab) => `home-panel-${value}`;
 
 export function HomeView() {
   const [language, setLanguage] = useState<HomeLanguage>('en');
+  const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
   const [tab, setTab] = useState<HomeTab>('organizations');
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,13 +85,21 @@ export function HomeView() {
         const headers: Record<string, string> = {};
         if (DASHBOARD_TOKEN) headers['x-dashboard-token'] = DASHBOARD_TOKEN;
 
-        const res = await fetch('/api/orchestration/sessions?limit=50', {
-          cache: 'no-store',
-          credentials: 'include',
-          headers,
-        });
+        const [res, orgsRes] = await Promise.all([
+          fetch('/api/orchestration/sessions?limit=50', {
+            cache: 'no-store',
+            credentials: 'include',
+            headers,
+          }),
+          fetch('/api/organizations', { cache: 'no-store', credentials: 'include' }).catch(() => null),
+        ]);
         const data = await res.json().catch(() => ({}));
         if (!active) return;
+
+        if (orgsRes?.ok) {
+          const orgsData = (await orgsRes.json().catch(() => ({}))) as { ok?: boolean; role?: string | null };
+          if (orgsData.ok) setWorkspaceRole(orgsData.role ?? null);
+        }
 
         if (!res.ok) {
           setError(data?.error?.message || `HTTP ${res.status}`);
@@ -187,6 +196,7 @@ export function HomeView() {
           organizations={organizations}
           loading={loading}
           error={error}
+          canInvite={workspaceRole === 'owner' || workspaceRole === 'admin'}
           onRefresh={refresh}
         />
       </div>

@@ -11,6 +11,7 @@ import {
   Search,
   SearchX,
   TriangleAlert,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
@@ -78,10 +79,14 @@ function OrganizationCard({
   org,
   t,
   language,
+  onInvite,
+  inviteBusy,
 }: {
   org: OrganizationSummary;
   t: HomeCopy;
   language: HomeLanguage;
+  onInvite?: () => void;
+  inviteBusy?: boolean;
 }) {
   const o = t.organizations;
   const agents = org.agentCount ?? 0;
@@ -120,7 +125,7 @@ function OrganizationCard({
         )}
       </div>
 
-      <div className="mt-auto pt-1">
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
         <Link
           href={`/agents/office?sessionId=${encodeURIComponent(org._id)}`}
           className="inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 font-heading text-xs text-brand transition-colors hover:bg-brand/25"
@@ -128,6 +133,17 @@ function OrganizationCard({
           {o.open}
           <ArrowUpRight size={13} aria-hidden />
         </Link>
+        {onInvite && (
+          <button
+            type="button"
+            onClick={onInvite}
+            disabled={inviteBusy}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border/70 px-3 py-1.5 font-heading text-xs text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground disabled:opacity-50"
+          >
+            <UserPlus size={13} aria-hidden />
+            {inviteBusy ? '…' : o.invite}
+          </button>
+        )}
       </div>
     </GlassPanel>
   );
@@ -267,6 +283,7 @@ export function OrganizationsPanel({
   loading,
   error,
   onRefresh,
+  canInvite = false,
 }: {
   t: HomeCopy;
   language: HomeLanguage;
@@ -274,11 +291,51 @@ export function OrganizationsPanel({
   loading: boolean;
   error: string;
   onRefresh: () => void;
+  canInvite?: boolean;
 }) {
   const o = t.organizations;
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('updated');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState('');
+  const [inviteCopied, setInviteCopied] = useState(false);
+
+  async function createInvite() {
+    setInviteBusy(true);
+    setInviteError('');
+    setInviteCopied(false);
+    try {
+      const res = await fetch('/api/organizations/invites', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'operator' }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body?.path) {
+        setInviteLink(`${window.location.origin}${body.path}`);
+      } else {
+        setInviteError(body?.error?.message ?? o.inviteError);
+      }
+    } catch {
+      setInviteError(o.inviteError);
+    } finally {
+      setInviteBusy(false);
+    }
+  }
+
+  async function copyInvite() {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 2000);
+    } catch {
+      setInviteCopied(false);
+    }
+  }
 
   // Filtering and sorting happen in memory over the already-loaded list.
   const visibleOrganizations = useMemo(() => {
@@ -391,10 +448,49 @@ export function OrganizationsPanel({
             {resultsLabel}
           </p>
 
+          {(inviteLink || inviteError) && (
+            <div className="rounded-xl border border-border/70 bg-surface/50 p-3 text-xs">
+              {inviteError ? (
+                <p className="text-rose-300">{inviteError}</p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">{o.inviteReady}</span>
+                  <code className="min-w-0 flex-1 truncate rounded-md border border-border/60 bg-black/30 px-2 py-1 text-[11px] text-foreground">
+                    {inviteLink}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void copyInvite()}
+                    className="rounded-full border border-brand/40 bg-brand/15 px-2.5 py-1 font-heading text-[11px] text-brand hover:bg-brand/25"
+                  >
+                    {inviteCopied ? o.inviteCopied : o.inviteCopy}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteLink(null);
+                      setInviteError('');
+                    }}
+                    className="rounded-full border border-border/70 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    {o.inviteClose}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {hasMatches ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {visibleOrganizations.map((org) => (
-                <OrganizationCard key={org._id} org={org} t={t} language={language} />
+                <OrganizationCard
+                  key={org._id}
+                  org={org}
+                  t={t}
+                  language={language}
+                  onInvite={canInvite ? () => void createInvite() : undefined}
+                  inviteBusy={inviteBusy}
+                />
               ))}
             </div>
           ) : (
