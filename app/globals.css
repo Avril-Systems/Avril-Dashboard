@@ -569,9 +569,11 @@ a:focus-visible {
    !important es necesario porque el SDK fija las dimensiones inline. */
 #waap-wallet-iframe-wrapper,
 #silk-wallet-iframe-wrapper {
-  height: min(780px, 94vh) !important;
-  width: min(420px, 94vw) !important;
-  max-height: 94vh !important;
+  /* Ancho original del SDK (380px) para no deformar la composición; solo se
+     gana la altura justa para que quepan los botones de confirmación. */
+  width: min(380px, 92vw) !important;
+  height: min(680px, 90vh) !important;
+  max-height: 90vh !important;
 }
 
 #waap-wallet-iframe,
