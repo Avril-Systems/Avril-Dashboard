@@ -180,14 +180,9 @@ function OfficeCompaniesSidebar({
     <aside className="flex h-full min-h-0 w-full flex-col border-r border-border/50 bg-surface/30">
       <div className="shrink-0 space-y-1 border-b border-border/50 px-3 py-3">
         <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
-          Companies
+          Sessions
         </p>
-        <p className="text-xs text-muted-foreground">Switch office sessions</p>
-        {ORCHESTRATION_DEMO_SHARED_ORG && (
-          <p className="text-[10px] leading-snug text-muted-foreground/80">
-            Demo: all companies in shared org. Production will scope by wallet.
-          </p>
-        )}
+        <p className="text-xs text-muted-foreground">Sessions in your active workspace</p>
       </div>
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/40 px-3 py-2">
@@ -615,7 +610,7 @@ function AgentOfficePageContent() {
             onClick={() => setSidebarOpenMobile((v) => !v)}
             className="rounded-full border border-border/70 bg-surface/60 px-3 py-1 text-xs font-heading text-muted-foreground transition-colors hover:text-foreground"
           >
-            {sidebarOpenMobile ? 'Hide companies' : 'Companies'}
+            {sidebarOpenMobile ? 'Hide sessions' : 'Sessions'}
           </button>
           {sessionId ? (
             <p className="truncate font-mono text-[10px] text-muted-foreground">{sessionId.slice(0, 16)}…</p>
