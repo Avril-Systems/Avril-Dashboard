@@ -137,7 +137,12 @@ export default function WorkspaceSwitcher() {
         aria-haspopup="menu"
       >
         <Building2 className="h-3.5 w-3.5" aria-hidden />
-        <span className="max-w-[140px] truncate">{active?.name ?? 'Sin organización'}</span>
+        <span className="max-w-[120px] truncate">{active?.name ?? 'Sin organización'}</span>
+        {role && (
+          <span className="hidden shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground sm:inline">
+            {ROLE_LABEL[role] ?? role}
+          </span>
+        )}
         <ChevronDown className="h-3 w-3" aria-hidden />
       </button>
 
