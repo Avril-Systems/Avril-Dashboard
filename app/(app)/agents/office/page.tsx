@@ -705,9 +705,9 @@ useEffect(() => {
             {/* 1. Dirección estratégica */}
             <div
               className="space-y-3 rounded-2xl border p-5"
-              style={{ backgroundColor: 'var(--sem-direction-soft)', borderColor: 'var(--sem-direction-line)' }}
+              style={{ backgroundColor: 'var(--sem-success-soft)', borderColor: 'var(--sem-success-line)' }}
             >
-              <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-direction-text">
+              <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-success-text">
                 Dirección estratégica
               </p>
 
@@ -723,14 +723,14 @@ useEffect(() => {
                     <button
                       type="button"
                       onClick={() => setEditingIntention(true)}
-                      className="rounded-full border border-direction bg-direction px-4 py-1.5 font-heading text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                      className="rounded-full border border-success bg-success px-4 py-1.5 font-heading text-xs font-semibold text-black transition-opacity hover:opacity-90"
                     >
                       Definir intención
                     </button>
                     <button
                       type="button"
                       onClick={() => setView('chat')}
-                      className="rounded-full border border-direction-line bg-surface/60 px-4 py-1.5 font-heading text-xs text-foreground transition-colors hover:bg-surface"
+                      className="rounded-full border border-success-line bg-surface/60 px-4 py-1.5 font-heading text-xs text-foreground transition-colors hover:bg-surface"
                     >
                       Hablar con el orquestador
                     </button>
@@ -754,7 +754,7 @@ useEffect(() => {
                       type="button"
                       disabled={savingIntention || intentionDraft.trim().length < 3}
                       onClick={() => void saveIntention()}
-                      className="rounded-full border border-direction bg-direction px-4 py-1.5 font-heading text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                      className="rounded-full border border-success bg-success px-4 py-1.5 font-heading text-xs font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       {savingIntention ? 'Guardando…' : 'Guardar intención'}
                     </button>
@@ -778,14 +778,14 @@ useEffect(() => {
                     <button
                       type="button"
                       onClick={() => setEditingIntention(true)}
-                      className="rounded-full border border-direction-line px-3 py-1.5 font-heading text-xs text-direction-text hover:bg-direction-soft"
+                      className="rounded-full border border-success-line px-3 py-1.5 font-heading text-xs text-success-text hover:bg-success-soft"
                     >
                       Modificar
                     </button>
                     <button
                       type="button"
                       onClick={() => setView('chat')}
-                      className="rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-white hover:opacity-90"
+                      className="rounded-full border border-success bg-success px-3 py-1.5 font-heading text-xs font-semibold text-black hover:opacity-90"
                     >
                       Hablar con el orquestador
                     </button>
