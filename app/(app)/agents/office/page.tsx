@@ -353,6 +353,9 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [teamMode, setTeamMode] = useState<'list' | 'map'>('list');
   const [intentionsLoading, setIntentionsLoading] = useState(false);
   const [intentionsError, setIntentionsError] = useState('');
+  const [intentionDraft, setIntentionDraft] = useState('');
+  const [editingIntention, setEditingIntention] = useState(false);
+  const [savingIntention, setSavingIntention] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [connectionWarning, setConnectionWarning] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -463,6 +466,38 @@ useEffect(() => {
   );
   const recentActivities = activities.slice(0, 6);
 
+  const hasTeam = agents.length > 0;
+  const hasIntention = Boolean(intentions?.strategic?.trim());
+  const hasActivity = activities.length > 0;
+  const stage: 'constitucion' | 'direccion' | 'planificacion' | 'operacion' = !hasTeam
+    ? 'constitucion'
+    : !hasIntention
+      ? 'direccion'
+      : !hasActivity
+        ? 'planificacion'
+        : 'operacion';
+  const stageHint = {
+    constitucion: 'Constituye tu equipo: añade el orquestador y los arneses.',
+    direccion: 'Define la intención estratégica para que el orquestador sepa qué perseguir.',
+    planificacion: 'Habla con el orquestador para convertir la intención en trabajo delegado.',
+    operacion: 'Supervisa resultados, aprueba lo pendiente y ajusta la intención.',
+  }[stage];
+  const stageCta = {
+    constitucion: { label: 'Ir a Team', onClick: () => setView('team') },
+    direccion: { label: 'Definir intención', onClick: () => setEditingIntention(true) },
+    planificacion: { label: 'Hablar con el orquestador', onClick: () => setView('chat') },
+    operacion: { label: 'Ver Runs', onClick: () => setView('runs') },
+  }[stage];
+
+  const RESPONSIBILITY: Record<string, string> = {
+    orchestrator: 'Coordina al equipo y delega el trabajo',
+    support: 'Atención al cliente y triaje de incidencias',
+    b2b: 'Cualificación y relación con cuentas',
+    prospecting: 'Descubrimiento de oportunidades',
+    marketing: 'Posicionamiento y auditoría de sitio',
+  };
+  const responsibilityOf = (agent: Agent) => RESPONSIBILITY[agent.role ?? ''] ?? 'Trabajo del equipo';
+
   const activityForAgent = (agent: Agent) => {
     if (agent.role === 'orchestrator') return null;
     const rows = activities.filter((activity) => activity.harnessType === agent.role);
@@ -541,6 +576,35 @@ useEffect(() => {
   useEffect(() => {
     void loadIntentions();
   }, [loadIntentions]);
+
+  useEffect(() => {
+    if (!editingIntention) setIntentionDraft(intentions?.strategic ?? '');
+  }, [intentions, editingIntention]);
+
+  async function saveIntention() {
+    const value = intentionDraft.trim();
+    if (value.length < 3) return;
+    setSavingIntention(true);
+    try {
+      const res = await fetch('/api/orchestration/intentions', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ sessionId, strategic: value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setIntentionsError(data?.error?.message || 'No se pudo guardar la intención.');
+        return;
+      }
+      setIntentions({ strategic: data.strategic ?? null, harness: data.harness ?? {}, updatedAt: data.updatedAt ?? null });
+      setEditingIntention(false);
+    } catch (error) {
+      setIntentionsError(error instanceof Error ? error.message : 'Error de red');
+    } finally {
+      setSavingIntention(false);
+    }
+  }
 
   // Aprobaciones y actividades de la sesión (datos reales, sin polling extra:
   // se recargan al montar y cuando cambia reloadNonce).
@@ -637,7 +701,133 @@ useEffect(() => {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
         {view === 'office' && (
           <div className="space-y-4 p-4 md:p-5">
-            {/* Resumen operacional */}
+            {/* 1. Dirección estratégica */}
+            <GlassPanel className="space-y-3 p-5">
+              <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-brand">Dirección estratégica</p>
+
+              {!hasIntention && !editingIntention ? (
+                <>
+                  <h3 className={cn(avrilTypography.display, 'text-xl md:text-2xl')}>¿Qué vamos a conseguir?</h3>
+                  <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                    Tu equipo está constituido. Define un objetivo para que el orquestador pueda comenzar a coordinar el trabajo.
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingIntention(true)}
+                      className="rounded-full border border-brand/40 bg-brand/15 px-4 py-1.5 font-heading text-xs text-brand transition-colors hover:bg-brand/25"
+                    >
+                      Definir intención
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('chat')}
+                      className="rounded-full border border-border/70 px-4 py-1.5 font-heading text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      Hablar con el orquestador
+                    </button>
+                  </div>
+                </>
+              ) : editingIntention ? (
+                <>
+                  <h3 className={cn(avrilTypography.display, 'text-lg')}>
+                    {hasIntention ? 'Modificar la intención' : '¿Qué vamos a conseguir?'}
+                  </h3>
+                  <textarea
+                    value={intentionDraft}
+                    onChange={(event) => setIntentionDraft(event.target.value)}
+                    rows={3}
+                    maxLength={600}
+                    placeholder="Ejemplo: conseguir los primeros 10 clientes de Avril en México."
+                    className="w-full rounded-xl border border-border/70 bg-black/30 px-3 py-2 text-sm text-foreground outline-none focus:border-brand/50"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={savingIntention || intentionDraft.trim().length < 3}
+                      onClick={() => void saveIntention()}
+                      className="rounded-full border border-brand/40 bg-brand/15 px-4 py-1.5 font-heading text-xs text-brand transition-colors hover:bg-brand/25 disabled:opacity-50"
+                    >
+                      {savingIntention ? 'Guardando…' : 'Guardar intención'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingIntention(false);
+                        setIntentionDraft(intentions?.strategic ?? '');
+                      }}
+                      className="rounded-full border border-border/70 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Cancelar
+                    </button>
+                    <span className="text-[11px] text-muted-foreground">{intentionDraft.trim().length}/600</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3 className="text-base leading-relaxed text-foreground">{intentions?.strategic}</h3>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingIntention(true)}
+                      className="rounded-full border border-border/70 px-3 py-1.5 font-heading text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Modificar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('chat')}
+                      className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 font-heading text-xs text-brand hover:bg-brand/25"
+                    >
+                      Hablar con el orquestador
+                    </button>
+                    {intentions?.updatedAt && (
+                      <span className="text-[11px] text-muted-foreground">
+                        Actualizada {new Date(intentions.updatedAt).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  {Object.keys(intentions?.harness ?? {}).length > 0 && (
+                    <div className="space-y-1 border-t border-border/50 pt-2">
+                      <p className="text-[10px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
+                        Intenciones individuales
+                      </p>
+                      <ul className="space-y-1">
+                        {Object.entries(intentions?.harness ?? {}).map(([harness, body]) => (
+                          <li key={harness} className="text-xs text-muted-foreground">
+                            <span className="font-heading text-foreground/80">{harness}</span> · {body}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {intentionsError && (
+                <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {intentionsError}
+                </p>
+              )}
+            </GlassPanel>
+
+            {/* 2. Siguiente paso */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand/5 px-4 py-2.5">
+              <p className="text-xs text-muted-foreground">
+                <span className="font-heading uppercase tracking-[0.12em] text-brand">Siguiente paso</span>
+                <span className="mx-2 text-border">·</span>
+                {stageHint}
+              </p>
+              <button
+                type="button"
+                onClick={stageCta.onClick}
+                className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 font-heading text-[11px] text-brand hover:bg-brand/25"
+              >
+                {stageCta.label}
+              </button>
+            </div>
+
+            {/* 3. Indicadores */}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
                 { label: 'Agentes', value: agents.length, hint: 'en la sesión' },
@@ -655,19 +845,9 @@ useEffect(() => {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
               <div className="space-y-4">
-                {/* Intención estratégica */}
-                <GlassPanel className="space-y-1 p-4">
-                  <p className="text-[10px] font-heading uppercase tracking-[0.14em] text-muted-foreground">
-                    Intención estratégica
-                  </p>
-                  <p className="text-sm leading-relaxed text-foreground">
-                    {intentions?.strategic?.trim() || 'Sin definir. Pídesela al orquestador desde Chat.'}
-                  </p>
-                </GlassPanel>
-
-                {/* Equipo: lista o mapa */}
+                {/* 4. Equipo */}
                 <GlassPanel className="space-y-3 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className={cn(avrilTypography.card, 'text-sm')}>Equipo</h4>
@@ -717,7 +897,7 @@ useEffect(() => {
                               type="button"
                               onClick={() => setSelectedAgentKey(agent.agentKey)}
                               className={cn(
-                                'flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors',
+                                'flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors',
                                 selected
                                   ? 'border-brand/40 bg-brand/10'
                                   : 'border-border/60 bg-surface/40 hover:border-border'
@@ -726,9 +906,13 @@ useEffect(() => {
                               <span className="min-w-0">
                                 <span className="block truncate text-sm font-medium text-foreground">{agent.name}</span>
                                 <span className="block truncate text-[11px] text-muted-foreground">
-                                  {agent.role === 'orchestrator' ? 'Coordinación de la sesión' : agent.role || '—'}
-                                  {current ? ` · ${current.title || current.activity}` : ''}
+                                  {responsibilityOf(agent)}
                                 </span>
+                                {current && (
+                                  <span className="block truncate text-[11px] text-muted-foreground/80">
+                                    Ahora: {current.title || current.activity}
+                                  </span>
+                                )}
                               </span>
                               <span
                                 className={cn(
@@ -752,77 +936,96 @@ useEffect(() => {
                   )}
                 </GlassPanel>
 
-                {/* Supervisión */}
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <GlassPanel className="space-y-2 p-4">
-                    <h4 className={cn(avrilTypography.card, 'text-sm')}>Requiere tu atención</h4>
-                    {proposals.length === 0 && blockedAgents.length === 0 && failedActivities.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">Nada pendiente. Todo en orden.</p>
-                    ) : (
-                      <ul className="space-y-1.5 text-xs">
-                        {proposals.slice(0, 4).map((proposal, index) => (
-                          <li key={String(proposal._id ?? index)} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-amber-200">
-                            Aprobación pendiente · {String(proposal.summary ?? proposal.tool ?? 'acción')}
-                          </li>
-                        ))}
-                        {blockedAgents.map((agent) => (
-                          <li key={`blocked-${agent.agentKey}`} className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-200">
-                            {agent.name} está bloqueado
-                          </li>
-                        ))}
-                        {failedActivities.slice(0, 3).map((activity) => (
-                          <li key={activity.activityId} className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-200">
-                            {activity.title || activity.activity} · {activity.status}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setView('chat')}
-                      className="text-[11px] text-brand hover:underline"
-                    >
-                      Revisar en Chat →
-                    </button>
-                  </GlassPanel>
-
-                  <GlassPanel className="space-y-2 p-4">
-                    <h4 className={cn(avrilTypography.card, 'text-sm')}>Actividad reciente</h4>
-                    {recentActivities.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">Sin actividad todavía.</p>
-                    ) : (
-                      <ul className="space-y-1.5">
-                        {recentActivities.map((activity) => (
-                          <li key={activity.activityId} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface/40 px-2.5 py-1.5">
-                            <span className="min-w-0">
-                              <span className="block truncate text-[11px] text-foreground">
-                                {activity.title || activity.activity}
-                              </span>
-                              <span className="block truncate font-mono text-[10px] text-muted-foreground">
-                                {activity.harnessType} · {new Date(activity.createdAt).toLocaleString()}
-                              </span>
-                            </span>
-                            <span
-                              className={cn(
-                                'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-heading uppercase tracking-wide',
-                                stateTone(activity.status)
-                              )}
+                {/* 5. Supervisión */}
+                <GlassPanel className="space-y-3 p-4">
+                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Supervisión</h4>
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-[10px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
+                        Requiere tu atención
+                      </p>
+                      {proposals.length === 0 && blockedAgents.length === 0 && failedActivities.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">Nada pendiente. Todo en orden.</p>
+                      ) : (
+                        <ul className="space-y-1.5 text-xs">
+                          {proposals.slice(0, 4).map((proposal, index) => (
+                            <li
+                              key={String(proposal._id ?? index)}
+                              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-amber-200"
                             >
-                              {activity.status}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setView('runs')}
-                      className="text-[11px] text-brand hover:underline"
-                    >
-                      Ver Runs →
-                    </button>
-                  </GlassPanel>
-                </div>
+                              Aprobación pendiente · {String(proposal.summary ?? proposal.tool ?? 'acción')}
+                            </li>
+                          ))}
+                          {blockedAgents.map((agent) => (
+                            <li
+                              key={`blocked-${agent.agentKey}`}
+                              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-200"
+                            >
+                              {agent.name} está bloqueado
+                            </li>
+                          ))}
+                          {failedActivities.slice(0, 3).map((activity) => (
+                            <li
+                              key={activity.activityId}
+                              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-200"
+                            >
+                              {activity.title || activity.activity} · {activity.status}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setView('chat')}
+                        className="text-[11px] text-brand hover:underline"
+                      >
+                        Revisar en Chat →
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-[10px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
+                        Actividad reciente
+                      </p>
+                      {recentActivities.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">Sin actividad todavía.</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {recentActivities.slice(0, 5).map((activity) => (
+                            <li
+                              key={activity.activityId}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface/40 px-2.5 py-1.5"
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate text-[11px] text-foreground">
+                                  {activity.title || activity.activity}
+                                </span>
+                                <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                                  {activity.harnessType} · {new Date(activity.createdAt).toLocaleString()}
+                                </span>
+                              </span>
+                              <span
+                                className={cn(
+                                  'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-heading uppercase tracking-wide',
+                                  stateTone(activity.status)
+                                )}
+                              >
+                                {activity.status}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setView('runs')}
+                        className="text-[11px] text-brand hover:underline"
+                      >
+                        Ver Runs →
+                      </button>
+                    </div>
+                  </div>
+                </GlassPanel>
               </div>
 
               {/* Inspector contextual */}
@@ -837,9 +1040,7 @@ useEffect(() => {
                     <>
                       <div className="space-y-1">
                         <p className="text-sm font-heading font-semibold text-foreground">{selectedAgent.name}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {selectedAgent.role === 'orchestrator' ? 'Coordinación de la sesión' : selectedAgent.role || '—'}
-                        </p>
+                        <p className="text-[11px] text-muted-foreground">{responsibilityOf(selectedAgent)}</p>
                         <span
                           className={cn(
                             'inline-block rounded-full border px-2 py-0.5 text-[10px] font-heading uppercase tracking-wide',

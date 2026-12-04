@@ -10,6 +10,7 @@
     "flow:check": "node --test script/flow-routing-check.mjs",
     "start:scratch:check": "node script/start-scratch-check.mjs",
     "native:team:check": "node script/native-team-check.mjs",
+    "office:intention:check": "node script/office-intention-check.mjs",
     "siwe:domain:check": "node --test script/siwe-domain-check.mjs",
     "build": "next build",
     "start": "next start",
