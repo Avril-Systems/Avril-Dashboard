@@ -857,7 +857,7 @@ export default function OfficeAgentChat({
                       'relative max-w-[92%] rounded-2xl border px-3.5 py-2.5 md:max-w-[85%]',
                       isHuman
                         ? 'border-direction-line bg-direction-soft text-foreground'
-                        : 'border-border/60 bg-surface/70 text-foreground/90'
+                        : 'border-sky-400/30 bg-surface/70 text-foreground/90'
                     )}
                   >
                     <MarkdownBody content={message.content} />
@@ -950,7 +950,7 @@ export default function OfficeAgentChat({
               event.preventDefault();
               if (event.dataTransfer.files?.length) void addFiles(event.dataTransfer.files);
             }}
-            className="rounded-xl border border-border/70 bg-background/60 focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15"
+            className="rounded-xl border border-sky-400/30 bg-white/[0.055] transition-colors focus-within:border-sky-400/60 focus-within:bg-white/[0.075] focus-within:ring-2 focus-within:ring-sky-400/15"
           >
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 px-2 pt-2">
