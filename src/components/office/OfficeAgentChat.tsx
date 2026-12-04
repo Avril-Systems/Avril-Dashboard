@@ -857,7 +857,7 @@ export default function OfficeAgentChat({
                       'relative max-w-[92%] rounded-2xl border px-3.5 py-2.5 md:max-w-[85%]',
                       isHuman
                         ? 'border-direction-line bg-direction-soft text-foreground'
-                        : 'border-sky-400/30 bg-surface/70 text-foreground/90'
+                        : 'border-sky-400/20 bg-surface/30 text-foreground/90'
                     )}
                   >
                     <MarkdownBody content={message.content} />
