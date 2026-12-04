@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Eye, EyeOff, X } from 'lucide-react';
+import { ChevronsLeft, ChevronsRight, X } from 'lucide-react';
 import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
@@ -16,12 +16,7 @@ import { SectionBackdrop } from '@/components/patterns/section-backdrop';
 import { MarketingBrandButton } from '@/components/marketing/marketing-brand-button';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
-import {
-  readHiddenSessionIds,
-  readLastOfficeSessionId,
-  rememberOfficeSessionId,
-  toggleHiddenSessionId,
-} from '@/src/lib/officeSessionMemory';
+import { readLastOfficeSessionId, rememberOfficeSessionId } from '@/src/lib/officeSessionMemory';
 import type { SessionIntentions } from '@/src/lib/convexServer';
 import { ORCHESTRATION_DEMO_SHARED_ORG } from '@/src/lib/orchestrationDemoScope';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -175,44 +170,43 @@ function OfficeCompaniesSidebar({
   error,
   activeSessionId,
   onSelect,
-  hiddenIds,
-  showHidden,
-  onToggleHidden,
-  onToggleShowHidden,
+  onCollapse,
 }: {
   sessions: SessionSummary[];
   loading: boolean;
   error: string;
   activeSessionId: string;
   onSelect: (sessionId: string) => void;
-  hiddenIds: string[];
-  showHidden: boolean;
-  onToggleHidden: (sessionId: string) => void;
-  onToggleShowHidden: () => void;
+  onCollapse?: () => void;
 }) {
   return (
     <aside className="flex h-full min-h-0 w-full flex-col border-r border-border/50 bg-surface/30">
-      <div className="shrink-0 space-y-1 border-b border-border/50 px-3 py-3">
-        <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
-          Sessions
-        </p>
-        <p className="text-xs text-muted-foreground">Sessions in your active workspace</p>
+      <div className="shrink-0 border-b border-border/50 px-3 py-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
+              Sessions
+            </p>
+            <p className="text-xs text-muted-foreground">Sessions in your active workspace</p>
+          </div>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label="Contraer sesiones"
+              title="Contraer sesiones"
+              className="hidden shrink-0 rounded-lg border border-border/70 p-1.5 text-muted-foreground hover:text-foreground xl:inline-flex"
+            >
+              <ChevronsLeft size={14} aria-hidden />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/40 px-3 py-2">
         <Link href="/start" className="text-[11px] text-brand hover:underline">
           + New session
         </Link>
-        {hiddenIds.length > 0 && (
-          <button
-            type="button"
-            onClick={onToggleShowHidden}
-            className="inline-flex items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
-          >
-            {showHidden ? <EyeOff size={11} aria-hidden /> : <Eye size={11} aria-hidden />}
-            {showHidden ? 'Ocultar' : `Ocultas (${hiddenIds.length})`}
-          </button>
-        )}
       </div>
 
       {error && (
@@ -227,15 +221,14 @@ function OfficeCompaniesSidebar({
         ) : sessions.length === 0 ? (
           <div className="space-y-2 px-2 py-3 text-xs text-muted-foreground">
             <p>No office sessions yet.</p>
-            <p className="text-[11px]">Crea la primera con “+ New session”.</p>
+            <p className="text-[11px]">Create one via Form/Chat → Send to OpenClaw.</p>
           </div>
         ) : (
           <ul className="space-y-1">
             {sessions.map((session) => {
               const selected = session._id === activeSessionId;
-              const hidden = hiddenIds.includes(session._id);
               return (
-                <li key={session._id} className={cn('group relative', hidden && 'opacity-60')}>
+                <li key={session._id}>
                   <button
                     type="button"
                     onClick={() => onSelect(session._id)}
@@ -270,15 +263,6 @@ function OfficeCompaniesSidebar({
                         {session.agentCount ?? 0} agents
                       </span>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleHidden(session._id)}
-                    aria-label={hidden ? 'Mostrar sesión' : 'Ocultar sesión'}
-                    title={hidden ? 'Mostrar sesión' : 'Ocultar sesión'}
-                    className="absolute right-1.5 top-1.5 rounded-md border border-border/60 bg-background/80 p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-                  >
-                    {hidden ? <Eye size={12} aria-hidden /> : <EyeOff size={12} aria-hidden />}
                   </button>
                 </li>
               );
@@ -925,38 +909,39 @@ function AgentOfficePageContent() {
   const { sessions, loading, error } = useCompanySessions(authHeaders, sessionId);
   const [lastSessionId, setLastSessionId] = useState<string | null>(null);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
-  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
-  const [showHidden, setShowHidden] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [autoOpenAttempted, setAutoOpenAttempted] = useState(false);
 
   useEffect(() => {
     setLastSessionId(readLastOfficeSessionId());
-    setHiddenIds(readHiddenSessionIds());
+    try {
+      setSidebarCollapsed(window.localStorage.getItem('avril-dashboard:office-sidebar-collapsed') === '1');
+    } catch {
+      // ignore
+    }
   }, [sessionId]);
 
-  const visibleSessions = useMemo(
-    () => sessions.filter((session) => !hiddenIds.includes(session._id)),
-    [sessions, hiddenIds]
-  );
-
-  function toggleHiddenSession(sessionIdToToggle: string) {
-    const next = toggleHiddenSessionId(sessionIdToToggle);
-    setHiddenIds(next);
-    if (next.includes(sessionIdToToggle) && sessionIdToToggle === sessionId) {
-      const fallback = sessions.find((session) => !next.includes(session._id));
-      if (fallback) openSession(fallback._id);
-    }
+  function toggleSidebar() {
+    setSidebarCollapsed((value) => {
+      const next = !value;
+      try {
+        window.localStorage.setItem('avril-dashboard:office-sidebar-collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   }
 
   // Default: open last / best company in the agents workspace (no empty picker).
   useEffect(() => {
     if (sessionId || loading || autoOpenAttempted) return;
     setAutoOpenAttempted(true);
-    const defaultId = pickDefaultSessionId(visibleSessions, readLastOfficeSessionId());
+    const defaultId = pickDefaultSessionId(sessions, readLastOfficeSessionId());
     if (!defaultId) return;
     rememberOfficeSessionId(defaultId);
     router.replace(`/agents/office?sessionId=${encodeURIComponent(defaultId)}`);
-  }, [sessionId, loading, visibleSessions, autoOpenAttempted, router]);
+  }, [sessionId, loading, sessions, autoOpenAttempted, router]);
 
   function openSession(nextId: string) {
     rememberOfficeSessionId(nextId);
@@ -984,22 +969,40 @@ function AgentOfficePageContent() {
           )}
         </div>
 
+        {sidebarCollapsed && (
+          <div className="hidden w-[52px] shrink-0 flex-col items-center gap-3 border-r border-border/50 bg-surface/30 py-3 xl:flex">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Expandir sesiones"
+              title="Expandir sesiones"
+              className="rounded-lg border border-border/70 p-1.5 text-muted-foreground hover:text-foreground"
+            >
+              <ChevronsRight size={14} aria-hidden />
+            </button>
+            <span
+              className="text-[10px] font-heading uppercase tracking-[0.24em] text-muted-foreground"
+              style={{ writingMode: 'vertical-rl' }}
+            >
+              Sessions
+            </span>
+          </div>
+        )}
+
         <div
           className={cn(
-            'min-h-0 xl:flex xl:h-full xl:w-[260px] xl:shrink-0',
+            'min-h-0',
+            sidebarCollapsed ? 'xl:hidden' : 'xl:flex xl:h-full xl:w-[260px] xl:shrink-0',
             sidebarOpenMobile ? 'flex max-h-[36vh] shrink-0 xl:max-h-none xl:h-full' : 'hidden xl:flex'
           )}
         >
           <OfficeCompaniesSidebar
-            sessions={showHidden ? sessions : visibleSessions}
+            sessions={sessions}
             loading={loading}
             error={error}
             activeSessionId={sessionId}
             onSelect={openSession}
-            hiddenIds={hiddenIds}
-            showHidden={showHidden}
-            onToggleHidden={toggleHiddenSession}
-            onToggleShowHidden={() => setShowHidden((value) => !value)}
+            onCollapse={toggleSidebar}
           />
         </div>
 
