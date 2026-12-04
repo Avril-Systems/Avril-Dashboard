@@ -23,6 +23,8 @@ export type MemoryConfig = {
   recentMessageLimit: number;
   /** Tope de tokens del tramo que se envía al compactador. */
   compactionInputMaxTokens: number;
+  /** Tope de tokens del Company Blueprint inyectado en el prompt. */
+  blueprintMaxTokens: number;
 };
 
 function intFromEnv(env: NodeJS.ProcessEnv, key: string, fallback: number, min: number, max: number): number {
@@ -47,5 +49,6 @@ export function readMemoryConfig(env: NodeJS.ProcessEnv = process.env): MemoryCo
     messageMaxTokens: intFromEnv(env, 'MEMORY_MESSAGE_MAX_TOKENS', 4_000, 300, 50_000),
     recentMessageLimit: intFromEnv(env, 'MEMORY_RECENT_MESSAGE_LIMIT', 120, 20, 200),
     compactionInputMaxTokens: intFromEnv(env, 'MEMORY_COMPACTION_INPUT_TOKENS', 8_000, 1_000, 100_000),
+    blueprintMaxTokens: intFromEnv(env, 'MEMORY_BLUEPRINT_MAX_TOKENS', 700, 100, 4_000),
   };
 }

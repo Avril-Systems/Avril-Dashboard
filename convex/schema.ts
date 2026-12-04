@@ -6,7 +6,13 @@ export default defineSchema({
   users: defineTable({ email: v.string(), walletAddress: v.optional(v.string()), createdAt: v.string() })
     .index('by_email', ['email'])
     .index('by_wallet', ['walletAddress']),
-  organizations: defineTable({ name: v.string(), slug: v.string(), createdAt: v.string() }).index('by_slug', ['slug']),
+  organizations: defineTable({
+    name: v.string(),
+    slug: v.string(),
+    createdAt: v.string(),
+    /** Company Blueprint único del workspace (I03). */
+    blueprintId: v.optional(v.id('workspaceBlueprints')),
+  }).index('by_slug', ['slug']),
   /**
    * Nonces de login SIWE (F1): uno vigente por address, de un solo uso.
    * Se consume al verificar la firma; TTL corto (5 min).
@@ -287,6 +293,69 @@ export default defineSchema({
   })
     .index('by_chat', ['chatId'])
     .index('by_chat_createdAt', ['chatId', 'createdAt']),
+
+  /**
+   * Company Blueprint (I03): UNA entidad por workspace.
+   * La unicidad transaccional se ancla en `organizations.blueprintId`: ninguna
+   * mutación crea una segunda fila si el workspace ya apunta a una.
+   */
+  workspaceBlueprints: defineTable({
+    organizationId: v.id('organizations'),
+    version: v.number(),
+    sections: v.array(
+      v.object({
+        key: v.string(),
+        values: v.array(v.string()),
+        status: v.union(
+          v.literal('confirmed'),
+          v.literal('researched'),
+          v.literal('hypothesis'),
+          v.literal('unknown')
+        ),
+        sources: v.array(
+          v.object({
+            kind: v.union(
+              v.literal('user'),
+              v.literal('url'),
+              v.literal('tool'),
+              v.literal('activity'),
+              v.literal('inference')
+            ),
+            label: v.string(),
+            url: v.optional(v.string()),
+            tool: v.optional(v.string()),
+            activityId: v.optional(v.string()),
+            runId: v.optional(v.string()),
+            at: v.string(),
+          })
+        ),
+        notes: v.optional(v.string()),
+        updatedAt: v.string(),
+        updatedBy: v.string(),
+      })
+    ),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+    updatedBy: v.string(),
+  }).index('by_org', ['organizationId']),
+
+  /** Historial de versiones del Blueprint (append-only). */
+  workspaceBlueprintRevisions: defineTable({
+    organizationId: v.id('organizations'),
+    blueprintId: v.id('workspaceBlueprints'),
+    version: v.number(),
+    action: v.union(
+      v.literal('created'),
+      v.literal('user_save'),
+      v.literal('agent_research'),
+      v.literal('import')
+    ),
+    actor: v.string(),
+    snapshot: v.any(),
+    createdAt: v.string(),
+  })
+    .index('by_blueprint_version', ['blueprintId', 'version'])
+    .index('by_org', ['organizationId']),
   /** Latest Avril chat → ignition export for this thread (full demo path). */
   chatIgnitionDrafts: defineTable({
     organizationId: v.id('organizations'),

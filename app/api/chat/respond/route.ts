@@ -61,6 +61,8 @@ import {
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
 import { readMemoryConfig } from '@/src/modules/memory/config';
+import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
+import type { WorkspaceBlueprint } from '@/convex/lib/blueprint';
 import {
   decideCompaction,
   estimateTokens,
@@ -74,9 +76,9 @@ import { isFolderAgentBriefMessage } from '@/src/lib/orchestrationSwarmGuardrail
 
 /** El contexto se decide por presupuesto de tokens (ver `src/modules/memory/`). */
 /** Agent loop (solo orquestador, proveedores de texto): topes duros. */
-const AGENT_LOOP_MAX_STEPS = 4;
+const AGENT_LOOP_MAX_STEPS = 5;
 const AGENT_LOOP_MAX_READS = 3;
-const AGENT_LOOP_MAX_DIRECT_WRITES = 1;
+const AGENT_LOOP_MAX_DIRECT_WRITES = 2;
 const AGENT_LOOP_MAX_MS = 60_000;
 const AGENT_LOOP_MAX_OBSERVATION_CHARS = 16_000;
 /** Short chat turns (intake, commands). */
@@ -838,6 +840,7 @@ export async function POST(req: Request) {
     let agentTools: AgentToolDef[] = [];
     let agentCapabilities: AgentPromptCapability[] | undefined;
     let recentToolCalls: AgentPromptToolCall[] | undefined;
+    let companyBlueprint: WorkspaceBlueprint | null | undefined;
     let intentionReminder: string | undefined;
 
     if (agentTarget) {
@@ -864,6 +867,12 @@ export async function POST(req: Request) {
       let sessionOrchestratorKey: string | null = null;
       try {
         const sessionRecord = await getOrchestrationSession({ sessionId: agentSessionId });
+        const sessionOrganizationId = String(
+          (sessionRecord as { organizationId?: unknown } | null)?.organizationId ?? ''
+        );
+        if (sessionOrganizationId && sessionOrganizationId !== org.organizationId) {
+          return errorResponse(403, 'AGENT_NOT_AUTHORIZED', 'La sesión no pertenece al workspace activo.');
+        }
         sessionOrchestratorKey = (sessionRecord as { orchestratorAgentKey?: string } | null)?.orchestratorAgentKey ?? null;
       } catch {
         sessionOrchestratorKey = null;
@@ -925,6 +934,16 @@ export async function POST(req: Request) {
         }
       }
 
+      // Company Blueprint del workspace (una sola entidad, compartida por todos
+      // los agentes nativos autorizados). Si la consulta falla, se omite el bloque.
+      if (!externalSeatRef && identity.persona.kind !== 'generic') {
+        try {
+          companyBlueprint = (await getWorkspaceBlueprint({ organizationId: org.organizationId })).blueprint;
+        } catch {
+          companyBlueprint = undefined;
+        }
+      }
+
       // Traza persistida de tools: da al modelo IDs reales de turnos anteriores
       // (evita que invente activityIds al consultar resultados).
       try {
@@ -981,6 +1000,8 @@ export async function POST(req: Request) {
           tools: agentTools,
           ...(agentCapabilities !== undefined ? { capabilities: agentCapabilities } : {}),
           ...(recentToolCalls !== undefined ? { recentToolCalls } : {}),
+          ...(companyBlueprint !== undefined ? { companyBlueprint } : {}),
+          blueprintMaxTokens: readMemoryConfig().blueprintMaxTokens,
           intentions: sessionIntentions,
           metacognitionLessons,
         });

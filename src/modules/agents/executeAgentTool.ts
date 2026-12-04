@@ -10,6 +10,13 @@
  * (la UI/modelo lo dice tal cual; no se inventan datos).
  */
 import { isHarnessType } from '@/convex/lib/harnessActivities';
+import {
+  BLUEPRINT_SECTIONS,
+  getSectionDef,
+  normalizeAgentSectionInput,
+  STATUS_LABELS,
+} from '@/convex/lib/blueprint';
+import { getWorkspaceBlueprint, saveAgentBlueprintSections } from '@/src/lib/blueprintServer';
 import { connectMcp } from '@/src/lib/mcpClient';
 import type { McpTool } from '@/src/lib/mcpClient';
 import {
@@ -583,6 +590,14 @@ export async function executeAgentTool(
             },
           };
       }
+      case 'get_company_blueprint': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await getWorkspaceBlueprint({ organizationId: context.organizationId }),
+        };
+      }
       case 'list_agents': {
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };
@@ -655,6 +670,29 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         `Actividad ${data.activityId} (${data.harnessType}/${data.activity}) · ${data.status}.`,
         `Resumen: ${data.summary ? JSON.stringify(data.summary) : '—'}`,
         `Resultado: ${short}`,
+      ].join('\n');
+    }
+    case 'get_company_blueprint': {
+      const sections = Array.isArray(data.blueprint?.sections) ? data.blueprint.sections : [];
+      const lines = sections.map((section: any) => {
+        const label = getSectionDef(section.key).label;
+        const values = Array.isArray(section.values) && section.values.length ? section.values.join(' · ') : '—';
+        const sources = Array.isArray(section.sources) && section.sources.length
+          ? ` [fuentes: ${section.sources
+              .slice(0, 3)
+              .map((source: any) => source.url || source.activityId || source.tool || source.label)
+              .join(', ')}]`
+          : '';
+        return `- ${label} [${STATUS_LABELS[section.status as keyof typeof STATUS_LABELS] ?? section.status}]: ${values}${sources}`;
+      });
+      const gaps = data.gaps ?? {};
+      const gapLabels = (keys: string[]) =>
+        (keys ?? []).map((key) => (BLUEPRINT_SECTIONS.find((entry) => entry.key === key)?.short ?? key)).join(', ');
+      return [
+        `Company Blueprint v${data.blueprint?.version ?? 0} (${data.organizationName ?? 'workspace'}).`,
+        ...lines,
+        `Faltan (desconocidas): ${gapLabels(gaps.missing) || '—'}.`,
+        `Pendientes de revisión: ${gapLabels(gaps.pendingReview) || '—'}.`,
       ].join('\n');
     }
     case 'list_extensions': {
@@ -766,6 +804,44 @@ export async function executeConfirmedAgentTool(
 
   try {
     switch (call.tool) {
+      case 'save_company_blueprint': {
+        if (context.harnessType) throw new Error('Solo el orquestador puede actualizar el Company Blueprint.');
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const sectionsInput = call.args.sections;
+        let rawSections: unknown[] = Array.isArray(sectionsInput) ? sectionsInput : [];
+        if (!rawSections.length && typeof sectionsInput === 'string') {
+          try {
+            const parsed = JSON.parse(sectionsInput);
+            if (Array.isArray(parsed)) rawSections = parsed;
+          } catch {
+            // se rechaza abajo con el mensaje explícito
+          }
+        }
+        if (!rawSections.length) throw new Error('Falta sections con al menos una sección.');
+        if (rawSections.length > 8) throw new Error('Máximo 8 secciones por guardado.');
+
+        const now = new Date().toISOString();
+        const sections = rawSections.map((raw, index) => {
+          const normalized = normalizeAgentSectionInput(raw, now);
+          if (!normalized.ok) throw new Error(`sections[${index}]: ${normalized.error}`);
+          return normalized.section;
+        });
+
+        const result = await saveAgentBlueprintSections({
+          organizationId: context.organizationId,
+          agentKey: context.agentKey ?? 'orchestrator',
+          sections,
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            ...result,
+            summaryText: typeof call.args.summary === 'string' ? call.args.summary.slice(0, 600) : null,
+            note: 'Guardado como pendiente de revisión (researched/hypothesis). No se marcó nada como confirmado.',
+          },
+        };
+      }
       case 'set_strategy': {
         if (context.harnessType) throw new Error('Solo el orquestador define la intención general.');
         const strategicRaw = asString(call.args.strategic, MAX_INTENTION_CHARS);
@@ -891,6 +967,27 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
 
   const data = outcome.data as any;
   switch (outcome.tool) {
+    case 'save_company_blueprint': {
+      const applied = Array.isArray(data.applied) ? data.applied : [];
+      const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+      const labels = (keys: string[]) =>
+        keys.map((key) => BLUEPRINT_SECTIONS.find((entry) => entry.key === key)?.short ?? key).join(', ');
+      return [
+        `Company Blueprint actualizado a v${data.blueprint?.version ?? '?'}.`,
+        applied.length
+          ? `Guardado como pendiente de revisión: ${labels(applied)}.`
+          : 'No se guardó ninguna sección.',
+        skipped.length
+          ? `Omitidas: ${skipped
+              .slice(0, 6)
+              .map((entry: any) => `${entry.key} (${entry.reason})`)
+              .join(', ')}.`
+          : '',
+        'Nada se marcó como confirmado; el usuario debe revisarlo.',
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
     case 'set_strategy': {
       const entries = Object.entries(data.harness ?? {});
       return [

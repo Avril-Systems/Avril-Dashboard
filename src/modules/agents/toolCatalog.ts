@@ -27,7 +27,9 @@ export type AgentToolName =
   | 'set_my_intention'
   | 'list_extensions'
   | 'list_extension_tools'
-  | 'invoke_extension';
+  | 'invoke_extension'
+  | 'get_company_blueprint'
+  | 'save_company_blueprint';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -132,6 +134,30 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     ],
   },
   {
+    name: 'get_company_blueprint',
+    kind: 'read',
+    description:
+      'Consulta el Company Blueprint del workspace: identidad, sitio, productos, propuesta de valor, cliente ideal, modelo, canales y recursos. Devuelve cada sección con su estado (confirmed | researched | hypothesis | unknown), fuentes y los huecos explícitos. Solo lectura.',
+    args: [],
+  },
+  {
+    name: 'save_company_blueprint',
+    kind: 'write',
+    direct: true,
+    description:
+      'Guarda investigaciones e hipótesis en el Company Blueprint del workspace. Se aplica en el turno como información PENDIENTE DE REVISIÓN (researched o hypothesis); nunca la marca como confirmada ni sobrescribe una sección confirmada. Cada sección exige al menos una fuente real (URL, tool o activityId).',
+    args: [
+      {
+        name: 'sections',
+        type: 'object',
+        required: true,
+        description:
+          'Array de { key, values: string[], status: "researched" | "hypothesis", sources: [{kind: "user"|"url"|"tool"|"activity"|"inference", label, url?, tool?, activityId?, runId?}], notes? }. Keys: identity, website, products_services, value_proposition, ideal_customer, business_model, channels, resources_constraints.',
+      },
+      { name: 'summary', type: 'string', description: 'Resumen breve de lo investigado y de lo que sigue faltando.' },
+    ],
+  },
+  {
     name: 'assign_activity',
     kind: 'write',
     description:
@@ -229,6 +255,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'list_extensions',
   'list_extension_tools',
   'invoke_extension',
+  'get_company_blueprint',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */

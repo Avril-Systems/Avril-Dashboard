@@ -56,6 +56,8 @@ const SOURCES: Record<string, string> = {
   list_extensions: 'Convex · agentExtensionAssignments',
   list_extension_tools: 'Capacidades · tools/list (MCP) o registro nativo',
   invoke_extension: 'Swarmy · harnessActivities (activity extension_invoke)',
+  get_company_blueprint: 'Convex · workspaceBlueprints',
+  save_company_blueprint: 'Convex · workspaceBlueprints (pendiente de revisión)',
 };
 
 export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {

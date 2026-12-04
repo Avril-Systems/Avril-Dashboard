@@ -70,6 +70,7 @@ hace una lectura de mensajes recientes y reutiliza la traza de I01.
 | `MEMORY_MESSAGE_MAX_TOKENS` | `4000` | Tope de un mensaje individual (solo gigantes). |
 | `MEMORY_RECENT_MESSAGE_LIMIT` | `120` | Cota de seguridad de lectura por turno. |
 | `MEMORY_COMPACTION_INPUT_TOKENS` | `8000` | Tope del tramo que recibe el compactador. |
+| `MEMORY_BLUEPRINT_MAX_TOKENS` | `700` | Tope del Company Blueprint inyectado en el prompt (I03). |
 
 La estimación es `caracteres / 4` (+6 por mensaje). Es conservadora y determinista;
 no requiere tokenizer del modelo.

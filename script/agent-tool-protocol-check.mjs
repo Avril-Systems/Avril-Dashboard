@@ -120,6 +120,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
   assert.deepEqual(support, [
     'assign_activity',
     'get_activity_result',
+    'get_company_blueprint',
     'get_my_intention',
     'invoke_extension',
     'list_activities',
@@ -143,6 +144,8 @@ test('isToolAllowedForAgent bloquea tools de orquestador en un arnés', () => {
   assert.equal(isToolAllowedForAgent('list_extensions', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('list_extension_tools', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('invoke_extension', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('get_company_blueprint', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('save_company_blueprint', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_strategy', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_harness_intention', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('run_overview', null), true);
@@ -256,6 +259,20 @@ test('set_my_intention requiere aprobación (no es escritura directa)', () => {
   assert.equal(isDirectWrite('set_my_intention'), false);
   assert.equal(isDirectWrite('set_strategy'), true);
   assert.equal(isDirectWrite('set_harness_intention'), true);
+  assert.equal(isDirectWrite('save_company_blueprint'), true);
+});
+
+test('save_company_blueprint exige sections y se declara directa', () => {
+  const missing = parseToolCall('```tool\n{"tool":"save_company_blueprint","arguments":{}}\n```');
+  assert.equal(missing.kind, 'invalid');
+  const parsed = parseToolCall(
+    '```tool\n{"tool":"save_company_blueprint","arguments":{"sections":[{"key":"website","values":["https://avril.systems"],"status":"researched","sources":[{"kind":"url","label":"Landing"}]}]}}\n```'
+  );
+  assert.equal(parsed.kind, 'call');
+  const prompt = buildToolInstructions(toolsForAgent(null), {});
+  assert.match(prompt, /ESCRITURA DIRECTA/);
+  assert.match(prompt, /save_company_blueprint/);
+  assert.match(prompt, /No sobrescribas una sección confirmada/);
 });
 
 test('el prompt incluye capacidades asignadas y traza real de tools', () => {

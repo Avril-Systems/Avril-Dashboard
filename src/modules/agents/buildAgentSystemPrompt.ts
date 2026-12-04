@@ -12,6 +12,8 @@ import { HARNESS_CATALOG, HARNESS_TYPES, isHarnessType } from '../../../convex/l
 import type { ResolvedAgentIdentity } from './agentPersonas';
 import type { AgentToolDef } from './toolCatalog';
 import { buildToolInstructions } from './toolProtocol.ts';
+import type { WorkspaceBlueprint } from '../../../convex/lib/blueprint.ts';
+import { buildCompanyBlueprintPromptBlock } from '../blueprint/context.ts';
 
 export type AgentPromptCapability = {
   key: string;
@@ -39,6 +41,10 @@ export type AgentPromptContext = {
   capabilities?: AgentPromptCapability[];
   /** Traza persistida de tools recientes: evita que el modelo invente activityIds. */
   recentToolCalls?: AgentPromptToolCall[];
+  /** Company Blueprint del workspace (I03); undefined = no se cargó, null = vacío. */
+  companyBlueprint?: WorkspaceBlueprint | null;
+  /** Tope de tokens del bloque de Blueprint (I02). */
+  blueprintMaxTokens?: number;
   /** Intención persistida de la sesión (general) y particulares por arnés. */
   intentions?: {
     strategic?: string | null;
@@ -104,6 +110,14 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     '- Un pause/stop es una SOLICITUD; solo cuenta como confirmado cuando llega `agent.paused` / `agent.stopped`.',
     '- El origen de un dato (MOCK / REAL / sin origen) nunca se maquilla.',
     ...(sessionLines.length ? ['', 'Sesión actual:', bullets(sessionLines)] : []),
+    ...(context.companyBlueprint !== undefined
+      ? [
+          '',
+          buildCompanyBlueprintPromptBlock(context.companyBlueprint, context.blueprintMaxTokens ?? 700, {
+            canSave: (context.tools ?? []).some((tool) => tool.name === 'save_company_blueprint'),
+          }),
+        ]
+      : []),
     ...(context.intentions
       ? [
           '',

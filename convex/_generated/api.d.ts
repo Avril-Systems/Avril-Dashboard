@@ -19,6 +19,7 @@ import type * as founderGeneration from "../founderGeneration.js";
 import type * as http from "../http.js";
 import type * as lib_agentAreas from "../lib/agentAreas.js";
 import type * as lib_authz from "../lib/authz.js";
+import type * as lib_blueprint from "../lib/blueprint.js";
 import type * as lib_companyDisplayName from "../lib/companyDisplayName.js";
 import type * as lib_extensionAccess from "../lib/extensionAccess.js";
 import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
@@ -39,6 +40,7 @@ import type * as serverOrchestration from "../serverOrchestration.js";
 import type * as serverUsers from "../serverUsers.js";
 import type * as sessions from "../sessions.js";
 import type * as testSwarmy from "../testSwarmy.js";
+import type * as workspaceBlueprint from "../workspaceBlueprint.js";
 
 import type {
   ApiFromModules,
@@ -58,6 +60,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/agentAreas": typeof lib_agentAreas;
   "lib/authz": typeof lib_authz;
+  "lib/blueprint": typeof lib_blueprint;
   "lib/companyDisplayName": typeof lib_companyDisplayName;
   "lib/extensionAccess": typeof lib_extensionAccess;
   "lib/extensionPolicy": typeof lib_extensionPolicy;
@@ -78,6 +81,7 @@ declare const fullApi: ApiFromModules<{
   serverUsers: typeof serverUsers;
   sessions: typeof sessions;
   testSwarmy: typeof testSwarmy;
+  workspaceBlueprint: typeof workspaceBlueprint;
 }>;
 
 /**

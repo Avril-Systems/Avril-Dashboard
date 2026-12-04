@@ -1,7 +1,7 @@
 # HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1 y 2 (herramientas/capacidades y memoria conversacional) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
+**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1, 2 y 3 (herramientas/capacidades, memoria conversacional y Company Blueprint) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
 **Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.
 
 ---
@@ -124,6 +124,20 @@ rígida de 20, la exclusión de chats de agente y la pérdida de información en
 - Se eliminaron `convex/summarize.ts`, el cron de resumen y `setChatSummaryServer`.
 - Detalle y configuración: [`docs/CONVERSATION_MEMORY.md`](docs/CONVERSATION_MEMORY.md).
 
+### Punto 3 · Company Blueprint (I03, 2026-12-04)
+Memoria empresarial del workspace, una sola entidad por organización y consultable
+por todos los agentes nativos autorizados.
+
+- 8 secciones: identidad, sitio web, productos/servicios, propuesta de valor, cliente ideal, modelo de negocio, canales y recursos/restricciones.
+- Cada sección conserva estado (`confirmed | researched | hypothesis | unknown`), valores, notas y fuentes (`user | url | tool | activity | inference`, con `activityId`/`runId`).
+- El usuario confirma/edita; el orquestador guarda investigaciones e hipótesis **directamente** como pendientes de revisión, sin doble confirmación, sin poder confirmar ni pisar lo confirmado.
+- Upsert transaccional anclado en `organizations.blueprintId`: una sola fila por workspace; cada escritura incrementa versión y guarda una revisión.
+- El orquestador investiga con las capacidades reales de I01; si no tiene `web-fetch`, lo dice y pide la capacidad.
+- El Blueprint entra en el `systemPrompt` de los agentes y descuenta del presupuesto de I02 (`MEMORY_BLUEPRINT_MAX_TOKENS`).
+- Página workspace-level `/blueprint` con edición, confirmación, estados, fuentes, import manual desde Vibe Founding y acceso desde Office.
+- Reutiliza patrones de Vibe Founding (`founderIdeas`/`founderBriefs`, versionado, UI de blueprint) sin reutilizar su tabla estructural.
+- Detalle: [`docs/COMPANY_BLUEPRINT.md`](docs/COMPANY_BLUEPRINT.md).
+
 ---
 
 ## 4. Decisiones arquitectónicas
@@ -151,6 +165,7 @@ npm run native:team:check     # 13/13 (equipo nativo + actividad real ejecutada)
 npm run office:intention:check# 8/8   (intención, derivación, actividad, resultado)
 npm run tools:check           # 9/9   (punto 1: capacidades, actividades y traza)
 npm run memory:check          # 16/16 (punto 2: ventana, compactación, cursor, aislamiento)
+npm run blueprint:check       # 15/15 (punto 3: estados, API, agente, versiones, unicidad, import)
 npm run agents:check          # 53/53 (protocolo y catálogo de tools)
 npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
 ```
@@ -177,6 +192,8 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | **`you-search` (You.com Free)** | Cuota limitada: puede devolver `rate_limited`; la capacidad reporta el error real. |
 | **Memoria (I02)** | Resumen de texto acumulativo; no hay embeddings, RAG ni memoria organizacional. Si la inferencia falla, el turno sigue con el resumen vigente y la ventana recortada. |
 | **UI del historial** | La vista devuelve hasta 300 mensajes recientes; el historial completo permanece en Convex. |
+| **Company Blueprint (I03)** | Estado por sección: una sección confirmada no admite enriquecimiento del agente; el usuario debe editarla. Sin RAG/embeddings. |
+| **Investigación del Blueprint** | Requiere una capacidad de lectura (`web-fetch`) asignada al orquestador; si falta, debe pedirla y no inventa. |
 | **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
@@ -208,4 +225,4 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 
 ---
 
-**Cierre:** este documento refleja el estado al 2026-12-04. El Punto 1 (herramientas y capacidades reales) queda implementado y verificado con `npm run tools:check` (9/9); el Punto 2 (memoria conversacional y compactación) con `npm run memory:check` (16/16). El siguiente paso es el Punto 3 (Company Blueprint como memoria empresarial); los puntos 3–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.
+**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–3 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15). El siguiente paso es el Punto 4 (contratos de conocimiento por arnés); los puntos 4–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.

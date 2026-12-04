@@ -54,6 +54,8 @@ sistemas externos).
 | `list_extensions` | ✅ | ✅ | lectura |
 | `list_extension_tools` | ✅ | ✅ | lectura |
 | `invoke_extension` | ✅ | ✅ | lectura (ejecuta capacidad de solo lectura) |
+| `get_company_blueprint` | ✅ | ✅ | lectura (I03) |
+| `save_company_blueprint` | ✅ | — | escritura directa (I03; solo researched/hypothesis) |
 | `assign_activity` | ✅ | ✅ (su arnés) | escritura con confirmación |
 | `set_my_intention` | — | ✅ | escritura con confirmación |
 | `set_strategy` | ✅ | — | escritura directa (texto) |

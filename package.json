@@ -38,7 +38,8 @@
     "swarmy:register": "node script/register-swarmy-agents.mjs",
     "harness:worker:reactive": "WORKER_MODE=reactive node ./script/harness-worker.mjs",
     "worker:reactive:check": "node script/worker-reactive-check.mjs",
-    "memory:check": "node script/chat-memory-check.mjs"
+    "memory:check": "node script/chat-memory-check.mjs",
+    "blueprint:check": "node script/blueprint-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",
