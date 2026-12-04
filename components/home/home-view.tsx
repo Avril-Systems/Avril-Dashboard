@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { ConnectedAgentsPanel } from './connected-agents-panel';
 import { HarnessLibraryPanel } from './harness-library-panel';
 import { OrganizationsPanel } from './organizations-panel';
+import { WorkspaceWelcome } from './workspace-welcome';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 const LANGUAGE_STORAGE_KEY = 'avril.home.language';
@@ -22,6 +23,9 @@ const panelId = (value: HomeTab) => `home-panel-${value}`;
 export function HomeView() {
   const [language, setLanguage] = useState<HomeLanguage>('en');
   const [workspaceRole, setWorkspaceRole] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<Array<{ organizationId: string; name: string; role: string }>>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [needsWorkspace, setNeedsWorkspace] = useState(false);
   const [tab, setTab] = useState<HomeTab>('organizations');
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,15 +101,30 @@ export function HomeView() {
         if (!active) return;
 
         if (orgsRes?.ok) {
-          const orgsData = (await orgsRes.json().catch(() => ({}))) as { ok?: boolean; role?: string | null };
-          if (orgsData.ok) setWorkspaceRole(orgsData.role ?? null);
+          const orgsData = (await orgsRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            role?: string | null;
+            organizations?: Array<{ organizationId: string; name: string; role: string }>;
+            activeOrganizationId?: string | null;
+          };
+          if (orgsData.ok) {
+            setWorkspaceRole(orgsData.role ?? null);
+            setWorkspaces(orgsData.organizations ?? []);
+            setActiveWorkspaceId(orgsData.activeOrganizationId ?? null);
+          }
         }
 
         if (!res.ok) {
-          setError(data?.error?.message || `HTTP ${res.status}`);
+          // 409 = la wallet aún no tiene workspace activo: no es un error de carga,
+          // es el estado "sin espacio de trabajo" y se pinta con bienvenida.
+          if (res.status !== 409) {
+            setError(data?.error?.message || `HTTP ${res.status}`);
+          }
+          setNeedsWorkspace(res.status === 409);
           setOrganizations([]);
           return;
         }
+        setNeedsWorkspace(false);
         setOrganizations(Array.isArray(data.sessions) ? data.sessions : []);
       } catch (err) {
         if (!active) return;
@@ -190,15 +209,19 @@ export function HomeView() {
         aria-labelledby={tabId('organizations')}
         hidden={tab !== 'organizations'}
       >
-        <OrganizationsPanel
-          t={t}
-          language={language}
-          organizations={organizations}
-          loading={loading}
-          error={error}
-          canInvite={workspaceRole === 'owner' || workspaceRole === 'admin'}
-          onRefresh={refresh}
-        />
+        {!loading && needsWorkspace ? (
+          <WorkspaceWelcome t={t} workspaces={workspaces} />
+        ) : (
+          <OrganizationsPanel
+            t={t}
+            language={language}
+            organizations={organizations}
+            loading={loading}
+            error={error}
+            canInvite={workspaceRole === 'owner' || workspaceRole === 'admin'}
+            onRefresh={refresh}
+          />
+        )}
       </div>
 
       <div role="tabpanel" id={panelId('agents')} aria-labelledby={tabId('agents')} hidden={tab !== 'agents'}>
