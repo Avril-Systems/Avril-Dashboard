@@ -3,9 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import { Eye, EyeOff, X } from 'lucide-react';
 import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
-import OfficeLegend from '@/src/components/office/OfficeLegend';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
@@ -17,7 +16,12 @@ import { SectionBackdrop } from '@/components/patterns/section-backdrop';
 import { MarketingBrandButton } from '@/components/marketing/marketing-brand-button';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
-import { readLastOfficeSessionId, rememberOfficeSessionId } from '@/src/lib/officeSessionMemory';
+import {
+  readHiddenSessionIds,
+  readLastOfficeSessionId,
+  rememberOfficeSessionId,
+  toggleHiddenSessionId,
+} from '@/src/lib/officeSessionMemory';
 import type { SessionIntentions } from '@/src/lib/convexServer';
 import { ORCHESTRATION_DEMO_SHARED_ORG } from '@/src/lib/orchestrationDemoScope';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -171,12 +175,20 @@ function OfficeCompaniesSidebar({
   error,
   activeSessionId,
   onSelect,
+  hiddenIds,
+  showHidden,
+  onToggleHidden,
+  onToggleShowHidden,
 }: {
   sessions: SessionSummary[];
   loading: boolean;
   error: string;
   activeSessionId: string;
   onSelect: (sessionId: string) => void;
+  hiddenIds: string[];
+  showHidden: boolean;
+  onToggleHidden: (sessionId: string) => void;
+  onToggleShowHidden: () => void;
 }) {
   return (
     <aside className="flex h-full min-h-0 w-full flex-col border-r border-border/50 bg-surface/30">
@@ -191,6 +203,16 @@ function OfficeCompaniesSidebar({
         <Link href="/start" className="text-[11px] text-brand hover:underline">
           + New session
         </Link>
+        {hiddenIds.length > 0 && (
+          <button
+            type="button"
+            onClick={onToggleShowHidden}
+            className="inline-flex items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+          >
+            {showHidden ? <EyeOff size={11} aria-hidden /> : <Eye size={11} aria-hidden />}
+            {showHidden ? 'Ocultar' : `Ocultas (${hiddenIds.length})`}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -205,14 +227,15 @@ function OfficeCompaniesSidebar({
         ) : sessions.length === 0 ? (
           <div className="space-y-2 px-2 py-3 text-xs text-muted-foreground">
             <p>No office sessions yet.</p>
-            <p className="text-[11px]">Create one via Form/Chat → Send to OpenClaw.</p>
+            <p className="text-[11px]">Crea la primera con “+ New session”.</p>
           </div>
         ) : (
           <ul className="space-y-1">
             {sessions.map((session) => {
               const selected = session._id === activeSessionId;
+              const hidden = hiddenIds.includes(session._id);
               return (
-                <li key={session._id}>
+                <li key={session._id} className={cn('group relative', hidden && 'opacity-60')}>
                   <button
                     type="button"
                     onClick={() => onSelect(session._id)}
@@ -247,6 +270,15 @@ function OfficeCompaniesSidebar({
                         {session.agentCount ?? 0} agents
                       </span>
                     </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleHidden(session._id)}
+                    aria-label={hidden ? 'Mostrar sesión' : 'Ocultar sesión'}
+                    title={hidden ? 'Mostrar sesión' : 'Ocultar sesión'}
+                    className="absolute right-1.5 top-1.5 rounded-md border border-border/60 bg-background/80 p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    {hidden ? <Eye size={12} aria-hidden /> : <EyeOff size={12} aria-hidden />}
                   </button>
                 </li>
               );
@@ -559,8 +591,6 @@ useEffect(() => {
                 </div>
               </GlassPanel>
             )}
-
-            <OfficeLegend />
 
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
               <div className="min-w-0">
@@ -895,21 +925,38 @@ function AgentOfficePageContent() {
   const { sessions, loading, error } = useCompanySessions(authHeaders, sessionId);
   const [lastSessionId, setLastSessionId] = useState<string | null>(null);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
   const [autoOpenAttempted, setAutoOpenAttempted] = useState(false);
 
   useEffect(() => {
     setLastSessionId(readLastOfficeSessionId());
+    setHiddenIds(readHiddenSessionIds());
   }, [sessionId]);
+
+  const visibleSessions = useMemo(
+    () => sessions.filter((session) => !hiddenIds.includes(session._id)),
+    [sessions, hiddenIds]
+  );
+
+  function toggleHiddenSession(sessionIdToToggle: string) {
+    const next = toggleHiddenSessionId(sessionIdToToggle);
+    setHiddenIds(next);
+    if (next.includes(sessionIdToToggle) && sessionIdToToggle === sessionId) {
+      const fallback = sessions.find((session) => !next.includes(session._id));
+      if (fallback) openSession(fallback._id);
+    }
+  }
 
   // Default: open last / best company in the agents workspace (no empty picker).
   useEffect(() => {
     if (sessionId || loading || autoOpenAttempted) return;
     setAutoOpenAttempted(true);
-    const defaultId = pickDefaultSessionId(sessions, readLastOfficeSessionId());
+    const defaultId = pickDefaultSessionId(visibleSessions, readLastOfficeSessionId());
     if (!defaultId) return;
     rememberOfficeSessionId(defaultId);
     router.replace(`/agents/office?sessionId=${encodeURIComponent(defaultId)}`);
-  }, [sessionId, loading, sessions, autoOpenAttempted, router]);
+  }, [sessionId, loading, visibleSessions, autoOpenAttempted, router]);
 
   function openSession(nextId: string) {
     rememberOfficeSessionId(nextId);
@@ -944,11 +991,15 @@ function AgentOfficePageContent() {
           )}
         >
           <OfficeCompaniesSidebar
-            sessions={sessions}
+            sessions={showHidden ? sessions : visibleSessions}
             loading={loading}
             error={error}
             activeSessionId={sessionId}
             onSelect={openSession}
+            hiddenIds={hiddenIds}
+            showHidden={showHidden}
+            onToggleHidden={toggleHiddenSession}
+            onToggleShowHidden={() => setShowHidden((value) => !value)}
           />
         </div>
 
