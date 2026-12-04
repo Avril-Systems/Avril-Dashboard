@@ -65,6 +65,7 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [orchestratorKey, setOrchestratorKey] = useState<string | null>(orchestratorAgentKey);
+  const [connectorConfigured, setConnectorConfigured] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   const nativeKeys = useMemo(() => new Set(agents.map((agent) => agent.agentKey)), [agents]);
@@ -115,6 +116,7 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
       setSeats(Array.isArray(data.seats) ? data.seats : []);
       setAgents(Array.isArray(data.agents) ? data.agents : []);
       setOrchestratorKey(data.orchestratorAgentKey ?? null);
+      setConnectorConfigured(data.configured === true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error de red');
     } finally {
@@ -257,7 +259,7 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
               Conectar un agente a esta sesión
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Un agente externo = un seat. El Dashboard le asigna rol, identidad y acceso MCP.
+              Añade el equipo de Avril a esta sesión. Si tu empresa usa agentes externos, también puedes conectarlos aquí.
             </p>
           </div>
           <button
@@ -272,18 +274,6 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
         </header>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 font-heading text-brand">
-              Avril Enterprise
-            </span>
-            <span className="rounded-full border border-border/60 px-3 py-1 text-muted-foreground">
-              Avril Lab · próximamente
-            </span>
-            <span className="rounded-full border border-border/60 px-3 py-1 text-muted-foreground">
-              Bring your own · próximamente
-            </span>
-          </div>
-
           {error && (
             <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</p>
           )}
@@ -330,9 +320,16 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
             </ul>
           </section>
 
+          {((connectorConfigured && seats.length > 0) || externalAgents.length > 0) && (
+            <details className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+              <summary className="cursor-pointer text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
+                Agentes externos · Enterprise (en desarrollo)
+                {seats.length > 0 ? ` · ${seats.length}` : ''}
+              </summary>
+              <div className="mt-3 space-y-4">
           <section>
             <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
-              Empleados Enterprise disponibles
+              Disponibles para conectar
             </h4>
             {loading ? (
               <p className="text-xs text-muted-foreground">Cargando seats…</p>
@@ -440,11 +437,11 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
 
           <section className="border-t border-border/50 pt-4">
             <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
-              Orquestador de la sesión
+              Quién coordina la sesión
             </h4>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded-full border border-border/60 px-2 py-0.5 text-muted-foreground">
-                {orchestratorKey ?? 'Nativo OOTB'}
+                {orchestratorKey ? `${orchestratorKey} (externo)` : 'Avril (nativo)'}
               </span>
               <button
                 type="button"
@@ -452,14 +449,14 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
                 onClick={() => void makeOrchestrator(null)}
                 className="rounded-lg border border-border/70 px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
-                Volver al nativo
+                Usar Avril (nativo)
               </button>
             </div>
           </section>
 
           <section className="border-t border-border/50 pt-4">
             <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
-              Agentes externos conectados
+              Conectados a esta sesión
             </h4>
             {externalAgents.length === 0 ? (
               <p className="text-xs text-muted-foreground">Ninguno todavía.</p>
@@ -510,6 +507,9 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
               </ul>
             )}
           </section>
+              </div>
+            </details>
+          )}
         </div>
         </div>
       </div>
