@@ -116,7 +116,7 @@ function textOf(node: React.ReactNode): string {
   return '';
 }
 
-function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }) {
+function CopyButton({ text, label = 'Copiar', inverted = false }: { text: string; label?: string; inverted?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -129,7 +129,12 @@ function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }
         });
       }}
       aria-label={copied ? 'Copiado' : label}
-      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/30 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+      className={cn(
+        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] transition-colors',
+        inverted
+          ? 'border-black/15 bg-black/5 text-[#0b0f14]/70 hover:text-[#0b0f14]'
+          : 'border-white/15 bg-white/5 text-zinc-300 hover:text-white'
+      )}
     >
       {copied ? <Check size={10} aria-hidden /> : <Copy size={10} aria-hidden />}
       {copied ? 'Copiado' : label}
@@ -137,23 +142,33 @@ function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }
   );
 }
 
-function CodeBlock({ children }: { children: React.ReactNode }) {
+function CodeBlock({ children, inverted = false }: { children: React.ReactNode; inverted?: boolean }) {
   const code = textOf(children);
   return (
     <div className="group relative my-2">
       <div className="absolute right-1.5 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <CopyButton text={code} />
       </div>
-      <pre className="overflow-x-auto rounded-lg border border-white/10 bg-black/50 p-3 text-[12px] leading-relaxed">
+      <pre
+        className={cn(
+          'overflow-x-auto rounded-lg border p-3 text-[12px] leading-relaxed',
+          inverted ? 'border-black/15 bg-black/5 text-[#0b0f14]' : 'border-white/10 bg-black/50'
+        )}
+      >
         {children}
       </pre>
     </div>
   );
 }
 
-function MarkdownBody({ content }: { content: string }) {
+function MarkdownBody({ content, inverted = false }: { content: string; inverted?: boolean }) {
   return (
-    <div className="chat-markdown min-w-0 break-words text-sm leading-relaxed">
+    <div
+      className={cn(
+        'chat-markdown min-w-0 break-words text-sm leading-relaxed',
+        inverted && 'text-[#0b0f14]'
+      )}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeSanitize]}
@@ -163,17 +178,27 @@ function MarkdownBody({ content }: { content: string }) {
               {...props}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-brand underline underline-offset-2 hover:opacity-80"
+              className={cn(
+                'underline underline-offset-2 hover:opacity-80',
+                inverted ? 'text-[#0a5b66]' : 'text-brand'
+              )}
             />
           ),
           table: (props) => (
-            <div className="my-2 overflow-x-auto rounded-lg border border-white/10">
+            <div className={cn('my-2 overflow-x-auto rounded-lg border', inverted ? 'border-black/15' : 'border-white/10')}>
               <table {...props} className="w-full border-collapse text-xs" />
             </div>
           ),
-          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+          pre: ({ children }) => <CodeBlock inverted={inverted}>{children}</CodeBlock>,
           code: ({ children, className, ...rest }) => (
-            <code {...rest} className={cn('break-words rounded bg-white/5 px-1 py-0.5 font-mono text-[12px]', className)}>
+            <code
+              {...rest}
+              className={cn(
+                'break-words rounded px-1 py-0.5 font-mono text-[12px]',
+                inverted ? 'bg-black/10 text-[#0b0f14]' : 'bg-white/10 text-foreground',
+                className
+              )}
+            >
               {children}
             </code>
           ),
@@ -191,7 +216,7 @@ function JumpToLatest({ agentKey, ready }: { agentKey: string; ready: boolean })
   useEffect(() => {
     if (!ready) return;
     // Varios intentos cortos: el alto final depende de fuentes y markdown.
-    const timers = [120, 350, 750].map((delay) =>
+    const timers = [120, 350, 750, 1200].map((delay) =>
       window.setTimeout(() => void scrollToBottom('instant'), delay)
     );
     return () => timers.forEach((timer) => window.clearTimeout(timer));
@@ -702,25 +727,28 @@ export default function OfficeAgentChat({
   }
 
   return (
-    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden">
+    <GlassPanel
+      className="flex h-full min-h-0 flex-col overflow-hidden border-white/10"
+      style={{ backgroundColor: 'var(--sem-chat-panel)' }}
+    >
       {/* Cabecera compacta: identidad + selector + modelo */}
-      <div className="relative flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
+      <div className="relative flex flex-wrap items-center gap-2 border-b border-white/10 bg-white/[0.02] px-3 py-2">
         <button
           type="button"
           onClick={() => setSelectorOpen((value) => !value)}
           aria-expanded={selectorOpen}
           aria-haspopup="listbox"
-          className="flex min-w-0 items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-1.5 text-left transition-colors hover:border-brand/40"
+          className="flex min-w-0 items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-left transition-colors hover:border-brand/50 hover:bg-white/10"
         >
           <span className="h-2 w-2 shrink-0 rounded-full bg-active" aria-hidden />
           <span className="truncate font-heading text-sm text-foreground">{activeAgent.name}</span>
           <span className="truncate text-[11px] text-muted-foreground">{activeAgent.role}</span>
-          <span className="ml-1 shrink-0 rounded-full border border-neutral-line bg-neutral-soft px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-neutral-text">
+          <span className="ml-1 shrink-0 rounded-full border border-white/20 bg-white/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-zinc-100">
             {activeAgent.status}
           </span>
         </button>
 
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-[11px] text-zinc-400">
           {visibleMessages.length} msg{visibleMessages.length === 1 ? '' : 's'}
         </span>
 
@@ -730,7 +758,7 @@ export default function OfficeAgentChat({
             onChange={(event) => setModel(event.target.value as ModelChoice)}
             title="Proveedor de inferencia"
             aria-label="Proveedor de inferencia"
-            className="rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[11px] text-foreground"
+            className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[11px] text-foreground"
           >
             <option value="auto">Auto</option>
             <option value="openai">OpenAI-compatible</option>
@@ -808,10 +836,10 @@ export default function OfficeAgentChat({
             {visibleMessages.length === 0 && (
               <div className="flex min-h-[180px] items-center justify-center">
                 <div className="space-y-1 text-center">
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-sm text-foreground/85">
                     {loading ? 'Cargando conversación…' : `Empieza a hablar con ${activeAgent.name}`}
                   </p>
-                  <p className="text-[11px] text-muted-foreground/80">
+                  <p className="text-[11px] text-zinc-400">
                     Hilo propio por agente, guardado en la sesión. La ejecución real se sigue en Runs.
                   </p>
                 </div>
@@ -825,21 +853,23 @@ export default function OfficeAgentChat({
               return (
                 <div key={message._id} className={cn('group flex flex-col gap-1', isHuman ? 'items-end' : 'items-start')}>
                   {!isHuman && (
-                    <p className="pl-1 text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{authorName}</p>
+                    <p className="pl-1 text-[10px] font-heading uppercase tracking-wide text-zinc-400">{authorName}</p>
                   )}
                   <div
                     className={cn(
-                      'relative max-w-[92%] rounded-2xl border px-3.5 py-2.5 md:max-w-[85%]',
-                      isHuman ? 'border-direction-line bg-direction-soft' : 'border-white/10 bg-surface/70'
+                      'relative max-w-[92%] rounded-2xl border px-3.5 py-3 md:max-w-[85%]',
+                      isHuman
+                        ? 'border-transparent bg-chat-bubble text-[#0b0f14] shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
+                        : 'border-white/10 bg-chat-raised text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.25)]'
                     )}
                   >
-                    <MarkdownBody content={message.content} />
+                    <MarkdownBody content={message.content} inverted={isHuman} />
                     <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[9px] text-muted-foreground">
+                      <span className={cn('text-[10px]', isHuman ? 'text-[#0b0f14]/60' : 'text-zinc-400')}>
                         {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                       <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <CopyButton text={message.content} />
+                        <CopyButton text={message.content} inverted={isHuman} />
                       </span>
                     </div>
                     {!isHuman && message.meta && (
@@ -866,7 +896,7 @@ export default function OfficeAgentChat({
 
             {sending && (
               <div className="flex items-start gap-2">
-                <div className="rounded-2xl border border-white/10 bg-surface/70 px-3.5 py-2.5">
+                <div className="rounded-2xl border border-white/10 bg-chat-raised px-3.5 py-2.5">
                   <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{activeAgent.name}</p>
                   <div className="mt-1 flex items-center gap-1.5" aria-label="Esperando respuesta">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active motion-reduce:animate-none" />
@@ -923,14 +953,14 @@ export default function OfficeAgentChat({
               event.preventDefault();
               if (event.dataTransfer.files?.length) void addFiles(event.dataTransfer.files);
             }}
-            className="rounded-xl border border-border/70 bg-background/50 focus-within:border-brand/50"
+            className="rounded-xl border border-white/15 bg-[#080c12] focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/20"
           >
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 px-2 pt-2">
                 {attachments.map((attachment) => (
                   <span
                     key={attachment.id}
-                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-surface/70 py-0.5 pl-1.5 pr-1 text-[11px] text-muted-foreground"
+                    className="flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 py-0.5 pl-1.5 pr-1 text-[11px] text-zinc-200"
                   >
                     {attachment.kind === 'image' ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
                     <span className="max-w-[140px] truncate text-foreground/90">{attachment.name}</span>
@@ -985,7 +1015,7 @@ export default function OfficeAgentChat({
                 aria-label="Adjuntar archivo"
                 title="Adjuntar archivo"
                 onClick={() => fileRef.current?.click()}
-                className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-surface/70 hover:text-foreground"
+                className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
               >
                 <Paperclip size={15} aria-hidden />
               </button>
@@ -997,7 +1027,7 @@ export default function OfficeAgentChat({
                 onClick={toggleVoice}
                 className={cn(
                   'grid h-8 w-8 place-items-center rounded-lg transition-colors',
-                  listening ? 'bg-active-soft text-active-text' : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground'
+                  listening ? 'bg-active text-black' : 'text-zinc-300 hover:bg-white/10 hover:text-white'
                 )}
               >
                 <Mic size={15} aria-hidden />
@@ -1012,7 +1042,7 @@ export default function OfficeAgentChat({
                     setEmojiOpen((value) => !value);
                     setMentionOpen(false);
                   }}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-surface/70 hover:text-foreground"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
                 >
                   <Smile size={15} aria-hidden />
                 </button>
@@ -1045,7 +1075,7 @@ export default function OfficeAgentChat({
                     setMentionOpen((value) => !value);
                     setEmojiOpen(false);
                   }}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-surface/70 hover:text-foreground"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
                 >
                   <AtSign size={15} aria-hidden />
                 </button>
@@ -1074,7 +1104,7 @@ export default function OfficeAgentChat({
                 onChange={(event) => setModel(event.target.value as ModelChoice)}
                 aria-label="Proveedor de inferencia"
                 title="Proveedor de inferencia"
-                className="ml-1 rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[10px] text-foreground"
+                className="ml-1 rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[10px] text-foreground"
               >
                 <option value="auto">Auto</option>
                 <option value="openai">OpenAI-compatible</option>
@@ -1084,7 +1114,7 @@ export default function OfficeAgentChat({
                 {process.env.NODE_ENV !== 'production' && <option value="mock">Mock (dev)</option>}
               </select>
 
-              <span className="ml-auto pr-1 text-[10px] tabular-nums text-muted-foreground">
+              <span className="ml-auto pr-1 text-[11px] tabular-nums text-zinc-400">
                 {input.length.toLocaleString()}
               </span>
 
@@ -1094,7 +1124,7 @@ export default function OfficeAgentChat({
                   onClick={() => abortRef.current?.abort()}
                   aria-label="Dejar de esperar la respuesta"
                   title="Dejar de esperar (el agente puede continuar)"
-                  className="grid h-9 w-9 place-items-center rounded-lg border border-neutral-line bg-neutral-soft text-neutral-text transition-colors hover:opacity-80"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-white/25 bg-white/15 text-white transition-colors hover:bg-white/25"
                 >
                   <Square size={13} aria-hidden />
                 </button>
@@ -1104,7 +1134,7 @@ export default function OfficeAgentChat({
                   onClick={() => void sendMessage()}
                   disabled={!input.trim() && attachments.length === 0}
                   aria-label="Enviar mensaje"
-                  className="grid h-9 w-9 place-items-center rounded-lg border border-brand/40 bg-brand/20 text-brand transition-colors hover:bg-brand/30 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-active bg-active text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <Send size={15} aria-hidden />
                 </button>
@@ -1118,7 +1148,7 @@ export default function OfficeAgentChat({
             </p>
           )}
 
-          <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-muted-foreground">
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-zinc-400">
             <span>
               {sending
                 ? 'Esperando respuesta…'

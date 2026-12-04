@@ -1190,9 +1190,9 @@ useEffect(() => {
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
               style={{ backgroundColor: 'var(--sem-mint-soft)', borderColor: 'var(--sem-mint-line)' }}
             >
-              <p className="min-w-0 text-xs text-muted-foreground">
+              <p className="min-w-0 text-sm text-foreground/90">
                 <span className="font-heading uppercase tracking-[0.12em] text-mint-text">Intención</span>
-                <span className="mx-2 text-border">·</span>
+                <span className="mx-2 text-mint-text/50">·</span>
                 {intentions?.strategic?.trim() || 'Sin definir todavía.'}
               </p>
               <button

@@ -79,6 +79,10 @@
   --sem-neutral-soft: rgb(107 114 128 / 0.10);
   --sem-neutral-line: rgb(107 114 128 / 0.35);
   --sem-neutral-text: #9ca3af;
+  /* Superficies del chat (F05.2): más contraste que el fondo de Office. */
+  --sem-chat-panel: #0c1119;
+  --sem-chat-raised: #151d28;
+  --sem-chat-bubble: #e9eef5;
 }
 
 .dark {
@@ -213,6 +217,9 @@
   --color-neutral-soft: var(--sem-neutral-soft);
   --color-neutral-line: var(--sem-neutral-line);
   --color-neutral-text: var(--sem-neutral-text);
+  --color-chat-panel: var(--sem-chat-panel);
+  --color-chat-raised: var(--sem-chat-raised);
+  --color-chat-bubble: var(--sem-chat-bubble);
 
   /* Fonts */
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;

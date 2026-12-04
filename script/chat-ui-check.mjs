@@ -127,7 +127,7 @@ await check('El compositor es visible y está dentro del viewport', async () => 
 
 await check('Al abrir, la conversación queda al final', async () => {
   await page.getByText('Mensaje histórico 30').first().waitFor({ timeout: 10_000 });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(1700);
   const info = await scrollInfo();
   assert.ok(info, 'no hay zona de scroll');
   assert.ok(info.distance < 80, `distancia al final: ${info.distance}`);
