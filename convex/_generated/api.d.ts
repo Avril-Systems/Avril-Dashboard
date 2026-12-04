@@ -41,6 +41,7 @@ import type * as serverMetacognition from "../serverMetacognition.js";
 import type * as serverOrchestration from "../serverOrchestration.js";
 import type * as serverUsers from "../serverUsers.js";
 import type * as sessions from "../sessions.js";
+import type * as tasks from "../tasks.js";
 import type * as testSwarmy from "../testSwarmy.js";
 import type * as workspaceBlueprint from "../workspaceBlueprint.js";
 
@@ -84,6 +85,7 @@ declare const fullApi: ApiFromModules<{
   serverOrchestration: typeof serverOrchestration;
   serverUsers: typeof serverUsers;
   sessions: typeof sessions;
+  tasks: typeof tasks;
   testSwarmy: typeof testSwarmy;
   workspaceBlueprint: typeof workspaceBlueprint;
 }>;

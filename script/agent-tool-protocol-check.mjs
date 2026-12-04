@@ -118,20 +118,31 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
       .sort()
   );
   assert.deepEqual(support, [
+    'add_task_comment',
     'assign_activity',
+    'assign_task',
     'consult_agent',
+    'create_objective',
+    'create_task',
     'get_activity_result',
     'get_company_blueprint',
     'get_harness_contract',
     'get_my_intention',
+    'get_operating_state',
     'invoke_extension',
     'list_activities',
     'list_agent_messages',
     'list_extension_tools',
     'list_extensions',
+    'move_task',
+    'propose_plan',
+    'record_task_evidence',
     'request_delegation',
+    'request_task_review',
     'send_agent_message',
     'set_my_intention',
+    'update_objective_metric',
+    'update_task',
   ]);
   assert.equal(orchestrator.includes('get_my_intention'), false);
   assert.equal(orchestrator.includes('set_my_intention'), false);
@@ -155,6 +166,8 @@ test('isToolAllowedForAgent bloquea tools de orquestador en un arnés', () => {
   assert.equal(isToolAllowedForAgent('send_agent_message', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('list_agent_messages', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('request_delegation', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('create_task', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('propose_plan', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('save_company_blueprint', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_strategy', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_harness_intention', 'marketing'), false);
@@ -270,6 +283,17 @@ test('set_my_intention requiere aprobación (no es escritura directa)', () => {
   assert.equal(isDirectWrite('set_strategy'), true);
   assert.equal(isDirectWrite('set_harness_intention'), true);
   assert.equal(isDirectWrite('save_company_blueprint'), true);
+});
+
+test('operating tools exigen tareas y no ejecutan por mover', () => {
+  assert.equal(isDirectWrite('create_task'), true);
+  assert.equal(isDirectWrite('move_task'), true);
+  assert.equal(isDirectWrite('propose_plan'), true);
+  assert.equal(parseToolCall('```tool\n{"tool":"create_task","arguments":{"title":"Organizar waitlist"}}\n```').kind, 'call');
+  assert.equal(parseToolCall('```tool\n{"tool":"move_task","arguments":{"taskId":"t1"}}\n```').kind, 'invalid');
+  const prompt = buildToolInstructions(toolsForAgent('marketing'), {});
+  assert.match(prompt, /Operaciones y Kanban/);
+  assert.match(prompt, /Mover o actualizar una tarjeta NO ejecuta/);
 });
 
 test('consult_agent exige agente y pregunta, y distingue delegación', () => {

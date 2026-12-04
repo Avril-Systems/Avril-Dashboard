@@ -841,6 +841,7 @@ function publicActivity(
     claimedBy?: string;
     leaseExpiresAt?: number;
     attempt?: number;
+    taskId?: string;
   },
   includeResult: boolean
 ) {
@@ -852,6 +853,7 @@ function publicActivity(
     activity: row.activity,
     title: row.title,
     input: row.input,
+    ...(row.taskId ? { taskId: row.taskId } : {}),
     status: row.status,
     summary: resultSummaryOf(result),
     ...(includeResult
@@ -888,6 +890,7 @@ export const assignHarnessActivity = mutation({
     runId: v.optional(v.string()),
     organizationId: v.optional(v.id('organizations')),
     sessionId: v.optional(v.id('orchestrationSessions')),
+    taskId: v.optional(v.id('tasks')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -895,6 +898,17 @@ export const assignHarnessActivity = mutation({
     requireSafeId(args.workspaceId, "workspaceId");
     if (!isHarnessType(args.harnessType) || !isActivityForHarness(args.harnessType, args.activity)) {
       throw new Error("Arnés o actividad no válidos.");
+    }
+
+    if (args.taskId) {
+      const task = await ctx.db.get(args.taskId);
+      if (!task) throw new Error('Tarea no encontrada.');
+      if (args.organizationId && String(task.organizationId) !== String(args.organizationId)) {
+        throw new Error('La tarea no pertenece a la organización.');
+      }
+      if (args.sessionId && task.sessionId && String(task.sessionId) !== String(args.sessionId)) {
+        throw new Error('La tarea no pertenece a la sesión.');
+      }
     }
 
     const inputJson = JSON.stringify(args.input ?? {});
@@ -928,6 +942,7 @@ export const assignHarnessActivity = mutation({
       updatedAt: nowIso,
       ...(args.organizationId ? { organizationId: args.organizationId } : {}),
       ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+      ...(args.taskId ? { taskId: args.taskId } : {}),
     });
 
     await ctx.db.insert("orchestratorEvents", {
@@ -942,6 +957,7 @@ export const assignHarnessActivity = mutation({
         activity: args.activity,
         title,
         input: args.input ?? {},
+        ...(args.taskId ? { taskId: args.taskId } : {}),
         isMock: false,
       },
       ack: true,
@@ -1252,6 +1268,7 @@ export const listHarnessActivities = query({
     limit: v.optional(v.number()),
     organizationId: v.optional(v.id('organizations')),
     sessionId: v.optional(v.id('orchestrationSessions')),
+    taskId: v.optional(v.id('tasks')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);

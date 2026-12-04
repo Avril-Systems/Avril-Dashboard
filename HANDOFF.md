@@ -1,7 +1,7 @@
 # HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1–5 (herramientas/capacidades, memoria, Company Blueprint, Harness Contracts y comunicación interna) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
+**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1–6 (herramientas/capacidades, memoria, Company Blueprint, Harness Contracts, comunicación interna y planificación/Kanban) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
 **Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.
 
 ---
@@ -164,6 +164,18 @@ Protocolo store-and-forward entre humano/agentes, orquestador/especialistas y es
 - Respuestas y trazas visibles en el chat del remitente y en la timeline (`agent.message.*`); sin workers nuevos ni polling.
 - Detalle: [`docs/INTERNAL_COMMUNICATION.md`](docs/INTERNAL_COMMUNICATION.md).
 
+### Punto 6 · Planificación estratégica, objetivos y Kanban nativo (I06/I07, 2026-12-04)
+Plan, objetivos, tareas y tablero diseñados juntos; las tareas son la fuente de verdad.
+
+- `tasks` extendida (datos anteriores preservados) con `columnId` como única fuente de estado, responsables humanos/agentes reales, dependencias, requisitos, bloqueos, criterios, evidencia e historial.
+- `taskColumns`, `taskComments`, `taskEvidence`, `plans`, `objectives`, `objectiveMeasurements`; `harnessActivities.taskId`.
+- Plan versionado: nueva versión `proposed`; el humano activa; las tareas existentes no se duplican, eliminan ni reinician.
+- Kanban nativo en Tasks de Office: columnas personalizables, drag and drop, tarjetas compactas, panel de detalle, comentarios, evidencia, actividades/resultados y aprobaciones pendientes.
+- Herramientas: `get_operating_state`, `propose_plan`, `create_task`, `update_task`, `move_task`, `assign_task`, `add_task_comment`, `record_task_evidence`, `request_task_review`, `create_objective`, `update_objective_metric`; `assign_activity` acepta `taskId`.
+- Orquestador autónomo para organizar tareas; especialistas crean en Backlog y actualizan las suyas. Las ejecuciones conservan la aprobación humana.
+- Consulta reactiva con token efímero aislado por organización/sesión, sin polling; detalle bajo demanda.
+- Detalle: [`docs/STRATEGIC_PLANNING_KANBAN.md`](docs/STRATEGIC_PLANNING_KANBAN.md).
+
 ---
 
 ## 4. Decisiones arquitectónicas
@@ -194,6 +206,7 @@ npm run memory:check          # 16/16 (punto 2: ventana, compactación, cursor, 
 npm run blueprint:check       # 15/15 (punto 3: estados, API, agente, versiones, unicidad, import)
 npm run contracts:check       # 8/8   (punto 4: contratos, preparación, extras, tool)
 npm run comms:check           # 6/6   (punto 5: menciones, consultas, timeline, delegación, hilo)
+npm run tasks:check           # 10/10 (punto 6: tablero, aislamiento, plan, actividad, Done)
 npm run agents:check          # 53/53 (protocolo y catálogo de tools)
 npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
 ```
@@ -226,6 +239,8 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | **Preparación de arneses** | Depende de la intención y del Blueprint; sin intención, los arneses quedan `not_triggered`. Una hipótesis nunca cuenta como confirmada. |
 | **Comunicación interna (I05)** | Solo agentes nativos; los externos se integrarán vía Agent Router/MCP. Sin inbox dedicado: recuperación por chat, timeline y `list_agent_messages`. |
 | **Entrega asíncrona** | Ocurre en el siguiente turno del destinatario; no despierta agentes ni ejecuta trabajo. |
+| **Kanban (I06/I07)** | Columnas personalizables; sin borrado de tareas/columnas. Dependencias y requisitos se muestran; su edición está en tools/API. Sin planificador autónomo en background. |
+| **Objetivos** | Sin fuente de waitlist conectada; la UI declara “sin fuente” hasta registrar una medición real. |
 | **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
@@ -257,4 +272,4 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 
 ---
 
-**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–5 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15, `contracts:check` 8/8, `comms:check` 6/6). El siguiente paso es el Punto 6 (planificación y ejecución orientadas a objetivos); queda pendiente. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.
+**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–6 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15, `contracts:check` 8/8, `comms:check` 6/6, `tasks:check` 10/10). El siguiente paso es la revisión de la experiencia en localhost y decidir el PR a `main`. Sigue pendiente el despliegue a producción.

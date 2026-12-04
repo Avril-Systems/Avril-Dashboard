@@ -253,8 +253,175 @@ export default defineSchema({
     .index('by_org_time', ['organizationId', 'createdAt'])
     .index('by_session', ['sessionId']),
   agentRuns: defineTable({ organizationId: v.id('organizations'), agentId: v.id('agents'), taskId: v.optional(v.id('tasks')), status: v.union(v.literal('queued'), v.literal('running'), v.literal('success'), v.literal('failed')), createdAt: v.string() }).index('by_agent', ['agentId']),
-  tasks: defineTable({ organizationId: v.id('organizations'), title: v.string(), status: v.union(v.literal('todo'), v.literal('in_progress'), v.literal('done')), priority: v.union(v.literal('low'), v.literal('medium'), v.literal('high')), assigneeAgentId: v.optional(v.id('agents')), createdAt: v.string() }).index('by_org_status', ['organizationId', 'status']),
-  taskEvents: defineTable({ taskId: v.id('tasks'), type: v.string(), payload: v.optional(v.any()), createdAt: v.string() }).index('by_task', ['taskId']),
+  /**
+   * Tareas operativas (I06/I07). `columnId` es la fuente de verdad del estado;
+   * `status` se conserva solo para filas legacy (todo/in_progress/done).
+   */
+  tasks: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.optional(v.id('orchestrationSessions')),
+    title: v.string(),
+    description: v.optional(v.string()),
+    /** Legacy: solo para datos anteriores; las tareas nuevas usan columnId. */
+    status: v.optional(v.union(v.literal('todo'), v.literal('in_progress'), v.literal('done'))),
+    columnId: v.optional(v.string()),
+    priority: v.union(v.literal('low'), v.literal('medium'), v.literal('high'), v.literal('urgent')),
+    /** Legacy: agente de la tabla antigua. */
+    assigneeAgentId: v.optional(v.id('agents')),
+    assigneeKind: v.optional(v.union(v.literal('agent'), v.literal('human'))),
+    assigneeAgentKey: v.optional(v.string()),
+    assigneeAddress: v.optional(v.string()),
+    collaborators: v.optional(
+      v.array(
+        v.object({
+          kind: v.union(v.literal('agent'), v.literal('human')),
+          agentKey: v.optional(v.string()),
+          address: v.optional(v.string()),
+          name: v.optional(v.string()),
+        })
+      )
+    ),
+    objectiveId: v.optional(v.id('objectives')),
+    planId: v.optional(v.id('plans')),
+    labels: v.optional(v.array(v.string())),
+    dependencies: v.optional(v.array(v.id('tasks'))),
+    requirements: v.optional(v.array(v.any())),
+    blockers: v.optional(v.array(v.any())),
+    acceptanceCriteria: v.optional(v.array(v.string())),
+    acceptedCriteria: v.optional(v.array(v.string())),
+    communicationRefs: v.optional(v.array(v.string())),
+    createdBy: v.optional(v.string()),
+    updatedAt: v.optional(v.string()),
+    archived: v.optional(v.boolean()),
+    createdAt: v.string(),
+  })
+    .index('by_org_status', ['organizationId', 'status'])
+    .index('by_session', ['sessionId'])
+    .index('by_session_column', ['sessionId', 'columnId'])
+    .index('by_session_updatedAt', ['sessionId', 'updatedAt'])
+    .index('by_org_createdAt', ['organizationId', 'createdAt']),
+
+  taskColumns: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    key: v.string(),
+    label: v.string(),
+    order: v.number(),
+    category: v.union(
+      v.literal('backlog'),
+      v.literal('ready'),
+      v.literal('in_progress'),
+      v.literal('review'),
+      v.literal('done'),
+      v.literal('custom')
+    ),
+    isTerminal: v.boolean(),
+    createdBy: v.string(),
+    createdAt: v.string(),
+  }).index('by_session_order', ['sessionId', 'order']),
+
+  taskEvents: defineTable({
+    taskId: v.id('tasks'),
+    organizationId: v.optional(v.id('organizations')),
+    sessionId: v.optional(v.id('orchestrationSessions')),
+    type: v.string(),
+    actor: v.optional(v.string()),
+    payload: v.optional(v.any()),
+    createdAt: v.string(),
+  })
+    .index('by_task', ['taskId'])
+    .index('by_session_createdAt', ['sessionId', 'createdAt']),
+
+  taskComments: defineTable({
+    taskId: v.id('tasks'),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    authorKind: v.union(v.literal('human'), v.literal('agent')),
+    authorAgentKey: v.optional(v.string()),
+    authorAddress: v.optional(v.string()),
+    authorName: v.optional(v.string()),
+    body: v.string(),
+    createdAt: v.string(),
+  }).index('by_task', ['taskId']),
+
+  taskEvidence: defineTable({
+    taskId: v.id('tasks'),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    kind: v.union(v.literal('activity'), v.literal('tool'), v.literal('message'), v.literal('url'), v.literal('manual')),
+    label: v.string(),
+    ref: v.optional(v.string()),
+    verified: v.boolean(),
+    createdBy: v.string(),
+    createdAt: v.string(),
+  }).index('by_task', ['taskId']),
+
+  plans: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    version: v.number(),
+    status: v.union(v.literal('proposed'), v.literal('active'), v.literal('superseded')),
+    title: v.string(),
+    summary: v.string(),
+    diagnosis: v.optional(v.string()),
+    strategy: v.optional(v.string()),
+    assumptions: v.array(v.string()),
+    risks: v.array(v.string()),
+    capacityGaps: v.array(v.string()),
+    measurementPlan: v.array(v.string()),
+    sourceRefs: v.optional(v.any()),
+    supersedesPlanId: v.optional(v.id('plans')),
+    createdBy: v.string(),
+    createdAt: v.string(),
+    activatedAt: v.optional(v.string()),
+  })
+    .index('by_session_version', ['sessionId', 'version'])
+    .index('by_session_status', ['sessionId', 'status']),
+
+  objectives: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    planId: v.optional(v.id('plans')),
+    title: v.string(),
+    description: v.optional(v.string()),
+    owner: v.optional(v.string()),
+    status: v.union(v.literal('proposed'), v.literal('active'), v.literal('achieved'), v.literal('at_risk'), v.literal('archived')),
+    metric: v.object({
+      name: v.string(),
+      unit: v.string(),
+      baseline: v.optional(v.number()),
+      target: v.number(),
+      current: v.optional(v.number()),
+      sourceKind: v.union(v.literal('none'), v.literal('manual'), v.literal('activity'), v.literal('external')),
+      sourceRef: v.optional(v.string()),
+      measurementStatus: v.union(v.literal('available'), v.literal('unavailable'), v.literal('pending')),
+    }),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_session', ['sessionId'])
+    .index('by_plan', ['planId']),
+
+  objectiveMeasurements: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    objectiveId: v.id('objectives'),
+    value: v.number(),
+    source: v.string(),
+    evidence: v.optional(v.string()),
+    recordedBy: v.string(),
+    createdAt: v.string(),
+  }).index('by_objective', ['objectiveId']),
+
+  /** Token efímero para la consulta reactiva del tablero. */
+  boardTokens: defineTable({
+    token: v.string(),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    role: v.string(),
+    expiresAt: v.number(),
+    createdAt: v.string(),
+  }).index('by_token', ['token']),
   chats: defineTable({
     organizationId: v.optional(v.id('organizations')),
     title: v.string(),
@@ -669,8 +836,12 @@ export default defineSchema({
     organizationId: v.optional(v.id('organizations')),
     /** Sesión que pidió la actividad (Office la usa para resúmenes). */
     sessionId: v.optional(v.id('orchestrationSessions')),
+    /** Tarea operativa a la que pertenece esta ejecución (I06/I07). */
+    taskId: v.optional(v.id('tasks')),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
+    .index("by_task", ["taskId"])
+    .index("by_session_createdAt", ["sessionId", "createdAt"])
     .index("by_tenant_status", ["tenantId", "status"])
     .index("by_tenant_harness_status", ["tenantId", "harnessType", "status"])
     .index("by_tenant_harness_createdAt", ["tenantId", "harnessType", "createdAt"])

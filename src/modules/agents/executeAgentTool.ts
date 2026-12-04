@@ -27,6 +27,17 @@ import {
   listAgentMessages,
   recordCommunicationTrace,
 } from '@/src/lib/communicationServer';
+import {
+  addTaskComment,
+  addTaskEvidence,
+  createObjective,
+  createPlan,
+  createTask,
+  getOperatingStateForAgent,
+  moveTask,
+  updateObjectiveMetric,
+  updateTask,
+} from '@/src/lib/tasksServer';
 import { connectMcp } from '@/src/lib/mcpClient';
 import type { McpTool } from '@/src/lib/mcpClient';
 import {
@@ -175,6 +186,52 @@ function asString(value: unknown, max = 256): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+function asPlanTextList(value: unknown, max = 20): string[] {
+  const entries = Array.isArray(value)
+    ? value
+    : value && typeof value === 'object' && Array.isArray((value as any).items)
+      ? (value as any).items
+      : value && typeof value === 'object'
+        ? Object.entries(value as Record<string, unknown>).map(([key, entry]) =>
+            typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean'
+              ? `${key}: ${entry}`
+              : entry
+          )
+        : [];
+  return entries
+    .map((entry: unknown) => {
+      if (typeof entry === 'string') return entry.trim();
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return '';
+      const record = entry as Record<string, unknown>;
+      const label =
+        (typeof record.label === 'string' && record.label) ||
+        (typeof record.title === 'string' && record.title) ||
+        (typeof record.name === 'string' && record.name) ||
+        (typeof record.metric === 'string' && record.metric) ||
+        (typeof record.key === 'string' && record.key) ||
+        '';
+      const detail =
+        (typeof record.reason === 'string' && record.reason) ||
+        (typeof record.mitigation === 'string' && record.mitigation) ||
+        (typeof record.description === 'string' && record.description) ||
+        (typeof record.method === 'string' && record.method) ||
+        '';
+      return [label, detail].filter(Boolean).join(' — ');
+    })
+    .filter(Boolean)
+    .slice(0, max);
+}
+
+function asStringArrayValue(value: unknown, max = 20): string[] {
+  return Array.isArray(value)
+    ? value
+        .filter((entry): entry is string => typeof entry === 'string')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .slice(0, max)
+    : [];
 }
 
 function asLimit(value: unknown, fallback = 20): number {
@@ -600,7 +657,39 @@ export async function executeAgentTool(
             },
           };
       }
-      case 'get_company_blueprint': {
+      case 'get_operating_state': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const board = await getOperatingStateForAgent({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const includeDone = String(call.args.includeDone ?? 'true') !== 'false';
+        const objectiveId = asString(call.args.objectiveId, 80);
+        let tasks = board.tasks;
+        if (context.harnessType) {
+          tasks = tasks.filter(
+            (task) =>
+              task.assigneeAgentKey === context.harnessType ||
+              (!task.assigneeKind && (task.columnCategory === 'backlog' || task.columnCategory === 'ready'))
+          );
+        }
+        if (!includeDone) tasks = tasks.filter((task) => !task.isTerminal);
+        if (objectiveId) tasks = tasks.filter((task) => task.objectiveId === objectiveId);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            sessionId: context.sessionId,
+            columns: board.columns,
+            tasks: tasks.slice(0, 80),
+            plans: board.plans.slice(0, 5),
+            objectives: board.objectives,
+            agents: board.agents,
+            legacyTaskCount: board.legacyTasks.length,
+          },
+        };
+      }
+    case 'get_company_blueprint': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         return {
           tool: call.tool,
@@ -783,6 +872,21 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
           const from = message.fromAgentKey ?? message.fromKind ?? '?';
           const body = String(message.body ?? '').replace(/\s+/g, ' ').slice(0, 180);
           return `- ${from} → ${message.toAgentKey} · ${message.purpose} · ${message.status} · ${body}`;
+        }),
+      ].join('\n');
+    }
+    case 'get_operating_state': {
+      const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+      const plans = Array.isArray(data.plans) ? data.plans : [];
+      const objectives = Array.isArray(data.objectives) ? data.objectives : [];
+      return [
+        `Plan: ${plans[0] ? `v${plans[0].version} ${plans[0].title} (${plans[0].status})` : 'sin plan'}.`,
+        `Objetivos: ${objectives.map((objective: any) => `${objective.title} ${objective.metric?.current ?? 0}/${objective.metric?.target ?? 0} ${objective.metric?.unit ?? ''}${objective.metric?.measurementStatus === 'unavailable' ? ' (sin fuente)' : ''}`).join(' · ') || 'ninguno'}.`,
+        `Tareas (${tasks.length}):`,
+        ...tasks.slice(0, 25).map((task: any) => {
+          const assignee = task.assigneeAgentKey ?? (task.assigneeAddress ? task.assigneeAddress.slice(0, 8) : 'sin responsable');
+          const blockers = (task.blockers ?? []).filter((blocker: any) => !blocker.resolved).length;
+          return `- ${task._id} · ${task.columnId} · ${task.title} · ${assignee}${blockers ? ` · ${blockers} bloqueo(s)` : ''}`;
         }),
       ].join('\n');
     }
@@ -1111,7 +1215,382 @@ export async function executeConfirmedAgentTool(
           },
         };
       }
-      case 'save_company_blueprint': {
+      case 'propose_plan': {
+        if (context.harnessType) throw new Error('Solo el orquestador puede proponer planes.');
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const title = asString(call.args.title, 200);
+        const summary = asString(call.args.summary, 4_000);
+        if (!title || !summary) throw new Error('Faltan title y summary.');
+        const plan = await createPlan({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          title,
+          summary,
+          diagnosis: asString(call.args.diagnosis, 4_000),
+          strategy: asString(call.args.strategy, 4_000),
+          assumptions: asPlanTextList(call.args.assumptions),
+          risks: asPlanTextList(call.args.risks),
+          capacityGaps: asPlanTextList(call.args.capacityGaps),
+          measurementPlan: asPlanTextList(call.args.measurementPlan),
+        });
+        const objectiveInputs = Array.isArray(call.args.objectives) ? call.args.objectives : [];
+        const taskInputs = Array.isArray(call.args.tasks) ? call.args.tasks : [];
+        const objectiveIds: string[] = [];
+        const createdObjectives: any[] = [];
+        for (const raw of objectiveInputs.slice(0, 5)) {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+          const record = raw as Record<string, unknown>;
+          const metricRaw =
+            record.metric && typeof record.metric === 'object' && !Array.isArray(record.metric)
+              ? (record.metric as Record<string, unknown>)
+              : (record as Record<string, unknown>);
+          const objectiveTitle = asString(record.title, 200);
+          if (!objectiveTitle) continue;
+          const sourceKind = ['none', 'manual', 'activity', 'external'].includes(String(metricRaw.sourceKind))
+            ? (metricRaw.sourceKind as 'none' | 'manual' | 'activity' | 'external')
+            : 'none';
+          const objective = await createObjective({
+            organizationId: context.organizationId,
+            sessionId: context.sessionId,
+            actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+            planId: String(plan._id),
+            title: objectiveTitle,
+            description: asString(record.description, 2_000),
+            metric: {
+              name:
+                asString(metricRaw.name, 120) ??
+                asString(metricRaw.metricName, 120) ??
+                'Resultado',
+              unit: asString(metricRaw.unit, 40) ?? 'unidades',
+              baseline: Number.isFinite(Number(metricRaw.baseline)) ? Number(metricRaw.baseline) : undefined,
+              target: Number(metricRaw.target) || Number(record.target) || 0,
+              current: Number.isFinite(Number(metricRaw.current)) ? Number(metricRaw.current) : undefined,
+              sourceKind,
+              sourceRef: asString(metricRaw.sourceRef, 200),
+              measurementStatus:
+                ['available', 'unavailable', 'pending'].includes(String(metricRaw.measurementStatus))
+                  ? (metricRaw.measurementStatus as 'available' | 'unavailable' | 'pending')
+                  : sourceKind === 'none'
+                    ? 'unavailable'
+                    : 'pending',
+            },
+          });
+          objectiveIds.push(String(objective._id));
+          createdObjectives.push(objective);
+        }
+        const createdTasks: any[] = [];
+        for (const raw of taskInputs.slice(0, 12)) {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+          const record = raw as Record<string, unknown>;
+          const taskTitle = asString(record.title, 200);
+          if (!taskTitle) continue;
+          const objectiveIndex = Number(record.objectiveIndex);
+          const objectiveId = Number.isInteger(objectiveIndex) ? objectiveIds[objectiveIndex] : undefined;
+          createdTasks.push(
+            await createTask({
+              organizationId: context.organizationId,
+              sessionId: context.sessionId,
+              actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+              title: taskTitle,
+              description: asString(record.description, 4_000),
+              columnId: 'backlog',
+              priority:
+                record.priority === 'low' || record.priority === 'medium' || record.priority === 'high' || record.priority === 'urgent'
+                  ? record.priority
+                  : 'medium',
+              ...(objectiveId ? { objectiveId } : {}),
+              planId: String(plan._id),
+              ...(asString(record.assigneeAgentKey, 80)
+                ? { assigneeKind: 'agent' as const, assigneeAgentKey: asString(record.assigneeAgentKey, 80) }
+                : {}),
+              ...(!asString(record.assigneeAgentKey, 80) && asString(record.assigneeAddress, 80)
+                ? { assigneeKind: 'human' as const, assigneeAddress: asString(record.assigneeAddress, 80) }
+                : {}),
+              labels: asStringArrayValue(record.labels),
+              acceptanceCriteria: asStringArrayValue(record.acceptanceCriteria),
+              requirements: Array.isArray(record.requirements) ? record.requirements.slice(0, 12) : undefined,
+              blockers: Array.isArray(record.blockers) ? record.blockers.slice(0, 12) : undefined,
+            })
+          );
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            plan,
+            objectives: createdObjectives,
+            tasks: createdTasks,
+            note: 'Plan propuesto (no activo). Las tareas existentes no se modificaron; las nuevas están en Backlog. La ejecución sigue requiriendo assign_activity + confirmación.',
+          },
+        };
+      }
+      case 'create_task': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const title = asString(call.args.title, 200);
+        if (!title) throw new Error('Falta el título.');
+        const requestedAgent = asString(call.args.assigneeAgentKey, 80)?.toLowerCase();
+        const requestedHuman = asString(call.args.assigneeAddress, 80)?.toLowerCase();
+        if (context.harnessType) {
+          if ((requestedAgent && requestedAgent !== context.harnessType) || requestedHuman) {
+            throw new Error('Un especialista solo puede crear tareas para sí mismo.');
+          }
+        }
+        const task = await createTask({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          title,
+          description: asString(call.args.description, 4_000),
+          columnId: context.harnessType ? 'backlog' : asString(call.args.columnId, 80),
+          priority:
+            call.args.priority === 'low' || call.args.priority === 'medium' || call.args.priority === 'high' || call.args.priority === 'urgent'
+              ? call.args.priority
+              : 'medium',
+          ...(context.harnessType
+            ? { assigneeKind: 'agent' as const, assigneeAgentKey: context.harnessType }
+            : requestedAgent
+              ? { assigneeKind: 'agent' as const, assigneeAgentKey: requestedAgent }
+              : requestedHuman
+                ? { assigneeKind: 'human' as const, assigneeAddress: requestedHuman }
+                : {}),
+          ...(asString(call.args.objectiveId, 80) ? { objectiveId: asString(call.args.objectiveId, 80) } : {}),
+          ...(asString(call.args.planId, 80) ? { planId: asString(call.args.planId, 80) } : {}),
+          labels: asStringArrayValue(call.args.labels),
+          acceptanceCriteria: asStringArrayValue(call.args.acceptanceCriteria),
+          requirements: Array.isArray(call.args.requirements) ? call.args.requirements.slice(0, 12) : undefined,
+          blockers: Array.isArray(call.args.blockers) ? call.args.blockers.slice(0, 12) : undefined,
+          dependencies: asStringArrayValue(call.args.dependencies, 20),
+          collaborators: Array.isArray(call.args.collaborators) ? call.args.collaborators.slice(0, 12) : undefined,
+          communicationRefs: asStringArrayValue(call.args.communicationRefs, 20),
+        });
+        return { tool: call.tool, ok: true, data: { task } };
+      }
+      case 'update_task': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const taskId = asString(call.args.taskId, 80);
+        if (!taskId) throw new Error('Falta taskId.');
+        const board = await getOperatingStateForAgent({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const task = board.tasks.find((row) => row._id === taskId);
+        if (!task) throw new Error('La tarea no pertenece a esta sesión.');
+        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+          throw new Error('Solo puedes actualizar tus propias tareas.');
+        }
+        const updated = await updateTask({
+          taskId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          ...(asString(call.args.title, 200) ? { title: asString(call.args.title, 200) } : {}),
+          ...(call.args.description !== undefined ? { description: asString(call.args.description, 4_000) ?? '' } : {}),
+          ...(asString(call.args.columnId, 80) ? { columnId: asString(call.args.columnId, 80) } : {}),
+          ...(call.args.priority ? { priority: call.args.priority } : {}),
+          ...(Array.isArray(call.args.labels) ? { labels: asStringArrayValue(call.args.labels) } : {}),
+          ...(Array.isArray(call.args.blockers) ? { blockers: call.args.blockers.slice(0, 12) } : {}),
+          ...(Array.isArray(call.args.acceptanceCriteria)
+            ? { acceptanceCriteria: asStringArrayValue(call.args.acceptanceCriteria) }
+            : {}),
+          ...(Array.isArray(call.args.acceptedCriteria)
+            ? { acceptedCriteria: asStringArrayValue(call.args.acceptedCriteria) }
+            : {}),
+          ...(Array.isArray(call.args.dependencies)
+            ? { dependencies: asStringArrayValue(call.args.dependencies, 20) }
+            : {}),
+          ...(Array.isArray(call.args.collaborators)
+            ? { collaborators: call.args.collaborators.slice(0, 12) }
+            : {}),
+          ...(Array.isArray(call.args.requirements)
+            ? { requirements: call.args.requirements.slice(0, 12) }
+            : {}),
+          ...(Array.isArray(call.args.communicationRefs)
+            ? { communicationRefs: asStringArrayValue(call.args.communicationRefs, 20) }
+            : {}),
+        });
+        return { tool: call.tool, ok: true, data: { task: updated } };
+      }
+      case 'move_task': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const taskId = asString(call.args.taskId, 80);
+        const columnId = asString(call.args.columnId, 80);
+        if (!taskId || !columnId) throw new Error('Faltan taskId y columnId.');
+        const board = await getOperatingStateForAgent({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const task = board.tasks.find((row) => row._id === taskId);
+        if (!task) throw new Error('La tarea no pertenece a esta sesión.');
+        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+          throw new Error('Solo puedes mover tus propias tareas.');
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            task: await moveTask({
+              taskId,
+              columnId,
+              actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+              organizationId: context.organizationId,
+              sessionId: context.sessionId,
+            }),
+          },
+        };
+      }
+      case 'assign_task': {
+        if (context.harnessType) throw new Error('Solo el orquestador puede reasignar tareas.');
+        const taskId = asString(call.args.taskId, 80);
+        if (!taskId) throw new Error('Falta taskId.');
+        const agentKey = asString(call.args.assigneeAgentKey, 80)?.toLowerCase();
+        const address = asString(call.args.assigneeAddress, 80)?.toLowerCase();
+        const clear = String(call.args.clear ?? 'false') === 'true';
+        const updated = await updateTask({
+          taskId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          organizationId: context.organizationId ?? undefined,
+          sessionId: context.sessionId,
+          ...(clear
+            ? { clearAssignee: true }
+            : agentKey
+              ? { assigneeKind: 'agent' as const, assigneeAgentKey: agentKey }
+              : { assigneeKind: 'human' as const, assigneeAddress: address }),
+        });
+        return { tool: call.tool, ok: true, data: { task: updated } };
+      }
+      case 'add_task_comment': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const taskId = asString(call.args.taskId, 80);
+        const body = asString(call.args.body, 3_000);
+        if (!taskId || !body) throw new Error('Faltan taskId y body.');
+        const board = await getOperatingStateForAgent({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const task = board.tasks.find((row) => row._id === taskId);
+        if (!task) throw new Error('La tarea no pertenece a esta sesión.');
+        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+          throw new Error('Solo puedes comentar tus propias tareas.');
+        }
+        await addTaskComment({
+          taskId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          actorKind: 'agent',
+          authorAgentKey: context.agentKey ?? 'orchestrator',
+          body,
+        });
+        return { tool: call.tool, ok: true, data: { taskId, comment: body } };
+      }
+      case 'record_task_evidence': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const taskId = asString(call.args.taskId, 80);
+        const label = asString(call.args.label, 300);
+        if (!taskId || !label) throw new Error('Faltan taskId y label.');
+        const board = await getOperatingStateForAgent({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const task = board.tasks.find((row) => row._id === taskId);
+        if (!task) throw new Error('La tarea no pertenece a esta sesión.');
+        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+          throw new Error('Solo puedes registrar evidencia en tus tareas.');
+        }
+        await addTaskEvidence({
+          taskId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          kind: ['activity', 'tool', 'message', 'url', 'manual'].includes(String(call.args.kind))
+            ? (call.args.kind as 'activity' | 'tool' | 'message' | 'url' | 'manual')
+            : 'manual',
+          label,
+          ref: asString(call.args.ref, 500),
+          verified: String(call.args.verified ?? '') === 'true',
+        });
+        return { tool: call.tool, ok: true, data: { taskId, label } };
+      }
+      case 'request_task_review': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const taskId = asString(call.args.taskId, 80);
+        if (!taskId) throw new Error('Falta taskId.');
+        const board = await getOperatingStateForAgent({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const task = board.tasks.find((row) => row._id === taskId);
+        if (!task) throw new Error('La tarea no pertenece a esta sesión.');
+        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+          throw new Error('Solo puedes solicitar revisión de tus tareas.');
+        }
+        const moved = await moveTask({
+          taskId,
+          columnId: 'review',
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
+        const note = asString(call.args.note, 1_000) ?? 'Solicito revisión de esta tarea.';
+        await addTaskComment({
+          taskId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          actorKind: 'agent',
+          authorAgentKey: context.agentKey ?? 'orchestrator',
+          body: note,
+        });
+        return { tool: call.tool, ok: true, data: { task: moved, note } };
+      }
+      case 'create_objective': {
+        if (context.harnessType) throw new Error('Solo el orquestador puede crear objetivos.');
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const title = asString(call.args.title, 200);
+        const metricName = asString(call.args.metricName, 120);
+        const unit = asString(call.args.unit, 40);
+        if (!title || !metricName || !unit) throw new Error('Faltan title, metricName y unit.');
+        const objective = await createObjective({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          actor: `agent:${context.agentKey ?? 'orchestrator'}`,
+          title,
+          metric: {
+            name: metricName,
+            unit,
+            baseline: Number.isFinite(Number(call.args.baseline)) ? Number(call.args.baseline) : undefined,
+            target: Number(call.args.target) || 0,
+            sourceKind: ['none', 'manual', 'activity', 'external'].includes(String(call.args.sourceKind))
+              ? (call.args.sourceKind as 'none' | 'manual' | 'activity' | 'external')
+              : 'none',
+            sourceRef: asString(call.args.sourceRef, 200),
+            measurementStatus:
+              ['available', 'unavailable', 'pending'].includes(String(call.args.measurementStatus))
+                ? (call.args.measurementStatus as 'available' | 'unavailable' | 'pending')
+                : 'unavailable',
+          },
+        });
+        return { tool: call.tool, ok: true, data: { objective } };
+      }
+      case 'update_objective_metric': {
+        if (context.harnessType) throw new Error('Solo el orquestador puede registrar métricas.');
+        const objectiveId = asString(call.args.objectiveId, 80);
+        const value = Number(call.args.value);
+        const source = asString(call.args.source, 120);
+        if (!objectiveId || !Number.isFinite(value) || !source) throw new Error('Faltan objectiveId, value y source.');
+        await updateObjectiveMetric({
+          organizationId: context.organizationId ?? undefined,
+          sessionId: context.sessionId,
+          objectiveId,
+          value,
+          source,
+          evidence: asString(call.args.evidence, 500),
+          recordedBy: `agent:${context.agentKey ?? 'orchestrator'}`,
+        });
+        return { tool: call.tool, ok: true, data: { objectiveId, value, source } };
+      }
+    case 'save_company_blueprint': {
         if (context.harnessType) throw new Error('Solo el orquestador puede actualizar el Company Blueprint.');
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         const sectionsInput = call.args.sections;
@@ -1207,9 +1686,11 @@ export async function executeConfirmedAgentTool(
         const activity = asString(call.args.activity, 80);
         const title = asString(call.args.title, 120);
         const normalized = normalizeActivityInput(harnessType, activity, call.args.input ?? {});
+        const taskId = asString(call.args.taskId, 80);
         const assigned = await assignHarnessActivity({
           organizationId: context.organizationId ?? undefined,
           sessionId: context.sessionId,
+          ...(taskId ? { taskId } : {}),
           harnessType: normalized.harnessType,
           activity: activity as string,
           title: title || undefined,
@@ -1302,6 +1783,47 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
         'NO se encoló ni ejecutó: la delegación real requiere confirmación humana con assign_activity.',
       ].join(' ');
     }
+    case 'propose_plan': {
+      const plan = data.plan ?? {};
+      const objectives = Array.isArray(data.objectives) ? data.objectives.length : 0;
+      const tasks = Array.isArray(data.tasks) ? data.tasks.length : 0;
+      return [
+        `Plan v${plan.version ?? '?'} propuesto: ${plan.title ?? '?'} (${plan.status ?? 'proposed'}).`,
+        `${objectives} objetivo(s) y ${tasks} tarea(s) creados en Backlog.`,
+        'No se activó ni se ejecutó nada; las tareas existentes no se modificaron.',
+      ].join(' ');
+    }
+    case 'create_task': {
+      const task = data.task ?? {};
+      return `Tarea ${task._id ?? '?'} creada en ${task.columnId ?? 'backlog'}: ${task.title ?? '?'}.`;
+    }
+    case 'update_task': {
+      const task = data.task ?? {};
+      return `Tarea ${task._id ?? '?'} actualizada (${task.columnId ?? '?'}): ${task.title ?? '?'}.`;
+    }
+    case 'move_task': {
+      const task = data.task ?? {};
+      return `Tarea ${task._id ?? '?'} movida a ${task.columnId ?? '?'}. No se ejecutó nada.`;
+    }
+    case 'assign_task': {
+      const task = data.task ?? {};
+      const who = task.assigneeAgentKey ?? task.assigneeAddress ?? 'sin responsable';
+      return `Tarea ${task._id ?? '?'} asignada a ${who}.`;
+    }
+    case 'add_task_comment':
+      return `Comentario añadido a la tarea ${data.taskId ?? '?'}.`;
+    case 'record_task_evidence':
+      return `Evidencia registrada en la tarea ${data.taskId ?? '?'}: ${data.label ?? '?'}. La tarea no cambia a Done automáticamente.`;
+    case 'request_task_review': {
+      const task = data.task ?? {};
+      return `Tarea ${task._id ?? '?'} enviada a Review. ${data.note ?? ''}`.trim();
+    }
+    case 'create_objective': {
+      const objective = data.objective ?? {};
+      return `Objetivo creado: ${objective.title ?? '?'} · ${objective.metric?.name ?? '?'} ${objective.metric?.target ?? '?'} ${objective.metric?.unit ?? ''}.`;
+    }
+    case 'update_objective_metric':
+      return `Métrica registrada: ${data.value ?? '?'} (${data.source ?? '?'}) en ${data.objectiveId ?? '?'}.`;
     case 'save_company_blueprint': {
       const applied = Array.isArray(data.applied) ? data.applied : [];
       const skipped = Array.isArray(data.skipped) ? data.skipped : [];

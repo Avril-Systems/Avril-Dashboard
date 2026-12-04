@@ -61,6 +61,17 @@ sistemas externos).
 | `send_agent_message` | ✅ | ✅ | escritura directa (I05; inbox asíncrono) |
 | `list_agent_messages` | ✅ | ✅ (propio) | lectura (I05) |
 | `request_delegation` | ✅ | ✅ | escritura directa (I05; solo solicitud) |
+| `get_operating_state` | ✅ | ✅ (propio) | lectura (I06/I07) |
+| `propose_plan` | ✅ | ❌ | escritura directa (plan propuesto + objetivos/tareas) |
+| `create_task` | ✅ | ✅ (Backlog propio) | escritura directa (I06/I07) |
+| `update_task` | ✅ | ✅ (propias) | escritura directa |
+| `move_task` | ✅ | ✅ (propias) | escritura directa; no ejecuta |
+| `assign_task` | ✅ | ❌ | escritura directa (solo orquestador) |
+| `add_task_comment` | ✅ | ✅ (propias) | escritura directa |
+| `record_task_evidence` | ✅ | ✅ (propias) | escritura directa |
+| `request_task_review` | ✅ | ✅ (propias) | mueve a Review, no Done |
+| `create_objective` | ✅ | ❌ | escritura directa |
+| `update_objective_metric` | ✅ | ❌ | escritura directa |
 | `assign_activity` | ✅ | ✅ (su arnés) | escritura con confirmación |
 | `set_my_intention` | — | ✅ | escritura con confirmación |
 | `set_strategy` | ✅ | — | escritura directa (texto) |

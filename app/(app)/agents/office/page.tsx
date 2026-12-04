@@ -7,6 +7,7 @@ import { Activity, CheckCircle2, ChevronsLeft, ChevronsRight, ShieldAlert, Users
 import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
+import TasksBoard from '@/src/components/office/TasksBoard';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
@@ -1363,16 +1364,17 @@ useEffect(() => {
         )}
 
         {view === 'tasks' && (
-          <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
-            <GlassPanel className="space-y-2 p-6">
-              <h4 className={cn(avrilTypography.card, 'text-sm')}>Tasks</h4>
-              <p className="text-xs text-muted-foreground">
-                Aquí vivirá el Kanban de la sesión: backlog, en curso, bloqueado y hecho. Todavía no está implementado.
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                Mientras tanto, el trabajo se asigna desde el chat del orquestador y se sigue en Runs.
-              </p>
-            </GlassPanel>
+          <div className="h-full min-h-0">
+            {sessionId ? (
+              <TasksBoard sessionId={sessionId} />
+            ) : (
+              <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
+                <GlassPanel className="space-y-2 p-6">
+                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Operaciones</h4>
+                  <p className="text-xs text-muted-foreground">Abre o crea una sesión para usar el tablero.</p>
+                </GlassPanel>
+              </div>
+            )}
           </div>
         )}
 

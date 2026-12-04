@@ -87,9 +87,9 @@ import { isFolderAgentBriefMessage } from '@/src/lib/orchestrationSwarmGuardrail
 
 /** El contexto se decide por presupuesto de tokens (ver `src/modules/memory/`). */
 /** Agent loop (solo orquestador, proveedores de texto): topes duros. */
-const AGENT_LOOP_MAX_STEPS = 5;
+const AGENT_LOOP_MAX_STEPS = 10;
 const AGENT_LOOP_MAX_READS = 3;
-const AGENT_LOOP_MAX_DIRECT_WRITES = 2;
+const AGENT_LOOP_MAX_DIRECT_WRITES = 8;
 const AGENT_LOOP_MAX_MS = 120_000;
 const AGENT_LOOP_MAX_OBSERVATION_CHARS = 16_000;
 /** Short chat turns (intake, commands). */

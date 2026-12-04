@@ -63,6 +63,17 @@ const SOURCES: Record<string, string> = {
   send_agent_message: 'Comunicación interna · inbox asíncrono',
   list_agent_messages: 'Comunicación interna · mensajes persistidos',
   request_delegation: 'Comunicación interna · solicitud de delegación',
+  get_operating_state: 'Operaciones · plan + objetivos + tareas',
+  propose_plan: 'Operaciones · plan versionado',
+  create_task: 'Operaciones · nueva tarea',
+  update_task: 'Operaciones · actualizar tarea',
+  move_task: 'Operaciones · mover en Kanban',
+  assign_task: 'Operaciones · asignar responsable',
+  add_task_comment: 'Operaciones · comentario',
+  record_task_evidence: 'Operaciones · evidencia',
+  request_task_review: 'Operaciones · solicitar revisión',
+  create_objective: 'Operaciones · objetivo medible',
+  update_objective_metric: 'Operaciones · medición real',
 };
 
 export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {

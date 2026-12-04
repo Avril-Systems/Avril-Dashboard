@@ -203,6 +203,20 @@ export function buildToolInstructions(
 
   const names = new Set(tools.map((tool) => tool.name));
 
+  if (names.has('get_operating_state') || names.has('create_task')) {
+    sections.push(
+      '',
+      'Operaciones y Kanban:',
+      '- Usa `get_operating_state` para leer plan, objetivos, columnas y tareas antes de organizar. Un especialista ve sus tareas y las libres de Backlog/Ready.',
+      '- Usa `propose_plan` para proponer una versión nueva con objetivos y tareas iniciales. El plan queda `proposed`; no se activa solo y no reinicia tareas existentes.',
+      '- Usa `create_task` para trabajo independiente; una tarea NO necesita plan u objetivo.',
+      '- Usa `update_task`, `move_task`, `assign_task`, `add_task_comment`, `record_task_evidence` y `request_task_review` para operar. Mover o actualizar una tarjeta NO ejecuta actividades.',
+      '- Los objetivos se miden con `update_objective_metric`; el número de tareas Done no equivale al resultado del objetivo. Si no hay fuente, dilo explícitamente.',
+      '- La ejecución externa sigue siendo `assign_activity` (con `taskId`) + confirmación humana; una actividad completada no marca la tarea Done si faltan criterios.',
+      '- Reutiliza `consult_agent` / `send_agent_message` para colaboración y `get_harness_contract` para preparación.',
+    );
+  }
+
   if (names.has('consult_agent')) {
     sections.push(
       '',

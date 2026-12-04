@@ -34,7 +34,18 @@ export type AgentToolName =
   | 'consult_agent'
   | 'send_agent_message'
   | 'list_agent_messages'
-  | 'request_delegation';
+  | 'request_delegation'
+  | 'get_operating_state'
+  | 'propose_plan'
+  | 'create_task'
+  | 'update_task'
+  | 'move_task'
+  | 'assign_task'
+  | 'add_task_comment'
+  | 'record_task_evidence'
+  | 'request_task_review'
+  | 'create_objective'
+  | 'update_objective_metric';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -207,6 +218,180 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     ],
   },
   {
+    name: 'get_operating_state',
+    kind: 'read',
+    description:
+      'Lee el estado operativo de la sesión: plan vigente, objetivos medibles, columnas y tareas. Un especialista solo ve sus tareas y las tareas sin responsable en Backlog/Ready. Usa esto antes de organizar o ejecutar.',
+    args: [
+      { name: 'includeDone', type: 'string', description: 'Incluir tareas Done (default true).' },
+      { name: 'objectiveId', type: 'string', description: 'Filtrar por objetivo.' },
+    ],
+  },
+  {
+    name: 'propose_plan',
+    kind: 'write',
+    direct: true,
+    description:
+      'Propone una versión nueva del plan (status proposed) y puede crear objetivos y tareas en Backlog en la misma operación. No activa el plan, no reinicia ni duplica tareas existentes y no ejecuta actividades. Solo el orquestador.',
+    args: [
+      { name: 'title', type: 'string', required: true, description: 'Título del plan.' },
+      { name: 'summary', type: 'string', required: true, description: 'Resumen ejecutivo.' },
+      { name: 'diagnosis', type: 'string', description: 'Diagnóstico basado en Blueprint, contratos y resultados.' },
+      { name: 'strategy', type: 'string', description: 'Estrategia y fases.' },
+      { name: 'assumptions', type: 'object', description: 'Supuestos explícitos.' },
+      { name: 'risks', type: 'object', description: 'Riesgos.' },
+      { name: 'capacityGaps', type: 'object', description: 'Capacidades/conocimiento faltante según I04.' },
+      { name: 'measurementPlan', type: 'object', description: 'Cómo se medirá el resultado.' },
+      {
+        name: 'objectives',
+        type: 'object',
+        description:
+          'Objetivos medibles: [{title, description?, metric:{name,unit,baseline?,target,sourceKind,sourceRef?,measurementStatus}}]. Si no hay fuente, usa sourceKind none y measurementStatus unavailable.',
+      },
+      {
+        name: 'tasks',
+        type: 'object',
+        description:
+          'Tareas iniciales en Backlog: [{title, description?, priority?, objectiveIndex?, assigneeAgentKey?, assigneeAddress?, labels?, acceptanceCriteria?, requirements?, blockers?}]. No se ejecutan.',
+      },
+    ],
+  },
+  {
+    name: 'create_task',
+    kind: 'write',
+    direct: true,
+    description:
+      'Crea una tarea independiente (sin plan u objetivo obligatorio). El orquestador puede asignarla a un agente o humano real de la organización; un especialista solo puede crear en Backlog y para sí mismo.',
+    args: [
+      { name: 'title', type: 'string', required: true, description: 'Título.' },
+      { name: 'description', type: 'string', description: 'Descripción.' },
+      { name: 'priority', type: 'string', description: 'low | medium | high | urgent' },
+      { name: 'assigneeAgentKey', type: 'string', description: 'agentKey real de la sesión.' },
+      { name: 'assigneeAddress', type: 'string', description: 'Wallet de un miembro humano.' },
+      { name: 'objectiveId', type: 'string', description: 'Objetivo opcional.' },
+      { name: 'planId', type: 'string', description: 'Plan opcional.' },
+      { name: 'labels', type: 'object', description: 'Etiquetas.' },
+      { name: 'acceptanceCriteria', type: 'object', description: 'Criterios de aceptación.' },
+      { name: 'acceptedCriteria', type: 'object', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
+      { name: 'dependencies', type: 'object', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'object', description: 'Colaboradores reales.' },
+      { name: 'requirements', type: 'object', description: 'Requisitos I04.' },
+      { name: 'blockers', type: 'object', description: 'Bloqueos explícitos.' },
+      { name: 'dependencies', type: 'object', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'object', description: 'Colaboradores reales: [{kind, agentKey|address, name?}].' },
+      { name: 'communicationRefs', type: 'object', description: 'Ids de mensajes internos relacionados.' },
+    ],
+  },
+  {
+    name: 'update_task',
+    kind: 'write',
+    direct: true,
+    description:
+      'Actualiza una tarea: descripción, prioridad, columna, etiquetas, bloqueos, criterios, evidencia textual. Un especialista solo puede actualizar sus tareas y no puede reasignarlas.',
+    args: [
+      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'title', type: 'string', description: 'Nuevo título.' },
+      { name: 'description', type: 'string', description: 'Nueva descripción.' },
+      { name: 'columnId', type: 'string', description: 'Columna destino.' },
+      { name: 'priority', type: 'string', description: 'low | medium | high | urgent' },
+      { name: 'labels', type: 'object', description: 'Etiquetas.' },
+      { name: 'blockers', type: 'object', description: 'Lista de bloqueos.' },
+      { name: 'acceptanceCriteria', type: 'object', description: 'Criterios de aceptación.' },
+      { name: 'acceptedCriteria', type: 'object', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
+      { name: 'dependencies', type: 'object', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'object', description: 'Colaboradores reales.' },
+      { name: 'requirements', type: 'object', description: 'Requisitos I04.' },
+    ],
+  },
+  {
+    name: 'move_task',
+    kind: 'write',
+    direct: true,
+    description:
+      'Mueve una tarea a otra columna. No ejecuta actividades ni sustituye aprobaciones. Un especialista solo mueve sus tareas.',
+    args: [
+      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'columnId', type: 'string', required: true, description: 'backlog | ready | in_progress | review | done | clave personalizada' },
+    ],
+  },
+  {
+    name: 'assign_task',
+    kind: 'write',
+    direct: true,
+    description:
+      'Asigna una tarea a un agente o humano real de la organización. Solo el orquestador. No ejecuta nada.',
+    args: [
+      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'assigneeAgentKey', type: 'string', description: 'Agente real de la sesión.' },
+      { name: 'assigneeAddress', type: 'string', description: 'Wallet de un miembro humano.' },
+      { name: 'clear', type: 'string', description: 'Quitar responsable.' },
+    ],
+  },
+  {
+    name: 'add_task_comment',
+    kind: 'write',
+    direct: true,
+    description: 'Comenta una tarea con autoría real. Sirve para avances, impedimentos y preguntas.',
+    args: [
+      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'body', type: 'string', required: true, description: 'Comentario.' },
+    ],
+  },
+  {
+    name: 'record_task_evidence',
+    kind: 'write',
+    direct: true,
+    description:
+      'Añade evidencia a una tarea (resultado de actividad, URL, mensaje o nota). Una tarea no pasa a Done automáticamente.',
+    args: [
+      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'label', type: 'string', required: true, description: 'Evidencia.' },
+      { name: 'kind', type: 'string', description: 'activity | tool | message | url | manual' },
+      { name: 'ref', type: 'string', description: 'Referencia o URL.' },
+      { name: 'verified', type: 'string', description: 'true si está verificada.' },
+    ],
+  },
+  {
+    name: 'request_task_review',
+    kind: 'write',
+    direct: true,
+    description: 'Mueve una tarea propia a Review y deja un comentario de solicitud. No la marca Done.',
+    args: [
+      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'note', type: 'string', description: 'Qué debe revisarse.' },
+    ],
+  },
+  {
+    name: 'create_objective',
+    kind: 'write',
+    direct: true,
+    description:
+      'Crea un objetivo medible. Si no existe fuente de medición, decláralo (sourceKind none, measurementStatus unavailable); no inventes progreso. Solo orquestador.',
+    args: [
+      { name: 'title', type: 'string', required: true, description: 'Título.' },
+      { name: 'metricName', type: 'string', required: true, description: 'Nombre de la métrica.' },
+      { name: 'unit', type: 'string', required: true, description: 'Unidad de la métrica.' },
+      { name: 'target', type: 'number', required: true, description: 'Valor objetivo.' },
+      { name: 'baseline', type: 'number', description: 'Valor inicial.' },
+      { name: 'sourceKind', type: 'string', description: 'none | manual | activity | external' },
+      { name: 'sourceRef', type: 'string', description: 'Fuente concreta.' },
+      { name: 'measurementStatus', type: 'string', description: 'available | unavailable | pending' },
+    ],
+  },
+  {
+    name: 'update_objective_metric',
+    kind: 'write',
+    direct: true,
+    description:
+      'Registra una medición real de un objetivo con fuente y evidencia. No deriva el progreso del número de tareas. Solo orquestador.',
+    args: [
+      { name: 'objectiveId', type: 'string', required: true, description: 'Id del objetivo.' },
+      { name: 'value', type: 'number', required: true, description: 'Valor medido.' },
+      { name: 'source', type: 'string', required: true, description: 'De dónde sale el dato.' },
+      { name: 'evidence', type: 'string', description: 'Evidencia que respalda el valor.' },
+    ],
+  },
+  {
     name: 'get_harness_contract',
     kind: 'read',
     description:
@@ -255,6 +440,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       },
       { name: 'input', type: 'object', description: 'Input de la actividad según su definición (sin secretos).' },
       { name: 'title', type: 'string', description: 'Título corto opcional para el run.' },
+      { name: 'taskId', type: 'string', description: 'Tarea del tablero a la que se vincula esta ejecución.' },
     ],
   },
   {
@@ -343,6 +529,17 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'send_agent_message',
   'list_agent_messages',
   'request_delegation',
+  'get_operating_state',
+  'propose_plan',
+  'create_task',
+  'update_task',
+  'move_task',
+  'assign_task',
+  'add_task_comment',
+  'record_task_evidence',
+  'request_task_review',
+  'create_objective',
+  'update_objective_metric',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */

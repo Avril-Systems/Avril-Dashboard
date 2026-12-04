@@ -222,6 +222,7 @@ export async function listRunActivities(runId: string): Promise<HarnessActivityR
 export async function assignHarnessActivity(input: {
   organizationId?: string;
   sessionId?: string;
+  taskId?: string;
   harnessType: string;
   activity: string;
   title?: string;
@@ -236,6 +237,7 @@ export async function assignHarnessActivity(input: {
     workspaceId: c.workspaceId,
     ...(input.organizationId ? { organizationId: input.organizationId } : {}),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.taskId ? { taskId: input.taskId } : {}),
     harnessType: input.harnessType,
     activity: input.activity,
     title: input.title,
