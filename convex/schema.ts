@@ -289,6 +289,8 @@ export default defineSchema({
     content: v.string(),
     /** Metacognición del turno (S06): fuentes, confianza, límites. Solo en respuestas de agente. */
     meta: v.optional(v.any()),
+    /** Menciones estructuradas (I05): identidad real, no solo texto. */
+    mentions: v.optional(v.array(v.object({ agentKey: v.string(), name: v.string() }))),
     createdAt: v.string(),
   })
     .index('by_chat', ['chatId'])
@@ -356,6 +358,66 @@ export default defineSchema({
   })
     .index('by_blueprint_version', ['blueprintId', 'version'])
     .index('by_org', ['organizationId']),
+  /**
+   * Comunicación interna (I05): mensajes entre agentes/humano con propósito,
+   * contexto explícito y trazabilidad. No es una cola de ejecución.
+   */
+  agentMessages: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    threadId: v.string(),
+    parentMessageId: v.optional(v.id('agentMessages')),
+    correlationId: v.string(),
+    fromKind: v.union(v.literal('human'), v.literal('agent')),
+    fromAgentKey: v.optional(v.string()),
+    fromAddress: v.optional(v.string()),
+    toAgentKey: v.string(),
+    purpose: v.union(
+      v.literal('mention'),
+      v.literal('consult'),
+      v.literal('share'),
+      v.literal('collaboration'),
+      v.literal('delegation_request'),
+      v.literal('reply'),
+      v.literal('result')
+    ),
+    subject: v.optional(v.string()),
+    body: v.string(),
+    contextRefs: v.optional(v.any()),
+    status: v.union(
+      v.literal('sent'),
+      v.literal('delivered'),
+      v.literal('acknowledged'),
+      v.literal('answered'),
+      v.literal('declined'),
+      v.literal('expired'),
+      v.literal('blocked')
+    ),
+    depth: v.number(),
+    requiresReply: v.boolean(),
+    expiresAt: v.optional(v.number()),
+    sourceMessageId: v.optional(v.string()),
+    metadata: v.optional(v.any()),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_session_createdAt', ['sessionId', 'createdAt'])
+    .index('by_thread', ['threadId'])
+    .index('by_session_to', ['sessionId', 'toAgentKey', 'createdAt'])
+    .index('by_session_from', ['sessionId', 'fromAgentKey', 'createdAt']),
+
+  /** Eventos de trazabilidad de la comunicación interna (append-only). */
+  agentMessageEvents: defineTable({
+    messageId: v.id('agentMessages'),
+    sessionId: v.id('orchestrationSessions'),
+    type: v.string(),
+    actor: v.string(),
+    payload: v.optional(v.any()),
+    createdAt: v.string(),
+  })
+    .index('by_message', ['messageId'])
+    .index('by_session', ['sessionId', 'createdAt']),
+
   /** Latest Avril chat → ignition export for this thread (full demo path). */
   chatIgnitionDrafts: defineTable({
     organizationId: v.id('organizations'),

@@ -114,6 +114,7 @@ export const sendMessageServer = mutation({
     chatId: v.id('chats'),
     content: v.string(),
     authorId: v.optional(v.string()),
+    mentions: v.optional(v.array(v.object({ agentKey: v.string(), name: v.string() }))),
     serverSecret: v.string(),
   },
   handler: async (ctx, args) => {
@@ -127,6 +128,7 @@ export const sendMessageServer = mutation({
       authorType: 'human',
       authorId: args.authorId?.trim() || 'user',
       content: args.content,
+      ...(args.mentions && args.mentions.length ? { mentions: args.mentions } : {}),
       createdAt: now,
     });
 

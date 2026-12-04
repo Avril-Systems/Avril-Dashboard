@@ -30,7 +30,11 @@ export type AgentToolName =
   | 'invoke_extension'
   | 'get_company_blueprint'
   | 'save_company_blueprint'
-  | 'get_harness_contract';
+  | 'get_harness_contract'
+  | 'consult_agent'
+  | 'send_agent_message'
+  | 'list_agent_messages'
+  | 'request_delegation';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -140,6 +144,67 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     description:
       'Consulta el Company Blueprint del workspace: identidad, sitio, productos, propuesta de valor, cliente ideal, modelo, canales y recursos. Devuelve cada sección con su estado (confirmed | researched | hypothesis | unknown), fuentes y los huecos explícitos. Solo lectura.',
     args: [],
+  },
+  {
+    name: 'consult_agent',
+    kind: 'write',
+    direct: true,
+    description:
+      'Consulta a otro agente nativo de la sesión (orquestador o especialista autorizado). Es una consulta SÍNCRONA, sin herramientas y sin recursión: el destinatario responde con su propia memoria relevante, intención, Company Blueprint y contrato. No ejecuta acciones ni crea actividades. Devuelve la respuesta real para que la sintetices.',
+    args: [
+      { name: 'agentKey', type: 'string', required: true, description: 'agentKey real del destinatario (p. ej. marketing, prospecting, b2b, support).' },
+      { name: 'question', type: 'string', required: true, description: 'Pregunta concreta y breve; incluye qué decisión necesitas.' },
+      {
+        name: 'contextRefs',
+        type: 'object',
+        description:
+          'Cápsula explícita: { blueprintKeys?: string[], activityIds?: string[], runIds?: string[], includeSenderSummary?: boolean, constraints?: string[] }. No se envía el historial privado completo.',
+      },
+      { name: 'threadId', type: 'string', description: 'Hilo existente para mantener la trazabilidad.' },
+    ],
+  },
+  {
+    name: 'send_agent_message',
+    kind: 'write',
+    direct: true,
+    description:
+      'Envía un mensaje asíncrono a otro agente de la sesión (compartir información, pedir colaboración o entregar un resultado). Se persiste en su inbox; no lo despierta, no lo ejecuta y no crea actividades.',
+    args: [
+      { name: 'toAgentKey', type: 'string', required: true, description: 'agentKey del destinatario.' },
+      { name: 'purpose', type: 'string', required: true, description: 'share | collaboration | result' },
+      { name: 'body', type: 'string', required: true, description: 'Mensaje breve y autosuficiente.' },
+      { name: 'subject', type: 'string', description: 'Asunto corto.' },
+      { name: 'contextRefs', type: 'object', description: 'Referencias explícitas (Blueprint, actividad, run).' },
+      { name: 'threadId', type: 'string', description: 'Hilo existente.' },
+      { name: 'parentMessageId', type: 'string', description: 'Mensaje al que responde.' },
+    ],
+  },
+  {
+    name: 'list_agent_messages',
+    kind: 'read',
+    description:
+      'Lista mensajes internos de la sesión: inbox, enviados, un hilo completo o la sesión. Devuelve remitente, destinatario, propósito, estado, cuerpo y referencias.',
+    args: [
+      { name: 'direction', type: 'string', required: true, description: 'inbox | sent | thread | session' },
+      { name: 'agentKey', type: 'string', description: 'Para inbox/sent; por defecto tu propio agentKey.' },
+      { name: 'threadId', type: 'string', description: 'Requerido para direction=thread.' },
+      { name: 'limit', type: 'number', description: '1–50 (default 20).' },
+    ],
+  },
+  {
+    name: 'request_delegation',
+    kind: 'write',
+    direct: true,
+    description:
+      'Solicita a otro agente que se encargue de una actividad. Solo crea un mensaje delegation_request con la actividad propuesta: NO la ejecuta ni la encola. La delegación real sigue requiriendo confirmación humana mediante assign_activity.',
+    args: [
+      { name: 'toAgentKey', type: 'string', required: true, description: 'agentKey del especialista.' },
+      { name: 'activity', type: 'string', required: true, description: 'Clave de actividad del catálogo.' },
+      { name: 'input', type: 'object', description: 'Input propuesto (sin secretos).' },
+      { name: 'title', type: 'string', description: 'Título corto.' },
+      { name: 'reason', type: 'string', description: 'Por qué se delega y qué se espera.' },
+      { name: 'threadId', type: 'string', description: 'Hilo existente.' },
+    ],
   },
   {
     name: 'get_harness_contract',
@@ -274,6 +339,10 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'invoke_extension',
   'get_company_blueprint',
   'get_harness_contract',
+  'consult_agent',
+  'send_agent_message',
+  'list_agent_messages',
+  'request_delegation',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */

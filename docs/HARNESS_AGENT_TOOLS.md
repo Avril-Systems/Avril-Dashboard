@@ -10,7 +10,7 @@ Cada agente de arnés (`support`, `b2b`, `prospecting`, `marketing`) recibe **so
 | b2b | las mismas, scoped a `b2b` |
 | prospección | las mismas, scoped a `prospecting` |
 | marketing | las mismas, scoped a `marketing` |
-| orquestador | todas (sin cambios) + capacidades + `get_harness_contract` (I04) |
+| orquestador | todas (sin cambios) + capacidades + `get_harness_contract` (I04) + comunicación (I05) |
 
 Las **capacidades** (MCP o nativas asignadas a cada agente) se descubren e invocan
 desde el propio arnés. `invoke_extension` espera al worker y devuelve el resultado

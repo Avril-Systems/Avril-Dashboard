@@ -35,6 +35,14 @@ type TurnMetaLite = {
   tools: Array<{ tool: string; ok: boolean; error?: string }>;
   unknowns: string[];
   generatedAt: string;
+  internalCommunication?: {
+    threadId?: string;
+    messageId?: string;
+    replyMessageId?: string;
+    toAgentKey?: string;
+    purpose?: string;
+    status?: string;
+  };
 };
 
 type ServerMessage = {
@@ -43,6 +51,7 @@ type ServerMessage = {
   authorId: string;
   content: string;
   meta?: TurnMetaLite | null;
+  mentions?: Array<{ agentKey: string; name: string }> | null;
   createdAt: string;
 };
 
@@ -263,6 +272,7 @@ export default function OfficeAgentChat({
   const [sending, setSending] = useState(false);
   const [model, setModel] = useState<ModelChoice>('auto');
   const [pending, setPending] = useState<PendingMessage | null>(null);
+  const [selectedMentions, setSelectedMentions] = useState<Array<{ agentKey: string; name: string }>>([]);
   const [proposal, setProposal] = useState<ToolProposal | null>(null);
   const [toolNote, setToolNote] = useState<string | null>(null);
   const [toolCalls, setToolCalls] = useState<ServerToolCall[]>([]);
@@ -316,6 +326,10 @@ export default function OfficeAgentChat({
       // ignore
     }
   }, [model]);
+
+  useEffect(() => {
+    setSelectedMentions([]);
+  }, [selectedAgentKey]);
 
   const load = useCallback(async (): Promise<ServerMessage[]> => {
     if (!sessionId || !activeAgentKey) {
@@ -527,6 +541,7 @@ export default function OfficeAgentChat({
     sendingRef.current = true;
     const startedAt = Date.now();
     setInput('');
+    setSelectedMentions([]);
     setSending(true);
     setError(null);
     setToolNote(null);
@@ -544,7 +559,13 @@ export default function OfficeAgentChat({
         credentials: 'include',
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, message: text, model }),
+        body: JSON.stringify({
+          sessionId,
+          agentKey: activeAgent.agentKey,
+          message: text,
+          model,
+          ...(selectedMentions.length ? { mentions: selectedMentions } : {}),
+        }),
       });
       abortRef.current = null;
       const data = await res.json().catch(() => ({}));
@@ -629,7 +650,7 @@ export default function OfficeAgentChat({
       void load();
       inputRef.current?.focus();
     }
-  }, [input, attachments, activeAgent, sessionId, authHeaders, load, model, currentDraftKey]);
+  }, [input, attachments, activeAgent, sessionId, authHeaders, load, model, currentDraftKey, selectedMentions]);
 
   const confirmProposal = useCallback(async () => {
     if (!proposal || !activeAgent || !sessionId || sending) return;
@@ -860,7 +881,25 @@ export default function OfficeAgentChat({
                         : 'border-sky-400/20 bg-surface/30 text-foreground/90'
                     )}
                   >
+                    {message.meta?.internalCommunication && (
+                      <p className="mb-1.5 inline-flex flex-wrap items-center gap-1 rounded-full border border-active-line bg-active-soft px-2 py-0.5 text-[10px] text-active-text">
+                        Comunicación interna · @{message.meta.internalCommunication.toAgentKey ?? 'agente'} ·{' '}
+                        {message.meta.internalCommunication.status ?? 'sent'}
+                      </p>
+                    )}
                     <MarkdownBody content={message.content} />
+                    {message.mentions && message.mentions.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {message.mentions.map((mention) => (
+                          <span
+                            key={mention.agentKey}
+                            className="rounded-full border border-border/60 bg-surface/60 px-2 py-0.5 text-[10px] text-muted-foreground"
+                          >
+                            @{mention.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <span className="text-[10px] text-muted-foreground">
                         {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -869,7 +908,7 @@ export default function OfficeAgentChat({
                         <CopyButton text={message.content} />
                       </span>
                     </div>
-                    {!isHuman && message.meta && (
+                    {!isHuman && message.meta && !message.meta.internalCommunication && (
                       <details className="mt-1 border-t border-white/10 pt-1 text-[10px] text-muted-foreground">
                         <summary className="cursor-pointer select-none">Cómo lo sé · {message.meta.confidence}</summary>
                         <ul className="mt-1 space-y-0.5">
@@ -1086,6 +1125,11 @@ export default function OfficeAgentChat({
                         type="button"
                         onClick={() => {
                           insertAtCursor(`@${agent.name} `);
+                          setSelectedMentions((current) =>
+                            current.some((entry) => entry.agentKey === agent.agentKey)
+                              ? current
+                              : [...current, { agentKey: agent.agentKey, name: agent.name }]
+                          );
                           setMentionOpen(false);
                         }}
                         className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface/70"

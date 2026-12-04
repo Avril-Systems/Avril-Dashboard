@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as agentMessages from "../agentMessages.js";
 import type * as authNonce from "../authNonce.js";
 import type * as bootstrap from "../bootstrap.js";
 import type * as chatMemory from "../chatMemory.js";
@@ -25,6 +26,7 @@ import type * as lib_extensionAccess from "../lib/extensionAccess.js";
 import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
 import type * as lib_founderPrompts from "../lib/founderPrompts.js";
 import type * as lib_harnessActivities from "../lib/harnessActivities.js";
+import type * as lib_harnessContracts from "../lib/harnessContracts.js";
 import type * as lib_venice from "../lib/venice.js";
 import type * as nativeAgents from "../nativeAgents.js";
 import type * as organizations from "../organizations.js";
@@ -49,6 +51,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agentMessages: typeof agentMessages;
   authNonce: typeof authNonce;
   bootstrap: typeof bootstrap;
   chatMemory: typeof chatMemory;
@@ -66,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   "lib/extensionPolicy": typeof lib_extensionPolicy;
   "lib/founderPrompts": typeof lib_founderPrompts;
   "lib/harnessActivities": typeof lib_harnessActivities;
+  "lib/harnessContracts": typeof lib_harnessContracts;
   "lib/venice": typeof lib_venice;
   nativeAgents: typeof nativeAgents;
   organizations: typeof organizations;

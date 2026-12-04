@@ -1,7 +1,7 @@
 # HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1–4 (herramientas/capacidades, memoria, Company Blueprint y Harness Contracts) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
+**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1–5 (herramientas/capacidades, memoria, Company Blueprint, Harness Contracts y comunicación interna) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
 **Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.
 
 ---
@@ -152,6 +152,18 @@ no solo las actividades actuales.
 - Team → seleccionar arnés → pestaña **Contrato**: responsabilidad, cobertura, conocimiento, capacidades, requisitos dinámicos, actividades y necesidades humanas.
 - Detalle: [`docs/HARNESS_CONTRACTS.md`](docs/HARNESS_CONTRACTS.md).
 
+### Punto 5 · Comunicación interna (I05, 2026-12-04)
+Protocolo store-and-forward entre humano/agentes, orquestador/especialistas y especialistas de la misma sesión.
+
+- `agentMessages` + `agentMessageEvents`: remitente, destinatario, workspace, sesión, propósito, hilo, correlación, profundidad y estado.
+- Menciones `@` con identidad real (`agentKey`); el humano menciona y el destinatario recibe un `mention` en su inbox, sin despertarlo.
+- `consult_agent`: consulta síncrona, sin herramientas ni recursión, con timeout y presupuesto; el destinatario usa su propia memoria I02, intención, Blueprint I03 y contrato I04.
+- `send_agent_message`: comparte información o pide colaboración sin ejecutar.
+- `request_delegation`: solo solicitud; la ejecución sigue exigiendo confirmación humana con `assign_activity`.
+- Comunicación horizontal entre especialistas de la misma sesión; externos fuera de esta fase.
+- Respuestas y trazas visibles en el chat del remitente y en la timeline (`agent.message.*`); sin workers nuevos ni polling.
+- Detalle: [`docs/INTERNAL_COMMUNICATION.md`](docs/INTERNAL_COMMUNICATION.md).
+
 ---
 
 ## 4. Decisiones arquitectónicas
@@ -181,6 +193,7 @@ npm run tools:check           # 9/9   (punto 1: capacidades, actividades y traza
 npm run memory:check          # 16/16 (punto 2: ventana, compactación, cursor, aislamiento)
 npm run blueprint:check       # 15/15 (punto 3: estados, API, agente, versiones, unicidad, import)
 npm run contracts:check       # 8/8   (punto 4: contratos, preparación, extras, tool)
+npm run comms:check           # 6/6   (punto 5: menciones, consultas, timeline, delegación, hilo)
 npm run agents:check          # 53/53 (protocolo y catálogo de tools)
 npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
 ```
@@ -211,6 +224,8 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | **Investigación del Blueprint** | Requiere una capacidad de lectura (`web-fetch`) asignada al orquestador; si falta, debe pedirla y no inventa. |
 | **Harness Contracts (I04)** | Contratos en código, no editables desde UI. Las capacidades `not_connected` solo se listan; no hay integraciones nuevas. |
 | **Preparación de arneses** | Depende de la intención y del Blueprint; sin intención, los arneses quedan `not_triggered`. Una hipótesis nunca cuenta como confirmada. |
+| **Comunicación interna (I05)** | Solo agentes nativos; los externos se integrarán vía Agent Router/MCP. Sin inbox dedicado: recuperación por chat, timeline y `list_agent_messages`. |
+| **Entrega asíncrona** | Ocurre en el siguiente turno del destinatario; no despierta agentes ni ejecuta trabajo. |
 | **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
@@ -242,4 +257,4 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 
 ---
 
-**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–4 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15, `contracts:check` 8/8). El siguiente paso es el Punto 5 (comunicación interna entre agentes); los puntos 5–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.
+**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–5 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15, `contracts:check` 8/8, `comms:check` 6/6). El siguiente paso es el Punto 6 (planificación y ejecución orientadas a objetivos); queda pendiente. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.

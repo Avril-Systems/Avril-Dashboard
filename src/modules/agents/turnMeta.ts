@@ -59,6 +59,10 @@ const SOURCES: Record<string, string> = {
   get_company_blueprint: 'Convex · workspaceBlueprints',
   save_company_blueprint: 'Convex · workspaceBlueprints (pendiente de revisión)',
   get_harness_contract: 'Contratos · Blueprint + capacidades + intenciones',
+  consult_agent: 'Comunicación interna · consulta síncrona',
+  send_agent_message: 'Comunicación interna · inbox asíncrono',
+  list_agent_messages: 'Comunicación interna · mensajes persistidos',
+  request_delegation: 'Comunicación interna · solicitud de delegación',
 };
 
 export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {

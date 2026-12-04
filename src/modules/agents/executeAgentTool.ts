@@ -9,7 +9,7 @@
  * Si falta configuración o el backend falla, devuelve un error explícito
  * (la UI/modelo lo dice tal cual; no se inventan datos).
  */
-import { isHarnessType } from '@/convex/lib/harnessActivities';
+import { isActivityForHarness, isHarnessType } from '@/convex/lib/harnessActivities';
 import {
   BLUEPRINT_SECTIONS,
   getSectionDef,
@@ -20,6 +20,13 @@ import { getWorkspaceBlueprint, saveAgentBlueprintSections } from '@/src/lib/blu
 import { assessHarnessContractsForSession } from '@/src/modules/harness/readinessServer';
 import { isHarnessKey } from '@/convex/lib/harnessContracts';
 import type { OrchestratorRequirement } from '@/src/modules/harness/readiness';
+import { consultAgent } from '@/src/modules/communication/consult';
+import {
+  appendCommunicationEvent,
+  createAgentMessage,
+  listAgentMessages,
+  recordCommunicationTrace,
+} from '@/src/lib/communicationServer';
 import { connectMcp } from '@/src/lib/mcpClient';
 import type { McpTool } from '@/src/lib/mcpClient';
 import {
@@ -655,6 +662,44 @@ export async function executeAgentTool(
           data: { harnesses, scope: { harnessTypes, activity: activity ?? null, additionalRequirements: extras } },
         };
       }
+      case 'list_agent_messages': {
+        const direction = asString(call.args.direction, 20);
+        if (
+          direction !== 'inbox' &&
+          direction !== 'sent' &&
+          direction !== 'thread' &&
+          direction !== 'session'
+        ) {
+          throw new Error('direction debe ser inbox, sent, thread o session.');
+        }
+        if (context.harnessType && direction === 'session') {
+          throw new Error('Un arnés no puede leer toda la sesión; usa inbox, sent o thread.');
+        }
+        const requestedAgent = (asString(call.args.agentKey, 80) ?? context.harnessType ?? context.agentKey)?.toLowerCase();
+        if (context.harnessType && requestedAgent && requestedAgent !== context.harnessType) {
+          throw new Error('Solo puedes leer tus propios mensajes.');
+        }
+        const messages = await listAgentMessages({
+          sessionId: context.sessionId,
+          direction,
+          ...(requestedAgent && (direction === 'inbox' || direction === 'sent')
+            ? { agentKey: requestedAgent }
+            : {}),
+          ...(asString(call.args.threadId, 80) ? { threadId: asString(call.args.threadId, 80) } : {}),
+          limit: Math.min(50, Math.max(1, Number(call.args.limit) || 20)),
+        });
+        if (
+          context.harnessType &&
+          direction === 'thread' &&
+          !messages.some(
+            (message) =>
+              message.fromAgentKey === context.harnessType || message.toAgentKey === context.harnessType
+          )
+        ) {
+          throw new Error('Ese hilo no incluye a tu arnés.');
+        }
+        return { tool: call.tool, ok: true, data: { direction, count: messages.length, messages } };
+      }
       case 'list_agents': {
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };
@@ -727,6 +772,18 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         `Actividad ${data.activityId} (${data.harnessType}/${data.activity}) · ${data.status}.`,
         `Resumen: ${data.summary ? JSON.stringify(data.summary) : '—'}`,
         `Resultado: ${short}`,
+      ].join('\n');
+    }
+    case 'list_agent_messages': {
+      const messages = Array.isArray(data.messages) ? data.messages : [];
+      if (!messages.length) return 'No hay mensajes internos para esa vista.';
+      return [
+        `Mensajes (${data.direction}): ${messages.length}.`,
+        ...messages.slice(0, 10).map((message: any) => {
+          const from = message.fromAgentKey ?? message.fromKind ?? '?';
+          const body = String(message.body ?? '').replace(/\s+/g, ' ').slice(0, 180);
+          return `- ${from} → ${message.toAgentKey} · ${message.purpose} · ${message.status} · ${body}`;
+        }),
       ].join('\n');
     }
     case 'get_company_blueprint': {
@@ -893,6 +950,167 @@ export async function executeConfirmedAgentTool(
 
   try {
     switch (call.tool) {
+      case 'consult_agent': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const agentKey = asString(call.args.agentKey, 80)?.toLowerCase();
+        const question = asString(call.args.question, 2_000);
+        if (!agentKey) throw new Error('Falta agentKey del destinatario.');
+        if (!question) throw new Error('Falta la pregunta.');
+        if (agentKey === context.agentKey) throw new Error('No puedes consultarte a ti mismo.');
+
+        const refsRaw =
+          call.args.contextRefs && typeof call.args.contextRefs === 'object' && !Array.isArray(call.args.contextRefs)
+            ? (call.args.contextRefs as Record<string, unknown>)
+            : {};
+        const asStringArray = (value: unknown, max = 8): string[] =>
+          Array.isArray(value)
+            ? value.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim().slice(0, 120)).filter(Boolean).slice(0, max)
+            : [];
+        const contextRefs = {
+          ...(asStringArray(refsRaw.blueprintKeys).length ? { blueprintKeys: asStringArray(refsRaw.blueprintKeys) } : {}),
+          ...(asStringArray(refsRaw.activityIds).length ? { activityIds: asStringArray(refsRaw.activityIds) } : {}),
+          ...(asStringArray(refsRaw.runIds).length ? { runIds: asStringArray(refsRaw.runIds) } : {}),
+          ...(asStringArray(refsRaw.constraints).length ? { constraints: asStringArray(refsRaw.constraints) } : {}),
+          ...(refsRaw.includeSenderSummary === true ? { includeSenderSummary: true } : {}),
+        };
+
+        const result = await consultAgent({
+          sessionId: context.sessionId,
+          organizationId: context.organizationId,
+          fromAgentKey: context.agentKey ?? 'orchestrator',
+          toAgentKey: agentKey,
+          question,
+          contextRefs,
+          ...(asString(call.args.threadId, 80) ? { threadId: asString(call.args.threadId, 80) } : {}),
+        });
+        return result.ok
+          ? { tool: call.tool, ok: true, data: result }
+          : { tool: call.tool, ok: false, error: result.error };
+      }
+      case 'send_agent_message': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const toAgentKey = asString(call.args.toAgentKey, 80)?.toLowerCase();
+        const purpose = asString(call.args.purpose, 30);
+        const body = asString(call.args.body, 4_000);
+        if (!toAgentKey) throw new Error('Falta toAgentKey.');
+        if (purpose !== 'share' && purpose !== 'collaboration' && purpose !== 'result') {
+          throw new Error('purpose debe ser share, collaboration o result.');
+        }
+        if (!body) throw new Error('Falta el cuerpo del mensaje.');
+        const message = await createAgentMessage({
+          sessionId: context.sessionId,
+          organizationId: context.organizationId,
+          fromKind: 'agent',
+          fromAgentKey: context.agentKey ?? 'orchestrator',
+          toAgentKey,
+          purpose,
+          body,
+          ...(asString(call.args.subject, 200) ? { subject: asString(call.args.subject, 200) } : {}),
+          ...(call.args.contextRefs !== undefined ? { contextRefs: call.args.contextRefs } : {}),
+          ...(asString(call.args.threadId, 80) ? { threadId: asString(call.args.threadId, 80) } : {}),
+          ...(asString(call.args.parentMessageId, 80) ? { parentMessageId: asString(call.args.parentMessageId, 80) } : {}),
+          requiresReply: purpose === 'collaboration',
+        });
+        await appendCommunicationEvent({
+          sessionId: context.sessionId,
+          type: 'agent.message.share.sent',
+          payload: {
+            messageId: message._id,
+            threadId: message.threadId,
+            from: context.agentKey,
+            to: toAgentKey,
+            purpose,
+            bodyPreview: body.slice(0, 240),
+          },
+        }).catch(() => {});
+        await recordCommunicationTrace({
+          sessionId: context.sessionId,
+          agentKey: context.agentKey ?? 'orchestrator',
+          content: [
+            `[Comunicación interna · ${purpose} a @${toAgentKey}]`,
+            body.slice(0, 1_500),
+          ].join('\n'),
+          meta: {
+            threadId: message.threadId,
+            messageId: message._id,
+            toAgentKey,
+            purpose,
+            status: message.status,
+            correlationId: message.correlationId,
+          },
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: { message, note: 'Entregado al inbox del destinatario; no se ejecutó nada.' },
+        };
+      }
+      case 'request_delegation': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const toAgentKey = asString(call.args.toAgentKey, 80)?.toLowerCase();
+        const activity = asString(call.args.activity, 80);
+        if (!toAgentKey || !isHarnessType(toAgentKey)) throw new Error('La delegación debe ir a un arnés nativo.');
+        if (!activity || !isActivityForHarness(toAgentKey, activity)) {
+          throw new Error('La actividad no pertenece al arnés destinatario.');
+        }
+        const body = asString(call.args.reason, 2_000) || `Solicitud de delegación: ${activity}`;
+        const message = await createAgentMessage({
+          sessionId: context.sessionId,
+          organizationId: context.organizationId,
+          fromKind: 'agent',
+          fromAgentKey: context.agentKey ?? 'orchestrator',
+          toAgentKey,
+          purpose: 'delegation_request',
+          subject: `Delegación propuesta: ${activity}`,
+          body,
+          contextRefs: {
+            activity,
+            input: call.args.input ?? {},
+            title: asString(call.args.title, 120) ?? null,
+          },
+          ...(asString(call.args.threadId, 80) ? { threadId: asString(call.args.threadId, 80) } : {}),
+          requiresReply: true,
+        });
+        await appendCommunicationEvent({
+          sessionId: context.sessionId,
+          type: 'agent.message.delegation_requested',
+          payload: {
+            messageId: message._id,
+            threadId: message.threadId,
+            from: context.agentKey,
+            to: toAgentKey,
+            activity,
+            bodyPreview: body.slice(0, 240),
+          },
+        }).catch(() => {});
+        await recordCommunicationTrace({
+          sessionId: context.sessionId,
+          agentKey: context.agentKey ?? 'orchestrator',
+          content: [
+            `[Comunicación interna · solicitud de delegación a @${toAgentKey}]`,
+            `Actividad propuesta: ${activity}`,
+            body.slice(0, 1_200),
+            'No se encoló ni ejecutó; requiere confirmación humana.',
+          ].join('\n'),
+          meta: {
+            threadId: message.threadId,
+            messageId: message._id,
+            toAgentKey,
+            purpose: 'delegation_request',
+            status: message.status,
+            correlationId: message.correlationId,
+            activity,
+          },
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            message,
+            note: 'Solicitud de delegación registrada. NO se encoló ni ejecutó: requiere confirmación humana con assign_activity.',
+          },
+        };
+      }
       case 'save_company_blueprint': {
         if (context.harnessType) throw new Error('Solo el orquestador puede actualizar el Company Blueprint.');
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
@@ -1056,6 +1274,34 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
 
   const data = outcome.data as any;
   switch (outcome.tool) {
+    case 'consult_agent': {
+      const reply = String(data.reply ?? '').trim();
+      const short = reply.length > 2_000 ? `${reply.slice(0, 2_000)}…` : reply;
+      return [
+        `Consulta a @${data.replyMessage?.fromAgentKey ?? data.message?.toAgentKey ?? '?'} respondida en ${data.durationMs ?? '?'} ms.`,
+        `threadId ${data.threadId ?? '?'} · messageId ${data.message?._id ?? '?'} · replyMessageId ${data.replyMessage?._id ?? '?'}.`,
+        '',
+        short || '(respuesta vacía)',
+        '',
+        'Usa esta respuesta real para sintetizar; no la inventes ni la amplíes con datos que no estén aquí.',
+      ].join('\n');
+    }
+    case 'send_agent_message': {
+      const message = data.message ?? {};
+      return [
+        `Mensaje enviado a @${message.toAgentKey ?? '?'} (${message.purpose ?? '?'}) · ${message.status ?? 'sent'}.`,
+        `messageId ${message._id ?? '?'} · threadId ${message.threadId ?? '?'}.`,
+        'Queda en su inbox; no se ejecutó nada.',
+      ].join(' ');
+    }
+    case 'request_delegation': {
+      const message = data.message ?? {};
+      return [
+        `Solicitud de delegación para @${message.toAgentKey ?? '?'} registrada (${message.status ?? 'sent'}).`,
+        `messageId ${message._id ?? '?'} · threadId ${message.threadId ?? '?'}.`,
+        'NO se encoló ni ejecutó: la delegación real requiere confirmación humana con assign_activity.',
+      ].join(' ');
+    }
     case 'save_company_blueprint': {
       const applied = Array.isArray(data.applied) ? data.applied : [];
       const skipped = Array.isArray(data.skipped) ? data.skipped : [];

@@ -119,14 +119,18 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
   );
   assert.deepEqual(support, [
     'assign_activity',
+    'consult_agent',
     'get_activity_result',
     'get_company_blueprint',
     'get_harness_contract',
     'get_my_intention',
     'invoke_extension',
     'list_activities',
+    'list_agent_messages',
     'list_extension_tools',
     'list_extensions',
+    'request_delegation',
+    'send_agent_message',
     'set_my_intention',
   ]);
   assert.equal(orchestrator.includes('get_my_intention'), false);
@@ -147,6 +151,10 @@ test('isToolAllowedForAgent bloquea tools de orquestador en un arnés', () => {
   assert.equal(isToolAllowedForAgent('invoke_extension', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('get_company_blueprint', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('get_harness_contract', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('consult_agent', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('send_agent_message', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('list_agent_messages', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('request_delegation', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('save_company_blueprint', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_strategy', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_harness_intention', 'marketing'), false);
@@ -262,6 +270,23 @@ test('set_my_intention requiere aprobación (no es escritura directa)', () => {
   assert.equal(isDirectWrite('set_strategy'), true);
   assert.equal(isDirectWrite('set_harness_intention'), true);
   assert.equal(isDirectWrite('save_company_blueprint'), true);
+});
+
+test('consult_agent exige agente y pregunta, y distingue delegación', () => {
+  assert.equal(parseToolCall('```tool\n{"tool":"consult_agent","arguments":{"agentKey":"marketing"}}\n```').kind, 'invalid');
+  const consult = parseToolCall(
+    '```tool\n{"tool":"consult_agent","arguments":{"agentKey":"marketing","question":"¿Cómo conseguir 100 registros?"}}\n```'
+  );
+  assert.equal(consult.kind, 'call');
+  assert.equal(isDirectWrite('consult_agent'), true);
+  assert.equal(isDirectWrite('request_delegation'), true);
+  const delegation = parseToolCall(
+    '```tool\n{"tool":"request_delegation","arguments":{"toAgentKey":"marketing","activity":"site_audit","reason":"auditar"}}\n```'
+  );
+  assert.equal(delegation.kind, 'call');
+  const prompt = buildToolInstructions(toolsForAgent(null), {});
+  assert.match(prompt, /Comunicación interna/);
+  assert.match(prompt, /NO encola ni ejecuta/);
 });
 
 test('get_harness_contract acepta extras y los declara advisory', () => {

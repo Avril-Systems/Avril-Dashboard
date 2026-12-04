@@ -104,6 +104,7 @@ export async function sendMessage(args: {
   chatId: string;
   content: string;
   authorId?: string;
+  mentions?: Array<{ agentKey: string; name: string }>;
 }) {
   const client = getClient();
   const serverSecret = requireServerSecret();
@@ -112,6 +113,7 @@ export async function sendMessage(args: {
     chatId: args.chatId,
     content: args.content,
     authorId: args.authorId,
+    ...(args.mentions && args.mentions.length ? { mentions: args.mentions } : {}),
     serverSecret,
   });
 }

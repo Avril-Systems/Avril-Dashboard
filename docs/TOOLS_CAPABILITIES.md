@@ -57,6 +57,10 @@ sistemas externos).
 | `get_company_blueprint` | ✅ | ✅ | lectura (I03) |
 | `save_company_blueprint` | ✅ | — | escritura directa (I03; solo researched/hypothesis) |
 | `get_harness_contract` | ✅ | ✅ (propio) | lectura (I04; contrato y preparación) |
+| `consult_agent` | ✅ | ✅ | escritura directa (I05; consulta síncrona sin tools) |
+| `send_agent_message` | ✅ | ✅ | escritura directa (I05; inbox asíncrono) |
+| `list_agent_messages` | ✅ | ✅ (propio) | lectura (I05) |
+| `request_delegation` | ✅ | ✅ | escritura directa (I05; solo solicitud) |
 | `assign_activity` | ✅ | ✅ (su arnés) | escritura con confirmación |
 | `set_my_intention` | — | ✅ | escritura con confirmación |
 | `set_strategy` | ✅ | — | escritura directa (texto) |

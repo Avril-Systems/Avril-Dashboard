@@ -15,6 +15,7 @@ import {
   getSessionIntentions,
   listAgentToolCalls,
   listChats,
+  listOrchestrationAgents,
   listRecentMessages,
   recordAgentToolCall,
   sendMessage,
@@ -38,7 +39,11 @@ import {
   buildExternalAgentSystemPrompt,
   buildIntentionReminder,
 } from '@/src/modules/agents/buildAgentSystemPrompt';
-import type { AgentPromptCapability, AgentPromptToolCall } from '@/src/modules/agents/buildAgentSystemPrompt';
+import type {
+  AgentPromptCapability,
+  AgentPromptInternalMessage,
+  AgentPromptToolCall,
+} from '@/src/modules/agents/buildAgentSystemPrompt';
 import { resolveAgentIdentity, resolveExternalSeatRef } from '@/src/modules/agents/agentPersonas';
 import type { ResolvedAgentIdentity } from '@/src/modules/agents/agentPersonas';
 import { callAgentRouter } from '@/src/lib/agentRouter';
@@ -62,6 +67,12 @@ import {
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
 import { readMemoryConfig } from '@/src/modules/memory/config';
 import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
+import {
+  appendCommunicationEvent,
+  createAgentMessage,
+  listAgentMessages,
+  updateAgentMessageStatus,
+} from '@/src/lib/communicationServer';
 import type { WorkspaceBlueprint } from '@/convex/lib/blueprint';
 import {
   decideCompaction,
@@ -79,7 +90,7 @@ import { isFolderAgentBriefMessage } from '@/src/lib/orchestrationSwarmGuardrail
 const AGENT_LOOP_MAX_STEPS = 5;
 const AGENT_LOOP_MAX_READS = 3;
 const AGENT_LOOP_MAX_DIRECT_WRITES = 2;
-const AGENT_LOOP_MAX_MS = 60_000;
+const AGENT_LOOP_MAX_MS = 120_000;
 const AGENT_LOOP_MAX_OBSERVATION_CHARS = 16_000;
 /** Short chat turns (intake, commands). */
 const MAX_CHAT_MESSAGE_CHARS = 4_000;
@@ -101,6 +112,8 @@ type RequestBody = {
   confirmProposalId?: string;
   /** Cancelación de una propuesta pendiente. */
   cancelProposalId?: string;
+  /** Menciones estructuradas (I05): identidad real, no solo texto. */
+  mentions?: Array<{ agentKey?: string; name?: string }>;
 };
 
 type PromptMode = 'architect' | 'agent';
@@ -841,6 +854,8 @@ export async function POST(req: Request) {
     let agentCapabilities: AgentPromptCapability[] | undefined;
     let recentToolCalls: AgentPromptToolCall[] | undefined;
     let companyBlueprint: WorkspaceBlueprint | null | undefined;
+    let internalMessages: AgentPromptInternalMessage[] | undefined;
+    let validatedMentions: Array<{ agentKey: string; name: string }> = [];
     let intentionReminder: string | undefined;
 
     if (agentTarget) {
@@ -905,6 +920,27 @@ export async function POST(req: Request) {
       externalDisconnected = Boolean(externalMeta && externalMeta.connected === false);
       externalEpoch = typeof externalMeta?.runtimeEpoch === 'number' ? externalMeta.runtimeEpoch : null;
 
+      // Menciones estructuradas (I05): solo identidades reales de esta sesión.
+      if (Array.isArray(body.mentions) && body.mentions.length) {
+        try {
+          const sessionAgents = (await listOrchestrationAgents({ sessionId: agentSessionId })) as Array<{
+            agentKey: string;
+            name: string;
+          }>;
+          const byKey = new Map(sessionAgents.map((agent) => [agent.agentKey, agent]));
+          const seen = new Set<string>();
+          for (const raw of body.mentions.slice(0, 5)) {
+            const key = typeof raw?.agentKey === 'string' ? raw.agentKey.trim() : '';
+            const row = byKey.get(key);
+            if (!row || seen.has(key)) continue;
+            seen.add(key);
+            validatedMentions.push({ agentKey: row.agentKey, name: row.name });
+          }
+        } catch {
+          validatedMentions = [];
+        }
+      }
+
       // Punto 3: el orquestador ve todas las tools; cada arnés solo las suyas.
       agentTools = externalSeatRef
         ? []
@@ -941,6 +977,44 @@ export async function POST(req: Request) {
           companyBlueprint = (await getWorkspaceBlueprint({ organizationId: org.organizationId })).blueprint;
         } catch {
           companyBlueprint = undefined;
+        }
+      }
+
+      // Mensajes internos pendientes (I05): se entregan en el siguiente turno y
+      // se marcan como delivered. No son una cola de ejecución.
+      if (!externalSeatRef) {
+        try {
+          const inbox = await listAgentMessages({
+            sessionId: agentSessionId,
+            direction: 'inbox',
+            agentKey: identity.agentKey,
+            status: 'sent',
+            limit: 5,
+          });
+          internalMessages = inbox.map((message) => ({
+            messageId: message._id,
+            threadId: message.threadId,
+            fromAgentKey: message.fromAgentKey,
+            fromAddress: message.fromAddress,
+            purpose: message.purpose,
+            subject: message.subject,
+            body: message.body,
+            requiresReply: message.requiresReply,
+            createdAt: message.createdAt,
+          }));
+          if (internalMessages.length) {
+            await Promise.all(
+              inbox.map((message) =>
+                updateAgentMessageStatus({
+                  messageId: message._id,
+                  status: 'delivered',
+                  actor: `agent:${identity.agentKey}`,
+                }).catch(() => undefined)
+              )
+            );
+          }
+        } catch {
+          internalMessages = undefined;
         }
       }
 
@@ -1000,6 +1074,7 @@ export async function POST(req: Request) {
           tools: agentTools,
           ...(agentCapabilities !== undefined ? { capabilities: agentCapabilities } : {}),
           ...(recentToolCalls !== undefined ? { recentToolCalls } : {}),
+          ...(internalMessages !== undefined ? { internalMessages } : {}),
           ...(companyBlueprint !== undefined ? { companyBlueprint } : {}),
           blueprintMaxTokens: readMemoryConfig().blueprintMaxTokens,
           intentions: sessionIntentions,
@@ -1050,13 +1125,53 @@ export async function POST(req: Request) {
       systemPrompt = buildAvrilUnifiedSystemPrompt();
     }
 
+    let userMessageId: string | null = null;
     try {
-      await sendMessage({ chatId, content: message });
+      userMessageId = await sendMessage({
+        chatId,
+        content: message,
+        ...(validatedMentions.length ? { mentions: validatedMentions } : {}),
+      });
     } catch (err) {
       return errorResponse(502, 'CONVEX_ERROR', 'Failed to persist user message.', {
         retryable: true,
         details: err instanceof Error ? err.message : String(err),
       });
+    }
+
+    // Una mención humana a OTRO agente se entrega a su inbox; no lo despierta
+    // ni ejecuta nada. El agente actual ya está en la conversación.
+    if (agentTarget && actorAddress && userMessageId && validatedMentions.length) {
+      for (const mention of validatedMentions) {
+        if (mention.agentKey === agentAuthorId) continue;
+        try {
+          const delivered = await createAgentMessage({
+            sessionId: agentSessionId,
+            organizationId: org.organizationId,
+            fromKind: 'human',
+            fromAddress: actorAddress,
+            toAgentKey: mention.agentKey,
+            purpose: 'mention',
+            body: message,
+            sourceMessageId: String(userMessageId),
+            contextRefs: { chatId },
+            requiresReply: false,
+          });
+          await appendCommunicationEvent({
+            sessionId: agentSessionId,
+            type: 'agent.message.mention.sent',
+            payload: {
+              messageId: delivered._id,
+              threadId: delivered.threadId,
+              from: 'human',
+              to: mention.agentKey,
+              bodyPreview: message.slice(0, 240),
+            },
+          }).catch(() => {});
+        } catch {
+          // La mención no debe romper el turno; el mensaje queda persistido.
+        }
+      }
     }
 
     // ── Agente externo (seat) ────────────────────────────────────────────
