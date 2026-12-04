@@ -357,6 +357,7 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [intentionDraft, setIntentionDraft] = useState('');
   const [editingIntention, setEditingIntention] = useState(false);
   const [savingIntention, setSavingIntention] = useState(false);
+  const [chatDraft, setChatDraft] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [connectionWarning, setConnectionWarning] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -600,6 +601,11 @@ useEffect(() => {
       }
       setIntentions({ strategic: data.strategic ?? null, harness: data.harness ?? {}, updatedAt: data.updatedAt ?? null });
       setEditingIntention(false);
+      // Un solo paso: de definir la intención a hablar con el orquestador.
+      setChatDraft(
+        `Tengo esta intención general: “${value}”. Antes de delegar, pregúntame lo que necesites saber para ejecutarla (empresa, producto, a quién, canal y métrica de éxito) y después propón el plan y la primera actividad.`
+      );
+      setView('chat');
     } catch (error) {
       setIntentionsError(error instanceof Error ? error.message : 'Error de red');
     } finally {
@@ -1175,6 +1181,7 @@ useEffect(() => {
                 sessionId={sessionId}
                 selectedAgentKey={selectedAgentKey}
                 onSelectAgent={setSelectedAgentKey}
+                draft={chatDraft}
               />
             </div>
           </div>

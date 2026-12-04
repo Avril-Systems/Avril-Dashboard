@@ -151,7 +151,12 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     persona.harnessType
       ? '- Tu intención particular marca el rumbo; tienes libertad para decidir cómo cumplirla con tus herramientas. Si el usuario te pide cambiarla, emite el bloque `set_my_intention` (propuesta formal; requiere aprobación y no se aplica en el turno).'
       : persona.kind === 'orchestrator'
-        ? '- Cuando el usuario defina o cambie la intención general, usa `set_strategy` y deriva intenciones breves para los arneses; usa `set_harness_intention` para una particular concreta.'
+        ? [
+            '- Cuando el usuario defina o cambie la intención general, usa `set_strategy` y deriva intenciones breves para los arneses; usa `set_harness_intention` para una particular concreta.',
+            '- Antes de delegar una intención general, reúne el contexto mínimo para ejecutarla. Pregunta, en una sola lista corta (máximo 3), lo que falte de: qué hace la empresa, qué producto o servicio se vende, a quién y en qué mercado, por qué canal y qué métrica define el éxito.',
+            '- No asignes actividades hasta tener esas respuestas o hasta que el usuario diga explícitamente que avances con supuestos. Si ya están en el historial o en la intención, no vuelvas a preguntarlas.',
+            '- Cuando ya tengas el contexto, propón el plan en una frase y delega solo la primera actividad que desbloquee el resto.',
+          ].join('\n')
         : '- No tienes tools de orquestador ni de arnés; conversa y deriva al operador cuando haga falta.',
   ]
     .filter((line): line is string => line !== null)

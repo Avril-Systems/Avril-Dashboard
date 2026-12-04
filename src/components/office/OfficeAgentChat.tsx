@@ -86,17 +86,25 @@ export default function OfficeAgentChat({
   sessionId,
   selectedAgentKey,
   onSelectAgent,
+  draft,
 }: {
   agents: AgentOption[];
   sessionId: string;
   selectedAgentKey: string | null;
   onSelectAgent: (key: string) => void;
+  /** Texto inicial sugerido (p. ej., tras definir la intención). */
+  draft?: string | null;
 }) {
   const [messages, setMessages] = useState<ServerMessage[]>([]);
   const [chatId, setChatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState('');
+
+  // Borrador sugerido desde Office (p. ej., tras definir la intención).
+  useEffect(() => {
+    if (draft) setInput(draft);
+  }, [draft]);
   const [sending, setSending] = useState(false);
   const [model, setModel] = useState<ModelChoice>('auto');
   const [pending, setPending] = useState<PendingMessage | null>(null);
