@@ -55,6 +55,10 @@
   --sem-step-soft: rgb(245 185 66 / 0.12);
   --sem-step-line: rgb(245 185 66 / 0.4);
   --sem-step-text: #f7cb74;
+  --sem-mint: #17c99b;
+  --sem-mint-soft: rgb(23 201 155 / 0.12);
+  --sem-mint-line: rgb(23 201 155 / 0.4);
+  --sem-mint-text: #6fe7c4;
   --sem-active: #19c6d1;
   --sem-active-soft: rgb(25 198 209 / 0.12);
   --sem-active-line: rgb(25 198 209 / 0.4);
@@ -102,6 +106,9 @@
   --sem-step-soft: rgb(245 185 66 / 0.16);
   --sem-step-line: rgb(180 130 20 / 0.4);
   --sem-step-text: #96620b;
+  --sem-mint-soft: rgb(23 201 155 / 0.16);
+  --sem-mint-line: rgb(15 123 96 / 0.4);
+  --sem-mint-text: #0f7b60;
   --sem-active-soft: rgb(25 198 209 / 0.14);
   --sem-active-line: rgb(11 124 132 / 0.4);
   --sem-active-text: #0b7c84;
@@ -182,6 +189,10 @@
   --color-step-soft: var(--sem-step-soft);
   --color-step-line: var(--sem-step-line);
   --color-step-text: var(--sem-step-text);
+  --color-mint: var(--sem-mint);
+  --color-mint-soft: var(--sem-mint-soft);
+  --color-mint-line: var(--sem-mint-line);
+  --color-mint-text: var(--sem-mint-text);
   --color-active: var(--sem-active);
   --color-active-soft: var(--sem-active-soft);
   --color-active-line: var(--sem-active-line);
