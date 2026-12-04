@@ -8,16 +8,37 @@
  *
  * Mismo texto para Venice y para el bridge/OpenClaw: se pasa como `systemPrompt`.
  */
-import { HARNESS_CATALOG, HARNESS_TYPES, isHarnessType } from '@/convex/lib/harnessActivities';
+import { HARNESS_CATALOG, HARNESS_TYPES, isHarnessType } from '../../../convex/lib/harnessActivities.ts';
 import type { ResolvedAgentIdentity } from './agentPersonas';
 import type { AgentToolDef } from './toolCatalog';
-import { buildToolInstructions } from './toolProtocol';
+import { buildToolInstructions } from './toolProtocol.ts';
+
+export type AgentPromptCapability = {
+  key: string;
+  name: string;
+  type: string;
+  enabled: boolean;
+  tools: string[];
+};
+
+export type AgentPromptToolCall = {
+  tool: string;
+  ok: boolean;
+  detail?: string;
+  activityId?: string;
+  runId?: string;
+  at?: string;
+};
 
 export type AgentPromptContext = {
   sessionId?: string;
   companyName?: string;
   /** Tools de lectura disponibles (solo orquestador en S02a). */
   tools?: AgentToolDef[];
+  /** Capacidades (MCP/tools nativas) asignadas a este agente en esta sesión. */
+  capabilities?: AgentPromptCapability[];
+  /** Traza persistida de tools recientes: evita que el modelo invente activityIds. */
+  recentToolCalls?: AgentPromptToolCall[];
   /** Intención persistida de la sesión (general) y particulares por arnés. */
   intentions?: {
     strategic?: string | null;
@@ -128,6 +149,47 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
               .join(' || ');
             return `- ${harness}: ${activities}`;
           }),
+        ]
+      : []),
+    ...(context.capabilities
+      ? [
+          '',
+          'Capacidades asignadas (tools externas de solo lectura; ejecutan trabajo real):',
+          context.capabilities.length
+            ? context.capabilities
+                .map(
+                  (capability) =>
+                    `- ${capability.key} (${capability.type})${capability.enabled ? '' : ' · deshabilitada'} · tools: ${
+                      capability.tools.length ? capability.tools.join(', ') : 'ninguna'
+                    }`,
+                )
+                .join('\n')
+            : '- Ninguna. No inventes capacidades ni resultados; pide al operador que asigne una.',
+          ...(context.capabilities.length
+            ? [
+                'Cómo usarlas:',
+                '- `list_extensions` confirma qué tienes asignado; `list_extension_tools` devuelve el esquema de argumentos de cada tool.',
+                '- `invoke_extension` ejecuta la tool (solo lectura). Espera al worker y devuelve el resultado real si termina; si no, usa `get_activity_result` con el `activityId`.',
+                '- Las capacidades con permiso de escritura están deshabilitadas: no afirmes haber enviado, publicado o comprado nada.',
+              ]
+            : []),
+        ]
+      : []),
+    ...(context.recentToolCalls && context.recentToolCalls.length
+      ? [
+          '',
+          'Traza real de tus últimas herramientas (los IDs son válidos; no inventes otros):',
+          context.recentToolCalls
+            .slice(-8)
+            .map((call) => {
+              const bits = [`${call.tool} ${call.ok ? 'ok' : 'error'}`];
+              if (call.detail) bits.push(call.detail);
+              if (call.activityId) bits.push(`activityId ${call.activityId}`);
+              if (call.runId) bits.push(`runId ${call.runId}`);
+              return `- ${bits.join(' · ')}`;
+            })
+            .join('\n'),
+          'Para leer el resultado de una actividad usa `get_activity_result` con su activityId real; nunca inventes uno.',
         ]
       : []),
     ...(context.tools && context.tools.length

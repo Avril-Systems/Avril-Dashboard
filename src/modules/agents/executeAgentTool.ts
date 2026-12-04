@@ -10,6 +10,8 @@
  * (la UI/modelo lo dice tal cual; no se inventan datos).
  */
 import { isHarnessType } from '@/convex/lib/harnessActivities';
+import { connectMcp } from '@/src/lib/mcpClient';
+import type { McpTool } from '@/src/lib/mcpClient';
 import {
   getSessionIntentions,
   listOrchestrationAgents,
@@ -44,6 +46,113 @@ const MAX_INTENTION_CHARS = 600;
 const ACTIVITY_STATUSES = ['queued', 'running', 'completed', 'failed', 'blocked', 'cancelled'] as const;
 
 type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
+
+/** Espera máxima al worker cuando el agente invoca una capacidad. */
+const CAPABILITY_WAIT_MS = 8_000;
+/** Espera máxima permitida en get_activity_result.waitMs. */
+const ACTIVITY_MAX_WAIT_MS = 10_000;
+const ACTIVITY_POLL_MS = 400;
+const TERMINAL_ACTIVITY_STATUSES = new Set<ActivityStatus>(['completed', 'failed', 'blocked', 'cancelled']);
+/** Caché corta de tools/list por endpoint mientras sirve el proceso. */
+const EXTENSION_TOOLS_CACHE_MS = 5 * 60_000;
+const MAX_EXTENSION_TOOLS = 6;
+const MAX_TOOL_SCHEMA_CHARS = 4_000;
+
+const extensionToolsCache = new Map<string, { at: number; tools: McpTool[] }>();
+
+type NativeToolSchema = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown> | null;
+};
+
+/**
+ * Esquemas de las tools nativas (se ejecutan con código propio, sin MCP).
+ * Debe coincidir con `script/harness-activity-adapters.mjs`.
+ */
+const NATIVE_TOOLS: Record<string, NativeToolSchema> = {
+  fetch_url: {
+    name: 'fetch_url',
+    description:
+      'Descarga una URL pública http(s), valida que no sea privada y devuelve el texto visible de la página.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'URL pública http(s) a leer.' },
+        max_length: { type: 'number', description: 'Máximo de caracteres del texto devuelto.' },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function asWaitMs(value: unknown, fallback = 0): number {
+  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(ACTIVITY_MAX_WAIT_MS, Math.max(0, Math.trunc(n)));
+}
+
+/** Sondea una actividad hasta que termina o vence la espera (sin side effects). */
+async function waitForActivity(
+  activityId: string,
+  waitMs: number
+): Promise<{ row: HarnessActivityRow | null; waitedMs: number }> {
+  const started = Date.now();
+  let row = await getHarnessActivityResult({ activityId });
+  while (
+    row &&
+    !TERMINAL_ACTIVITY_STATUSES.has(row.status) &&
+    Date.now() - started < waitMs
+  ) {
+    await sleep(ACTIVITY_POLL_MS);
+    row = await getHarnessActivityResult({ activityId });
+  }
+  return { row, waitedMs: Date.now() - started };
+}
+
+function compactSchema(schema: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
+  if (!schema) return null;
+  if (JSON.stringify(schema).length <= MAX_TOOL_SCHEMA_CHARS) return schema;
+  return {
+    type: schema.type ?? 'object',
+    properties: schema.properties ?? {},
+    required: schema.required ?? [],
+    note: 'Esquema truncado por tamaño; usa los nombres de argumentos listados.',
+  };
+}
+
+function compactMcpTool(tool: McpTool) {
+  return {
+    name: tool.name,
+    ...(tool.title ? { title: tool.title } : {}),
+    description: String(tool.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 400),
+    inputSchema: compactSchema(tool.inputSchema as Record<string, unknown> | undefined),
+    ...(tool.annotations?.readOnlyHint === true ? { readOnly: true } : {}),
+  };
+}
+
+async function listEndpointTools(endpoint: string): Promise<{ ok: true; tools: McpTool[] } | { ok: false; error: string }> {
+  const cached = extensionToolsCache.get(endpoint);
+  if (cached && Date.now() - cached.at < EXTENSION_TOOLS_CACHE_MS) {
+    return { ok: true, tools: cached.tools };
+  }
+
+  const connection = await connectMcp(endpoint, 8_000);
+  if (!connection.ok) {
+    return { ok: false, error: `MCP ${connection.kind ?? 'error'}: ${connection.message}` };
+  }
+  const listed = await connection.data.listTools();
+  if (!listed.ok) {
+    return { ok: false, error: `tools/list ${listed.kind ?? 'error'}: ${listed.message}` };
+  }
+  extensionToolsCache.set(endpoint, { at: Date.now(), tools: listed.data });
+  return { ok: true, tools: listed.data };
+}
 
 function asString(value: unknown, max = 256): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -182,7 +291,8 @@ async function getActivityResult(args: Record<string, unknown>, scopeHarness: st
   const activityId = asString(args.activityId);
   if (!isSafeId(activityId)) throw new Error('activityId inválido o ausente.');
 
-  const row = await getHarnessActivityResult({ activityId });
+  const waitMs = asWaitMs(args.waitMs, 0);
+  const { row, waitedMs } = await waitForActivity(activityId, waitMs);
   if (!row) throw new Error('Actividad no encontrada.');
 
   if (scopeHarness && row.harnessType !== scopeHarness) {
@@ -202,6 +312,96 @@ async function getActivityResult(args: Record<string, unknown>, scopeHarness: st
     summary: row.summary ?? null,
     result: row.result ?? null,
     resultChars: JSON.stringify(row.result ?? null).length,
+    waitedMs,
+  };
+}
+
+/**
+ * Tools reales de las capacidades asignadas al agente.
+ *
+ * - MCP: `tools/list` en vivo contra el endpoint registrado (caché corta).
+ * - Nativas: esquema declarado en `NATIVE_TOOLS`.
+ *
+ * Nunca ejecuta nada; solo describe lo que el agente ya tiene permitido.
+ */
+async function listExtensionTools(
+  context: {
+    sessionId: string;
+    agentKey?: string;
+    actorAddress?: string | null;
+  },
+  args: Record<string, unknown>
+) {
+  if (!context.actorAddress) {
+    throw new Error('Esta herramienta requiere sesión de operador verificada.');
+  }
+
+  const rows = await listSessionExtensions({
+    sessionId: context.sessionId,
+    agentKey: context.agentKey ?? 'agent',
+    actorAddress: context.actorAddress,
+  });
+
+  const requested = asString(args.extensionKey, 64);
+  const selected = requested ? rows.filter((row) => row.key === requested) : rows;
+  if (requested && selected.length === 0) {
+    throw new Error(`La capacidad '${requested}' no está asignada a este agente.`);
+  }
+
+  const extensions = [];
+  for (const row of selected.slice(0, MAX_EXTENSION_TOOLS)) {
+    const enabled = row.extensionEnabled && row.assignmentEnabled;
+    const base = {
+      key: row.key,
+      name: row.name,
+      type: row.type,
+      enabled,
+      allowedTools: row.allowedTools,
+    };
+
+    if (!enabled) {
+      extensions.push({ ...base, tools: [], note: 'Capacidad deshabilitada; no se puede invocar.' });
+      continue;
+    }
+
+    if (row.type === 'tool') {
+      const tools = row.allowedTools.slice(0, MAX_EXTENSION_TOOLS).map(
+        (name) =>
+          NATIVE_TOOLS[name] ?? {
+            name,
+            description: 'Tool nativa sin esquema registrado en el servidor.',
+            inputSchema: null,
+          }
+      );
+      extensions.push({ ...base, transport: 'native', tools });
+      continue;
+    }
+
+    if (!row.endpointUrl) {
+      extensions.push({ ...base, transport: 'mcp', tools: [], error: 'La capacidad no tiene endpoint configurado.' });
+      continue;
+    }
+
+    const listed = await listEndpointTools(row.endpointUrl);
+    if (!listed.ok) {
+      extensions.push({ ...base, transport: 'mcp', tools: [], error: listed.error });
+      continue;
+    }
+
+    const allowed = new Set(row.allowedTools);
+    const tools = listed.tools
+      .filter((tool) => allowed.has(tool.name))
+      .slice(0, MAX_EXTENSION_TOOLS)
+      .map(compactMcpTool);
+    extensions.push({ ...base, transport: 'mcp', tools });
+  }
+
+  return {
+    count: extensions.length,
+    extensions,
+    ...(extensions.length
+      ? {}
+      : { note: 'No tienes capacidades asignadas en esta sesión. No inventes capacidades ni resultados.' }),
   };
 }
 
@@ -290,6 +490,19 @@ export async function executeAgentTool(
             },
           };
       }
+      case 'list_extension_tools':
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await listExtensionTools(
+            {
+              sessionId: context.sessionId,
+              agentKey: context.agentKey,
+              actorAddress: context.actorAddress,
+            },
+            call.args
+          ),
+        };
       case 'invoke_extension': {
         if (!context.actorAddress) {
           return { tool: call.tool, ok: false, error: 'Esta herramienta requiere sesión de operador verificada.' };
@@ -323,6 +536,40 @@ export async function executeAgentTool(
             actorAddress: context.actorAddress,
             harnessType: context.harnessType ?? undefined,
           });
+
+          // La capacidad se ejecuta en la cola durable. Esperamos un poco al worker
+          // para devolver el resultado real en el mismo turno; si no llega, el
+          // agente puede consultarlo con get_activity_result.
+          const { row, waitedMs } = await waitForActivity(queued.activityId, CAPABILITY_WAIT_MS);
+          const status = row?.status ?? 'queued';
+
+          if (row && status === 'completed') {
+            return {
+              tool: call.tool,
+              ok: true,
+              data: {
+                ...queued,
+                extensionKey,
+                toolId,
+                status,
+                waitedMs,
+                summary: row.summary ?? null,
+                result: row.result ?? null,
+                note: 'Capacidad ejecutada por el worker. Este es el resultado real.',
+              },
+            };
+          }
+
+          if (row && TERMINAL_ACTIVITY_STATUSES.has(status)) {
+            return {
+              tool: call.tool,
+              ok: false,
+              error: `La capacidad ${extensionKey}/${toolId} terminó en ${status}${
+                row.error ? `: ${row.error}` : ''
+              }.`,
+            };
+          }
+
           return {
             tool: call.tool,
             ok: true,
@@ -330,7 +577,9 @@ export async function executeAgentTool(
               ...queued,
               extensionKey,
               toolId,
-              note: 'En cola: la ejecuta el worker. Consulta el resultado con get_activity_result.',
+              status,
+              waitedMs,
+              note: 'En cola: la ejecuta el worker. Consulta el resultado con get_activity_result usando este activityId.',
             },
           };
       }
@@ -407,6 +656,55 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         `Resumen: ${data.summary ? JSON.stringify(data.summary) : '—'}`,
         `Resultado: ${short}`,
       ].join('\n');
+    }
+    case 'list_extensions': {
+      const rows = Array.isArray(data.extensions) ? data.extensions : [];
+      if (!rows.length) return 'No tienes capacidades asignadas en esta sesión.';
+      return [
+        `Capacidades asignadas: ${rows.length}.`,
+        ...rows.map(
+          (row: any) =>
+            `- ${row.key} (${row.type})${row.enabled ? '' : ' · deshabilitada'} · tools: ${
+              Array.isArray(row.allowedTools) && row.allowedTools.length ? row.allowedTools.join(', ') : 'ninguna'
+            }`,
+        ),
+      ].join('\n');
+    }
+    case 'list_extension_tools': {
+      const rows = Array.isArray(data.extensions) ? data.extensions : [];
+      if (!rows.length) return data.note ?? 'No tienes capacidades asignadas en esta sesión.';
+      const lines = rows.map((row: any) => {
+        const tools = Array.isArray(row.tools)
+          ? row.tools
+              .map((tool: any) => {
+                const required = Array.isArray(tool.inputSchema?.required) ? tool.inputSchema.required : [];
+                const props = Object.keys(tool.inputSchema?.properties ?? {});
+                const args = props.length
+                  ? props.map((name) => `${name}${required.includes(name) ? '*' : ''}`).join(', ')
+                  : 'sin argumentos';
+                return `${tool.name}(${args})`;
+              })
+              .join(', ')
+          : 'ninguna';
+        return `- ${row.key} (${row.transport ?? row.type}): ${tools}${row.error ? ` · error: ${row.error}` : ''}`;
+      });
+      return [`Tools de capacidades (* obligatorio):`, ...lines].join('\n');
+    }
+    case 'invoke_extension': {
+      const state = data.status ?? 'queued';
+      const summary = data.summary ? JSON.stringify(data.summary) : '—';
+      const preview = JSON.stringify(data.result ?? null);
+      const short = preview.length > 1500 ? `${preview.slice(0, 1500)}…` : preview;
+      return [
+        `Capacidad ${data.extensionKey}/${data.toolId} · ${state}${
+          typeof data.waitedMs === 'number' ? ` (espera ${data.waitedMs} ms)` : ''
+        }.`,
+        `activityId: ${data.activityId} · runId: ${data.runId}.`,
+        `Resumen: ${summary}`,
+        state === 'completed' ? `Resultado: ${short}` : data.note ?? '',
+      ]
+        .filter(Boolean)
+        .join('\n');
     }
     case 'list_activities': {
       const rows = Array.isArray(data.activities) ? data.activities : [];

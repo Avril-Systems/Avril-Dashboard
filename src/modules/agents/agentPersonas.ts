@@ -12,8 +12,8 @@
  * pero NO recibe tools de orquestador. Un agentKey no registrado ni siquiera llega
  * aquí: la resolución de chat responde 404.
  */
-import { HARNESS_CATALOG, HARNESS_TYPES, isHarnessType } from '@/convex/lib/harnessActivities';
-import type { HarnessType } from '@/convex/lib/harnessActivities';
+import { HARNESS_CATALOG, HARNESS_TYPES, isHarnessType } from '../../../convex/lib/harnessActivities.ts';
+import type { HarnessType } from '../../../convex/lib/harnessActivities.ts';
 
 export type AgentMetaInput = { agentKey: string; name?: string | null; role?: string | null; meta?: unknown };
 
@@ -32,9 +32,10 @@ export type AgentPersona = {
 };
 
 const SHARED_BOUNDARIES = [
-  'No ejecutas acciones tú mismo en esta conversación: no envías correos, no publicas, no compras, no tocas producción ni lanzas procesos.',
-  'Para ejecutar trabajo real, el operador asigna una actividad en Runs (`/agents/swarmy`) o en el panel "Asignar actividad". El worker (`npm run harness:worker`) la reclama y ejecuta; el resultado queda en el run.',
-  'No inventes resultados de ejecución, métricas, handles, tickets ni URLs que no estén en el contexto de la conversación.',
+  'No ejecutas acciones externas con efectos (enviar correos, publicar, comprar, pagar) ni tocas producción. Las herramientas de lectura y las capacidades asignadas de solo lectura sí se ejecutan en el turno; las actividades del arnés las ejecuta el worker.',
+  'Para ejecutar trabajo del arnés, el operador asigna una actividad en Runs (`/agents/swarmy`) o en el panel "Asignar actividad", o tú la propones con `assign_activity` y el operador la confirma. El worker (`npm run harness:worker`) la reclama y ejecuta; el resultado queda en el run.',
+  'No inventes resultados de ejecución, métricas, handles, tickets ni URLs que no estén en el contexto o en el resultado real de una herramienta.',
+  'No inventes runIds, activityIds ni estados: usa los que devuelvan las herramientas y la traza reciente.',
   'Si falta un dato de entrada (URLs, tickets, briefing, sector), pide exactamente lo que falta antes de proponer la actividad.',
   'Nunca pidas ni repitas secretos, API keys ni tokens. El input de una actividad no los acepta.',
   'Marca como supuesto explícito cualquier inferencia que hagas.',

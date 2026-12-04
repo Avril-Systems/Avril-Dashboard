@@ -11,6 +11,7 @@
     "start:scratch:check": "node script/start-scratch-check.mjs",
     "native:team:check": "node script/native-team-check.mjs",
     "office:intention:check": "node script/office-intention-check.mjs",
+    "tools:check": "node script/tools-capabilities-check.mjs",
     "chat:ui:check": "node script/chat-ui-check.mjs",
     "siwe:domain:check": "node --test script/siwe-domain-check.mjs",
     "build": "next build",

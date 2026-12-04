@@ -13,6 +13,7 @@ import {
   getMetacognitionLessons,
   getOrchestrationSession,
   getSessionIntentions,
+  listAgentToolCalls,
   listChats,
   listMessages,
   recordAgentToolCall,
@@ -37,9 +38,11 @@ import {
   buildExternalAgentSystemPrompt,
   buildIntentionReminder,
 } from '@/src/modules/agents/buildAgentSystemPrompt';
+import type { AgentPromptCapability, AgentPromptToolCall } from '@/src/modules/agents/buildAgentSystemPrompt';
 import { resolveAgentIdentity, resolveExternalSeatRef } from '@/src/modules/agents/agentPersonas';
 import type { ResolvedAgentIdentity } from '@/src/modules/agents/agentPersonas';
 import { callAgentRouter } from '@/src/lib/agentRouter';
+import { listSessionExtensions } from '@/src/lib/swarmyServer';
 import {
   getAgentTool,
   isToolAllowedForAgent,
@@ -477,6 +480,30 @@ function proposalError(reason: string): { status: number; code: ApiErrorCode } {
   return { status: 409, code: 'PROPOSAL_NOT_PENDING' };
 }
 
+/** Recorte legible de una observación real para acompañar una propuesta. */
+function compactObservation(value: string, max = 1_200): string {
+  const text = String(value ?? '').replace(/\n{3,}/g, '\n\n').trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/** Detalle compacto de una tool call para la traza que ve el modelo. */
+function toolCallDetail(tool: string, args: unknown): string | undefined {
+  const record = args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  if (tool === 'assign_activity') {
+    const harness = typeof record.harnessType === 'string' ? record.harnessType : '';
+    const activity = typeof record.activity === 'string' ? record.activity : '';
+    return harness || activity ? `${harness}/${activity}` : undefined;
+  }
+  if (tool === 'invoke_extension') {
+    const key = typeof record.extensionKey === 'string' ? record.extensionKey : '';
+    const toolId = typeof record.toolId === 'string' ? record.toolId : '';
+    return key || toolId ? `${key}/${toolId}` : undefined;
+  }
+  if (tool === 'list_activities' && typeof record.harnessType === 'string') return record.harnessType;
+  if (tool === 'list_extension_tools' && typeof record.extensionKey === 'string') return record.extensionKey;
+  return undefined;
+}
+
 export async function POST(req: Request) {
   try {
     /** Wallet verificada por cookie firmada; null si no hay sesión. */
@@ -685,8 +712,19 @@ export async function POST(req: Request) {
       }
 
       const reply = summarizeConfirmedToolOutcome(outcome);
+      const confirmedData = outcome.ok ? (outcome.data as any) : undefined;
       const meta = buildTurnMeta({
-        tools: [{ tool: call.tool, ok: outcome.ok, ...(outcome.ok ? {} : { error: outcome.error }) }],
+        tools: [
+          {
+            tool: call.tool,
+            ok: outcome.ok,
+            ...(outcome.ok ? {} : { error: outcome.error }),
+            ...(typeof confirmedData?.runId === 'string' ? { runId: confirmedData.runId } : {}),
+            ...(typeof confirmedData?.activityId === 'string'
+              ? { activityId: confirmedData.activityId }
+              : {}),
+          },
+        ],
         executed: outcome.ok,
       });
 
@@ -739,6 +777,10 @@ export async function POST(req: Request) {
             args: call.args,
             ok: outcome.ok,
             ...(outcome.ok ? {} : { error: outcome.error }),
+            ...(typeof confirmedData?.runId === 'string' ? { runId: confirmedData.runId } : {}),
+            ...(typeof confirmedData?.activityId === 'string'
+              ? { activityId: confirmedData.activityId }
+              : {}),
           },
         ],
         meta,
@@ -786,6 +828,8 @@ export async function POST(req: Request) {
     let externalDisconnected = false;
     let externalEpoch: number | null = null;
     let agentTools: AgentToolDef[] = [];
+    let agentCapabilities: AgentPromptCapability[] | undefined;
+    let recentToolCalls: AgentPromptToolCall[] | undefined;
     let intentionReminder: string | undefined;
 
     if (agentTarget) {
@@ -848,6 +892,50 @@ export async function POST(req: Request) {
             orchestrator: identity.persona.kind === 'orchestrator',
           });
 
+      // Capacidades asignadas al agente (MCP y nativas). Si la consulta falla,
+      // no se afirma "ninguna": se omite el bloque para no mentir al modelo.
+      if (!externalSeatRef && actorAddress && identity.persona.kind !== 'generic') {
+        try {
+          const rows = await listSessionExtensions({
+            sessionId: agentSessionId,
+            agentKey: identity.agentKey,
+            actorAddress,
+          });
+          agentCapabilities = rows.map((row) => ({
+            key: row.key,
+            name: row.name,
+            type: row.type,
+            enabled: row.extensionEnabled && row.assignmentEnabled,
+            tools: row.allowedTools,
+          }));
+        } catch {
+          agentCapabilities = undefined;
+        }
+      }
+
+      // Traza persistida de tools: da al modelo IDs reales de turnos anteriores
+      // (evita que invente activityIds al consultar resultados).
+      try {
+        const calls = agentTools.length > 0 ? await listAgentToolCalls({ chatId, limit: 8 }) : [];
+        recentToolCalls = [...calls]
+          .reverse()
+          .map((call: any) => {
+            const tool = String(call.tool ?? '');
+            const detail = toolCallDetail(tool, call.args);
+            return {
+              tool,
+              ok: call.ok === true,
+              ...(detail ? { detail } : {}),
+              ...(typeof call.activityId === 'string' ? { activityId: call.activityId } : {}),
+              ...(typeof call.runId === 'string' ? { runId: call.runId } : {}),
+              ...(typeof call.createdAt === 'string' ? { at: call.createdAt } : {}),
+            };
+          })
+          .filter((call) => call.tool);
+      } catch {
+        recentToolCalls = undefined;
+      }
+
       // Intención persistida (se relee en cada turno; sobrevive a chats y cambios de modelo).
       let sessionIntentions: Awaited<ReturnType<typeof getSessionIntentions>> | null = null;
       try {
@@ -880,6 +968,8 @@ export async function POST(req: Request) {
         systemPrompt = buildAgentSystemPrompt(identity, {
           sessionId,
           tools: agentTools,
+          ...(agentCapabilities !== undefined ? { capabilities: agentCapabilities } : {}),
+          ...(recentToolCalls !== undefined ? { recentToolCalls } : {}),
           intentions: sessionIntentions,
           metacognitionLessons,
         });
@@ -1086,7 +1176,14 @@ export async function POST(req: Request) {
       });
     }
 
-    const toolCalls: Array<{ tool: string; args: Record<string, unknown>; ok: boolean; error?: string }> = [];
+    const toolCalls: Array<{
+      tool: string;
+      args: Record<string, unknown>;
+      ok: boolean;
+      error?: string;
+      runId?: string;
+      activityId?: string;
+    }> = [];
     let pendingProposal: {
       id: string;
       expiresAt: number;
@@ -1095,6 +1192,7 @@ export async function POST(req: Request) {
       summary: string;
     } | null = null;
     let agentFinalText = result.text.trim();
+    let lastObservation: string | null = null;
 
     if (mode === 'agent' && agentTools.length > 0) {
       const harnessScope = agentIdentity?.persona.harnessType ?? null;
@@ -1102,10 +1200,12 @@ export async function POST(req: Request) {
         authorized: agentIdentity?.persona.authorized ?? false,
         orchestrator: agentIdentity?.persona.kind === 'orchestrator',
       };
-      // El loop se limita al orquestador en proveedores de texto. Los arneses y el
-      // bridge conservan el flujo de una tool por turno.
+      // El loop aplica al orquestador y a los arneses en proveedores de texto:
+      // ambos pueden encadenar lecturas (p. ej. list_extensions → invoke_extension
+      // → get_activity_result). Los agentes genéricos no tienen tools.
+      // El bridge conserva el flujo de una tool por turno.
       const loopEnabled =
-        agentIdentity?.persona.kind === 'orchestrator' && (provider === 'openai' || provider === 'venice');
+        (provider === 'openai' || provider === 'venice') && agentIdentity?.persona.kind !== 'generic';
       const maxSteps = loopEnabled ? AGENT_LOOP_MAX_STEPS : 1;
       const loopStartedAt = Date.now();
       const loopMessages: NonNullable<BridgeInput['loopMessages']> = [];
@@ -1155,15 +1255,18 @@ export async function POST(req: Request) {
             organizationId: org.organizationId,
           });
           readCount += 1;
+          const readData = outcome.ok ? (outcome.data as any) : undefined;
           toolCalls.push({
             tool: outcome.tool,
             args: call.args,
             ok: outcome.ok,
             ...(outcome.ok ? {} : { error: outcome.error }),
+            ...(typeof readData?.runId === 'string' ? { runId: readData.runId } : {}),
+            ...(typeof readData?.activityId === 'string' ? { activityId: readData.activityId } : {}),
           });
 
           try {
-            const data = outcome.ok ? (outcome.data as any) : undefined;
+            const data = readData;
             await recordAgentToolCall({
               chatId,
               sessionId: agentSessionId,
@@ -1180,7 +1283,7 @@ export async function POST(req: Request) {
           }
 
           let observation: string;
-          if (call.tool === 'get_activity_result' && outcome.ok) {
+          if ((call.tool === 'get_activity_result' || call.tool === 'invoke_extension') && outcome.ok) {
             const resultJson = JSON.stringify(outcome.data, null, 2);
             observation =
               resultJson.length > AGENT_LOOP_MAX_OBSERVATION_CHARS
@@ -1189,6 +1292,9 @@ export async function POST(req: Request) {
           } else {
             observation = summarizeToolOutcome(outcome);
           }
+          // Para acompañar una propuesta se usa el resumen determinista, no el
+          // JSON crudo de la observación (que puede ser enorme).
+          lastObservation = summarizeToolOutcome(outcome);
 
           if (!loopEnabled) {
             // Conserva el comportamiento previo de una tool por turno para arneses/bridge.
@@ -1253,11 +1359,14 @@ export async function POST(req: Request) {
             agentKey: agentAuthorId ?? 'agent',
           });
           directWriteCount += 1;
+          const writeData = outcome.ok ? (outcome.data as any) : undefined;
           toolCalls.push({
             tool: outcome.tool,
             args: call.args,
             ok: outcome.ok,
             ...(outcome.ok ? {} : { error: outcome.error }),
+            ...(typeof writeData?.runId === 'string' ? { runId: writeData.runId } : {}),
+            ...(typeof writeData?.activityId === 'string' ? { activityId: writeData.activityId } : {}),
           });
 
           try {
@@ -1275,6 +1384,7 @@ export async function POST(req: Request) {
           }
 
           const observation = summarizeConfirmedToolOutcome(outcome);
+          lastObservation = observation;
           if (!outcome.ok || !loopEnabled) {
             agentFinalText = observation;
             break;
@@ -1315,7 +1425,10 @@ export async function POST(req: Request) {
           break;
         }
 
-        const proposalArgs = harnessScope ? { ...call.args, harnessType: harnessScope } : call.args;
+        const proposalArgs =
+          harnessScope && call.tool === 'assign_activity'
+            ? { ...call.args, harnessType: harnessScope }
+            : call.args;
         const summary = describeToolProposal({ tool: call.tool, args: proposalArgs });
         let createdProposal: { proposalId: string; expiresAt: number };
         try {
@@ -1341,6 +1454,9 @@ export async function POST(req: Request) {
           summary,
         };
         agentFinalText = [
+          ...(lastObservation
+            ? ['Resultado real de la herramienta:', compactObservation(lastObservation), '']
+            : []),
           `Propongo ejecutar \`${call.tool}\`:`,
           summary,
           '',
@@ -1357,6 +1473,8 @@ export async function POST(req: Request) {
               tool: call.tool,
               ok: call.ok,
               ...(call.error ? { error: call.error } : {}),
+              ...(call.runId ? { runId: call.runId } : {}),
+              ...(call.activityId ? { activityId: call.activityId } : {}),
             })),
             proposal: pendingProposal !== null,
             mock: wantsMock,

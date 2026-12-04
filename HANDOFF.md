@@ -1,8 +1,8 @@
-# HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2
+# HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** cerrado para revisión. **Sin merge a `main` y sin deploy a producción.**
-**Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (este estado).
+**Estado:** Flujos 01–05.2 cerrados para revisión; Punto 1 (herramientas y capacidades reales) implementado y verificado. **Sin merge a `main` y sin deploy a producción.**
+**Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.
 
 ---
 
@@ -16,6 +16,8 @@ Se consolidó la UX del Dashboard alrededor de cuatro ideas:
 4. **Chat utilizable:** seis vistas, compositor moderno (autoajuste, adjuntos de texto, voz, emoji, menciones), scroll inteligente y borradores aislados.
 
 Todo se construyó sobre el backend existente (`/api/orchestration/*`, `/api/chat/respond`, Convex, worker, intenciones, herramientas y propuestas). **No se tocó autenticación, worker, motor agéntico ni orquestación.**
+
+Después de cerrar UX/UI se abrió la etapa de **inteligencia operativa**. El primer bloque (Punto 1) hace que las herramientas y capacidades de los agentes funcionen de verdad: los cuatro arneses pueden descubrir y ejecutar sus capacidades, el resultado real vuelve en el turno y la traza sobrevive entre turnos. El caso de uso que guía la verificación es conseguir 100 personas en la waitlist de Avril.
 
 ---
 
@@ -94,6 +96,21 @@ Tres estados reales: sin workspace (`WorkspaceWelcome`), workspace sin sesiones,
 - Tokens semánticos en `app/globals.css`: `direction` (aqua `#19C6D1`), `mint` (`#17C99B`), `step` (`#F5B942`), `active` (`#19C6D1`), `approval` (`#FF9F43`), `success` (`#22C55E`), `danger` (`#EF4444`), `neutral` (`#6B7280`), con variantes `soft/line/text` y overrides de tema claro.
 - Superficies del chat (`chat-panel/raised/bubble`) y contraste global (bordes 18 %, texto secundario 70 %).
 
+### Punto 1 · Herramientas y capacidades reales (2026-12-04)
+Primer bloque de la etapa de inteligencia operativa. Objetivo: que cada agente
+ejecute de verdad sus tools y capacidades, con alcance y resultados reales.
+Caso de uso que guía la verificación: **100 personas en la waitlist de Avril**.
+
+- Los 4 arneses reciben `list_extensions`, `list_extension_tools` e `invoke_extension` (antes solo el orquestador).
+- `list_extension_tools` devuelve el esquema real de las MCP (`tools/list`, caché 5 min) y de las nativas (`fetch_url`).
+- `invoke_extension` espera hasta 8 s al worker y devuelve `summary` + `result` reales en el turno; si no, entrega `activityId`.
+- `get_activity_result` acepta `waitMs` (máx. 10 s) para actividades en cola.
+- El prompt incluye las capacidades asignadas y una **traza real** de las últimas 8 tools con `runId`/`activityId`; se acabaron los IDs inventados.
+- El loop multi-paso ahora aplica también a los arneses (list → invoke → result).
+- Si una propuesta de escritura cierra el turno, la respuesta incluye el resultado real de la última lectura.
+- Los límites distinguen lecturas (se ejecutan) de efectos externos (siguen deshabilitados).
+- Detalle, matriz y límites: [`docs/TOOLS_CAPABILITIES.md`](docs/TOOLS_CAPABILITIES.md).
+
 ---
 
 ## 4. Decisiones arquitectónicas
@@ -119,8 +136,15 @@ npm run siwe:domain:check     # 4/4   (dominio SIWE)
 npm run start:scratch:check   # 7/7   (crear sesión desde cero, viewer 403)
 npm run native:team:check     # 13/13 (equipo nativo + actividad real ejecutada)
 npm run office:intention:check# 8/8   (intención, derivación, actividad, resultado)
+npm run tools:check           # 9/9   (punto 1: capacidades, actividades y traza)
+npm run agents:check          # 53/53 (protocolo y catálogo de tools)
 npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
 ```
+
+`tools:check` crea un workspace/sesión nuevos, registra `web-fetch` (nativa) y
+`you-free` (MCP), y verifica con el worker real: orquestador y marketing ejecutan
+capacidades, el arnés no usa tools del orquestador, la propuesta `site_audit` se
+confirma y ejecuta, y la traza entre turnos conserva el `activityId` real.
 
 `chat:ui:check` usa `playwright-core` con el Chrome instalado e intercepta `/api/chat/respond` y `agent-chat`; cubre altura, 5 000 caracteres, textarea, teclado, scroll, errores, propuestas, emoji, menciones, adjunto de texto, aviso de imagen y "dejar de esperar".
 
@@ -133,6 +157,10 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | Tema | Estado |
 |---|---|
 | **Adjuntos e imágenes** | No soportados por el pipeline (`content: string`) ni hay storage por organización. Requiere storage + contrato multimodal + modelo con visión. |
+| **Waitlist de Avril (punto 1)** | No existe backend de waitlist en este repo: no hay tool para leer el contador ni para inscribir. Las tools actuales investigan, auditan y califican; no adquieren. |
+| **Escrituras externas** | Enviar correo, publicar, comprar o escribir en CRM sigue deshabilitado en `extension_invoke` (solo lectura). Requiere idempotencia + aprobación antes de habilitarse. |
+| **`marketing_campaign` (original)** | Requiere `NVIDIA_API_KEY` en el worker; sin ella la actividad queda `blocked` con motivo explícito. |
+| **`you-search` (You.com Free)** | Cuota limitada: puede devolver `rate_limited`; la capacidad reporta el error real. |
 | **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
@@ -164,4 +192,4 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 
 ---
 
-**Cierre:** este documento refleja el estado al 2026-12-04. El siguiente paso natural es revisar visualmente Office y Chat en `feat/dashboard-consolidation` y decidir si se abre PR a `main` o se continúa con adjuntos multimodales / Lab.
+**Cierre:** este documento refleja el estado al 2026-12-04. El Punto 1 (herramientas y capacidades reales) queda implementado y verificado con `npm run tools:check` (9/9). El siguiente paso de la etapa de inteligencia operativa es el Punto 2 (memoria conversacional y compactación); los puntos 3–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.

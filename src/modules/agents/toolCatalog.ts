@@ -26,6 +26,7 @@ export type AgentToolName =
   | 'set_harness_intention'
   | 'set_my_intention'
   | 'list_extensions'
+  | 'list_extension_tools'
   | 'invoke_extension';
 
 export type AgentToolKind = 'read' | 'write';
@@ -84,13 +85,18 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'get_activity_result',
     kind: 'read',
     description:
-      'Recupera el resultado real persistido de UNA actividad concreta (bajo demanda). Úsalo para interpretar qué encontró el arnés y decidir el siguiente paso; no cargues todos los resultados.',
+      'Recupera el resultado real persistido de UNA actividad concreta (bajo demanda). Úsalo para interpretar qué encontró el arnés y decidir el siguiente paso; no cargues todos los resultados. Con waitMs espera a que el worker termine si sigue en cola.',
     args: [
       {
         name: 'activityId',
         type: 'string',
         required: true,
-        description: 'activityId devuelto por list_activities o run_overview.',
+        description: 'activityId devuelto por list_activities, run_overview o invoke_extension.',
+      },
+      {
+        name: 'waitMs',
+        type: 'number',
+        description: 'Espera máxima en milisegundos (0–10000) si la actividad sigue en cola o ejecutándose.',
       },
     ],
   },
@@ -102,13 +108,26 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [],
   },
   {
+    name: 'list_extension_tools',
+    kind: 'read',
+    description:
+      'Devuelve las tools reales de tus capacidades asignadas con nombre, descripción y esquema de argumentos (leído del servidor MCP o del registro nativo). Úsala antes de invoke_extension si no conoces los argumentos exactos.',
+    args: [
+      {
+        name: 'extensionKey',
+        type: 'string',
+        description: 'Filtra por una capacidad concreta (ver list_extensions). Si se omite, devuelve todas.',
+      },
+    ],
+  },
+  {
     name: 'invoke_extension',
     kind: 'read',
     description:
-      'Solicita ejecutar una tool de una capacidad asignada. NO devuelve el resultado en el turno: encola la invocación en la cola durable y devuelve activityId. Consulta después con get_activity_result. Solo tools de lectura; las escrituras están deshabilitadas.',
+      'Ejecuta una tool de una capacidad asignada. La encola en la cola durable y espera unos segundos al worker: si termina, devuelve el estado y el resultado real; si sigue en cola, devuelve activityId para consultar con get_activity_result. Solo tools de lectura; las escrituras externas están deshabilitadas.',
     args: [
       { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
-      { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool permitida.' },
+      { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool permitida (ver list_extension_tools).' },
       { name: 'args', type: 'object', description: 'Argumentos de la tool (sin secretos).' },
     ],
   },
@@ -205,6 +224,11 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'assign_activity',
   'get_my_intention',
   'set_my_intention',
+  // Capacidades asignadas al agente: cada arnés puede descubrirlas e invocarlas
+  // (solo lectura). El servidor revalida que la asignación sea de ese agente.
+  'list_extensions',
+  'list_extension_tools',
+  'invoke_extension',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */

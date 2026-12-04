@@ -12,7 +12,14 @@
 
 export type TurnConfidence = 'high' | 'medium' | 'low';
 
-export type TurnTool = { tool: string; ok: boolean; error?: string };
+export type TurnTool = {
+  tool: string;
+  ok: boolean;
+  error?: string;
+  /** IDs reales devueltos por la herramienta (auditoría y continuidad). */
+  runId?: string;
+  activityId?: string;
+};
 
 export type TurnIntent = { kind: string; tool?: string; reason?: string };
 
@@ -46,6 +53,9 @@ const SOURCES: Record<string, string> = {
   get_activity_result: 'Swarmy · harnessActivities.result',
   assign_activity: 'Swarmy · harnessActivities (cola durable)',
   request_control: 'Swarmy · orchestratorEvents (agent.command.sent)',
+  list_extensions: 'Convex · agentExtensionAssignments',
+  list_extension_tools: 'Capacidades · tools/list (MCP) o registro nativo',
+  invoke_extension: 'Swarmy · harnessActivities (activity extension_invoke)',
 };
 
 export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {
