@@ -99,9 +99,23 @@ export default function OfficeAgentChat({
   const [chatId, setChatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [input, setInput] = useState('');
+  // El borrador se toma como valor inicial (el chat se monta al entrar a la
+  // pestaña) y también se sincroniza si llega después.
+  const [input, setInput] = useState(() => {
+    if (draft) return draft.trim();
+    if (typeof window !== 'undefined') {
+      const stored = window.sessionStorage.getItem('avril:office:chat-draft');
+      if (stored) return stored;
+    }
+    return '';
+  });
 
-  // Borrador sugerido desde Office (p. ej., tras definir la intención).
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem('avril:office:chat-draft');
+    }
+  }, []);
+
   useEffect(() => {
     if (draft) setInput(draft);
   }, [draft]);

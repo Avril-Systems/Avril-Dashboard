@@ -602,9 +602,13 @@ useEffect(() => {
       setIntentions({ strategic: data.strategic ?? null, harness: data.harness ?? {}, updatedAt: data.updatedAt ?? null });
       setEditingIntention(false);
       // Un solo paso: de definir la intención a hablar con el orquestador.
-      setChatDraft(
-        `Tengo esta intención general: “${value}”. Antes de delegar, pregúntame lo que necesites saber para ejecutarla (empresa, producto, a quién, canal y métrica de éxito) y después propón el plan y la primera actividad.`
-      );
+      const composed = `Tengo esta intención general: “${value}”. Antes de delegar, pregúntame lo que necesites saber para ejecutarla (empresa, producto, a quién, canal y métrica de éxito) y después propón el plan y la primera actividad.`;
+      try {
+        window.sessionStorage.setItem('avril:office:chat-draft', composed);
+      } catch {
+        // sin sessionStorage: el borrador va igual por props
+      }
+      setChatDraft(composed);
       setView('chat');
     } catch (error) {
       setIntentionsError(error instanceof Error ? error.message : 'Error de red');
