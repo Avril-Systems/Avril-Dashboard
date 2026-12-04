@@ -162,7 +162,10 @@ function useCompanySessions(authHeaders: Record<string, string>, reloadKey = '')
         const data = await res.json().catch(() => ({}));
         if (!active) return;
         if (!res.ok) {
-          setError(data?.error?.message || 'Failed to load companies');
+          // 429 = límite temporal del servidor: se reintenta solo en el próximo ciclo.
+          if (res.status !== 429) {
+            setError(data?.error?.message || 'Failed to load companies');
+          }
           setSessions([]);
           return;
         }
@@ -351,6 +354,7 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [intentionsLoading, setIntentionsLoading] = useState(false);
   const [intentionsError, setIntentionsError] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+  const [connectionWarning, setConnectionWarning] = useState(false);
   const [showChat, setShowChat] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [showAddAgent, setShowAddAgent] = useState(false);
@@ -369,34 +373,56 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
 useEffect(() => {
     let active = true;
 
+    let failures = 0;
+
     async function loadState() {
+      // Con la pestaña en segundo plano no se refresca: evita gastar cupo.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
         const res = await fetch(`/api/orchestration/session?sessionId=${encodeURIComponent(sessionId)}`, {
           cache: 'no-store',
           credentials: 'include',
           headers: authHeaders,
         });
-        const data = await res.json();
         if (!active) return;
-        if (!res.ok) {
-          setStatusMessage(data?.error?.message || 'Failed to load office state');
+
+        // 429 es transitorio (protección del servidor): no se pinta como error.
+        if (res.status === 429) {
+          failures += 1;
+          if (failures >= 5) setConnectionWarning(true);
           return;
         }
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          failures += 1;
+          if (failures >= 5) setConnectionWarning(true);
+          return;
+        }
+
+        failures = 0;
+        setConnectionWarning(false);
         setSession(data.session ?? null);
         setAgents(Array.isArray(data.agents) ? data.agents : []);
         setEvents(Array.isArray(data.events) ? data.events : []);
         setStatusMessage('');
-      } catch (err) {
+      } catch {
         if (!active) return;
-        setStatusMessage(err instanceof Error ? err.message : 'Failed to load office state');
+        failures += 1;
+        if (failures >= 5) setConnectionWarning(true);
       }
     }
 
     void loadState();
     const id = setInterval(loadState, 1200);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadState();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
       clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [sessionId, authHeaders, reloadNonce]);
 
@@ -499,6 +525,7 @@ useEffect(() => {
         headers: authHeaders,
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 429) return; // transitorio: se reintenta al refrescar
       if (!res.ok || !data?.ok) {
         setIntentionsError(data?.error?.message || 'No se pudieron cargar las intenciones.');
         return;
@@ -594,6 +621,12 @@ useEffect(() => {
           ))}
         </nav>
       </header>
+
+      {connectionWarning && (
+        <p className="mx-4 mt-3 rounded-lg border border-border/60 bg-surface/50 px-3 py-2 text-[11px] text-muted-foreground">
+          Sin conexión con el servidor, reintentando…
+        </p>
+      )}
 
       {statusMessage && (
         <p className="mx-4 mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

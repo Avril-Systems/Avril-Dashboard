@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     }
 
     const ip = getClientIp(req);
-    if (hitRateLimit(`orchestration:session:${ip}`, 180)) {
+    if (hitRateLimit(`orchestration:session:${ip}`, 600)) {
       return NextResponse.json(
         { ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded' } },
         { status: 429 }
