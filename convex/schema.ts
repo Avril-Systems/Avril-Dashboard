@@ -52,6 +52,8 @@ export default defineSchema({
     companyName: v.optional(v.string()),
     /** Agente activo como orquestador (null/undefined = orquestador nativo OOTB). */
     orchestratorAgentKey: v.optional(v.string()),
+    /** Propósito declarado al crear la sesión desde cero (opcional). */
+    purpose: v.optional(v.string()),
     status: v.union(
       v.literal('queued'),
       v.literal('spawning'),

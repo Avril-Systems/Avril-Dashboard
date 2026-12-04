@@ -945,3 +945,24 @@ export async function healOrchestrationSessionNames(args?: {
     serverSecret,
   });
 }
+
+/**
+ * Crea una sesión de trabajo vacía en la organización activa (Flujo 03).
+ * Sin blueprints, sin agentes provisionados, sin launcher.
+ */
+export async function createSessionFromScratch(input: {
+  organizationId: string;
+  actorAddress: string;
+  name: string;
+  purpose?: string;
+}): Promise<{ sessionId: string; chatId: string }> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return (await (client as any).mutation('sessions:createSessionFromScratchServer', {
+    serverSecret,
+    actorAddress: input.actorAddress,
+    organizationId: input.organizationId,
+    name: input.name,
+    purpose: input.purpose,
+  })) as { sessionId: string; chatId: string };
+}

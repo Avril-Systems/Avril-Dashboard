@@ -462,7 +462,25 @@ useEffect(() => {
       {/* Scrollable workspace */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
         <div className="grid grid-cols-1 gap-4 p-4 md:p-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-4">
+            {agents.length === 0 && (
+              <GlassPanel className="flex flex-col items-start gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="text-sm font-heading font-semibold text-foreground">Esta sesión todavía no tiene agentes</p>
+                  <p className="text-xs text-muted-foreground">
+                    La sesión existe y está vacía a propósito: añade el primer agente para empezar a trabajar.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAddAgent(true)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 font-heading text-xs text-brand transition-colors hover:bg-brand/25"
+                >
+                  Añadir el primer agente
+                </button>
+              </GlassPanel>
+            )}
+
             <OfficeWorld2D
               agents={agents}
               selectedAgentKey={selectedAgentKey}

@@ -8,6 +8,7 @@
     "siwe:check": "node script/auth-siwe-check.mjs",
     "org:check": "node script/org-isolation-check.mjs",
     "flow:check": "node --test script/flow-routing-check.mjs",
+    "start:scratch:check": "node script/start-scratch-check.mjs",
     "siwe:domain:check": "node --test script/siwe-domain-check.mjs",
     "build": "next build",
     "start": "next start",

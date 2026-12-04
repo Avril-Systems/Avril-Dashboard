@@ -212,6 +212,18 @@ export const copy = {
           description:
             'Already have an idea? Avril turns it into a founder brief and deploy-ready blueprint.',
         },
+        cardC: {
+          title: 'Create from scratch',
+          description: 'An empty session with just a name and an optional purpose. You add the agents.',
+        },
+        scratch: {
+          namePlaceholder: 'Session name',
+          purposePlaceholder: 'Purpose (optional)',
+          cta: 'Create session',
+          creating: 'Creating…',
+          needName: 'Give the session a name (2+ characters).',
+          error: 'We could not create the session.',
+        },
       },
       idea: {
         eyebrow: 'Founder brief',
@@ -550,6 +562,18 @@ export const copy = {
         cardB: {
           title: 'Construir desde mi idea',
           description: '¿Ya tienes una idea? Avril la convierte en founder brief y blueprint listo para deploy.',
+        },
+        cardC: {
+          title: 'Crear desde cero',
+          description: 'Una sesión vacía, solo con nombre y propósito opcional. Tú añades los agentes.',
+        },
+        scratch: {
+          namePlaceholder: 'Nombre de la sesión',
+          purposePlaceholder: 'Propósito (opcional)',
+          cta: 'Crear sesión',
+          creating: 'Creando…',
+          needName: 'Ponle un nombre a la sesión (2+ caracteres).',
+          error: 'No se pudo crear la sesión.',
         },
       },
       idea: {
