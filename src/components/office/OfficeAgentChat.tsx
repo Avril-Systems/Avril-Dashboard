@@ -996,7 +996,7 @@ export default function OfficeAgentChat({
               className="max-h-[min(40dvh,20rem)] w-full resize-none bg-transparent px-3 py-2 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
             />
 
-            <div className="flex items-center gap-1 px-1.5 pb-1.5">
+            <div className="mt-1 flex items-center gap-1 border-t border-white/10 px-1.5 pb-1.5 pt-1.5">
               <input
                 ref={fileRef}
                 type="file"
@@ -1015,7 +1015,7 @@ export default function OfficeAgentChat({
                 aria-label="Adjuntar archivo"
                 title="Adjuntar archivo"
                 onClick={() => fileRef.current?.click()}
-                className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-white/[0.04] text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
               >
                 <Paperclip size={15} aria-hidden />
               </button>
@@ -1026,8 +1026,10 @@ export default function OfficeAgentChat({
                 title={listening ? 'Detener dictado' : 'Dictar por voz'}
                 onClick={toggleVoice}
                 className={cn(
-                  'grid h-8 w-8 place-items-center rounded-lg transition-colors',
-                  listening ? 'bg-active text-black' : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                  'grid h-8 w-8 place-items-center rounded-lg border transition-colors',
+                  listening
+                    ? 'border-active bg-active text-black'
+                    : 'border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:bg-white/10 hover:text-white'
                 )}
               >
                 <Mic size={15} aria-hidden />
@@ -1042,7 +1044,7 @@ export default function OfficeAgentChat({
                     setEmojiOpen((value) => !value);
                     setMentionOpen(false);
                   }}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+                  className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-white/[0.04] text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
                 >
                   <Smile size={15} aria-hidden />
                 </button>
@@ -1075,7 +1077,7 @@ export default function OfficeAgentChat({
                     setMentionOpen((value) => !value);
                     setEmojiOpen(false);
                   }}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+                  className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-white/[0.04] text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
                 >
                   <AtSign size={15} aria-hidden />
                 </button>
