@@ -68,71 +68,6 @@ type WorldAgent = {
   isMock?: boolean;
 };
 
-const MOCK_AGENTS: WorldAgent[] = [
-  {
-    id: 'arkhe',
-    agentKey: 'arkhe',
-    name: 'ARKHE',
-    role: 'Ethics Analyzer',
-    status: 'working',
-    x: 180,
-    y: 120,
-    ensName: 'arkhe.avril.eth',
-    description: 'Evaluating ethical frameworks',
-    isMock: true,
-  },
-  {
-    id: 'lumen',
-    agentKey: 'lumen',
-    parentAgentKey: 'arkhe',
-    name: 'LUMEN',
-    role: 'Clinical Context',
-    status: 'idle',
-    x: 460,
-    y: 120,
-    ensName: 'lumen.avril.eth',
-    description: 'ACA methodology active',
-    isMock: true,
-  },
-  {
-    id: 'flux',
-    agentKey: 'flux',
-    parentAgentKey: 'arkhe',
-    name: 'FLUX',
-    role: 'Treasury',
-    status: 'working',
-    x: 320,
-    y: 250,
-    ensName: 'flux.avril.eth',
-    description: 'Processing payments',
-    isMock: true,
-  },
-  {
-    id: 'vera',
-    agentKey: 'vera',
-    name: 'VERA',
-    role: 'Identity',
-    status: 'idle',
-    x: 90,
-    y: 250,
-    ensName: 'vera.avril.eth',
-    description: 'Verifying credentials',
-    isMock: true,
-  },
-  {
-    id: 'cirq',
-    agentKey: 'cirq',
-    name: 'CIRQ',
-    role: 'Infrastructure',
-    status: 'error',
-    x: 550,
-    y: 250,
-    ensName: 'cirq.avril.eth',
-    description: 'Retrying connection',
-    isMock: true,
-  },
-];
-
 const WORLD_WIDTH = 680;
 const WORLD_HEIGHT = 620;
 
@@ -229,12 +164,8 @@ export default function OfficeWorld2D({
   selectedAgentKey?: string | null;
   onSelectAgent: (agentKey: string) => void;
 }) {
-  const hasRealAgents = agents.length > 0;
 
-  const worldAgents = useMemo(() => {
-    if (!hasRealAgents) return MOCK_AGENTS;
-    return withLayout(agents);
-  }, [agents, hasRealAgents]);
+  const worldAgents = useMemo(() => withLayout(agents), [agents]);
 
   const byKey = useMemo(
     () => new Map(worldAgents.map((agent) => [agent.agentKey, agent])),
@@ -242,13 +173,6 @@ export default function OfficeWorld2D({
   );
 
 const links = useMemo(() => {
-    if (!hasRealAgents) {
-      return [
-        { parent: 'arkhe', child: 'lumen' },
-        { parent: 'arkhe', child: 'flux' },
-      ];
-    }
-
     const hierarchyLinks = worldAgents
       .filter((a) => a.parentAgentKey)
       .map((a) => ({ parent: a.parentAgentKey as string, child: a.agentKey }));
@@ -262,7 +186,7 @@ const links = useMemo(() => {
       chain.push({ parent: worldAgents[i].agentKey, child: worldAgents[i + 1].agentKey });
     }
     return chain;
-  }, [worldAgents, hasRealAgents]);
+  }, [worldAgents]);
 
   return (
     <GlassPanel className="p-2 sm:p-3">
