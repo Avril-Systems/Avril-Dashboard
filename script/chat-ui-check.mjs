@@ -57,6 +57,9 @@ await context.route('**/api/chat/respond', (route) => {
   if (respondMode === 'fail') {
     return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false }) });
   }
+  if (respondMode === 'slow') {
+    return new Promise((resolve) => setTimeout(() => resolve(route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, chatId: 'chat_test' }) })), 8000));
+  }
   if (respondMode === 'proposal') {
     return route.fulfill({
       status: 200,
@@ -204,6 +207,56 @@ await check('Propuesta pendiente visible y con acciones', async () => {
   await page.getByText('Acción pendiente de confirmación').waitFor({ timeout: 10_000 });
   assert.ok(await page.getByRole('button', { name: 'Confirmar' }).isVisible());
   assert.ok(await page.getByRole('button', { name: 'Cancelar' }).isVisible());
+  respondMode = 'ok';
+});
+
+
+await check('Emoji se inserta en el compositor', async () => {
+  await composer.fill('');
+  await page.getByRole('button', { name: 'Insertar emoji' }).click();
+  await page.getByRole('button', { name: 'Insertar 👍' }).click();
+  assert.ok((await composer.inputValue()).includes('👍'));
+  await composer.fill('');
+});
+
+await check('Mención de agente se inserta como texto', async () => {
+  await page.getByRole('button', { name: 'Mencionar agente' }).click();
+  await page.getByRole('button', { name: /Marketing/ }).last().click();
+  assert.ok((await composer.inputValue()).includes('@Marketing'));
+  await composer.fill('');
+});
+
+await check('Adjuntar archivo de texto lo incorpora al mensaje', async () => {
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'notas.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('contenido del archivo'),
+  });
+  await page.getByText('notas.txt').waitFor({ timeout: 5000 });
+  await composer.fill('mira el archivo');
+  await page.getByRole('button', { name: 'Enviar mensaje' }).click();
+  await page.getByText(/\[Archivo: notas\.txt\]/).first().waitFor({ timeout: 10_000 });
+});
+
+await check('Las imágenes avisan que falta soporte multimodal', async () => {
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'foto.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('89504e470d0a1a0a', 'hex'),
+  });
+  await page.getByText('foto.png').waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Enviar mensaje' }).click();
+  await page.getByText(/soporte multimodal/).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Quitar foto.png' }).click();
+});
+
+await check('Se puede dejar de esperar sin presentarlo como cancelar al agente', async () => {
+  respondMode = 'slow';
+  await composer.fill('respuesta lenta');
+  await page.getByRole('button', { name: 'Enviar mensaje' }).click();
+  await page.getByText('Esperando respuesta…').first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Dejar de esperar la respuesta' }).click();
+  await page.getByText(/Dejaste de esperar/).waitFor({ timeout: 5000 });
   respondMode = 'ok';
 });
 

@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
-import { ArrowDown, Check, Copy, Send } from 'lucide-react';
+import { ArrowDown, AtSign, Check, Copy, FileText, Image as ImageIcon, Mic, Paperclip, Send, Smile, Square, X } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { cn } from '@/lib/utils';
 import ReactMarkdown from 'react-markdown';
@@ -242,6 +242,15 @@ export default function OfficeAgentChat({
   const [toolNote, setToolNote] = useState<string | null>(null);
   const [toolCalls, setToolCalls] = useState<ServerToolCall[]>([]);
   const [selectorOpen, setSelectorOpen] = useState(false);
+  type DraftAttachment = { id: string; name: string; size: number; kind: 'text' | 'image'; content?: string };
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [composerNotice, setComposerNotice] = useState('');
+  const [listening, setListening] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sendingRef = useRef(false);
 
@@ -388,8 +397,107 @@ export default function OfficeAgentChat({
     if (persisted) setPending(null);
   }, [messages, pending]);
 
+  /** Adjuntos: los de texto se incorporan al mensaje; las imágenes piden multimodal. */
+  async function addFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    const accepted: DraftAttachment[] = [];
+    let notice = '';
+    for (const file of list) {
+      if (file.size > 200_000) {
+        notice = 'Cada archivo debe pesar menos de 200 KB.';
+        continue;
+      }
+      if (file.type.startsWith('image/')) {
+        accepted.push({ id: `att-${file.name}-${file.size}`, name: file.name, size: file.size, kind: 'image' });
+        continue;
+      }
+      const textish = /(^text\/)|(json|xml|csv|markdown|x-yaml)/i.test(file.type) || /\.(txt|md|json|csv|ya?ml|log)$/i.test(file.name);
+      if (!textish) {
+        notice = 'Por ahora solo se adjuntan imágenes y archivos de texto.';
+        continue;
+      }
+      const content = await file.text();
+      accepted.push({ id: `att-${file.name}-${file.size}`, name: file.name, size: file.size, kind: 'text', content });
+    }
+    setAttachments((current) => [...current, ...accepted]);
+    setComposerNotice(notice);
+  }
+
+  function insertAtCursor(text: string) {
+    const el = inputRef.current;
+    if (!el) {
+      setInput((current) => current + text);
+      return;
+    }
+    const start = el.selectionStart ?? input.length;
+    const end = el.selectionEnd ?? input.length;
+    const next = `${input.slice(0, start)}${text}${input.slice(end)}`;
+    setInput(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + text.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
+  function toggleVoice() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => never;
+    };
+    const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Recognition) {
+      setComposerNotice('Tu navegador no permite dictado por voz.');
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = document.documentElement.lang || 'es-MX';
+    recognition.interimResults = false;
+    recognition.continuous = true;
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let index = 0; index < event.results.length; index += 1) {
+        transcript += event.results[index][0].transcript;
+      }
+      if (transcript.trim()) insertAtCursor(transcript.trim() + ' ');
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setComposerNotice('No se pudo usar el micrófono.');
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    recognition.start();
+    setListening(true);
+  }
+
   const sendMessage = useCallback(async () => {
-    const text = input.trim();
+    if (attachments.some((attachment) => attachment.kind === 'image')) {
+      setComposerNotice('Las imágenes requieren soporte multimodal del proveedor; todavía no se envían.');
+      return;
+    }
+    const textAttachments = attachments.filter((attachment) => attachment.kind === 'text' && attachment.content);
+    const composed = [
+      input.trim(),
+      ...textAttachments.map((attachment) => `\n\n[Archivo: ${attachment.name}]\n${attachment.content}`),
+    ]
+      .join('')
+      .trim();
+    const text = composed;
     if (!text || !activeAgent || !sessionId || sendingRef.current) return;
     sendingRef.current = true;
     const startedAt = Date.now();
@@ -399,15 +507,21 @@ export default function OfficeAgentChat({
     setToolNote(null);
     setProposal(null);
     setPending({ content: text, at: startedAt });
+    setAttachments([]);
+    setComposerNotice('');
     if (currentDraftKey) writeDraft(currentDraftKey, '');
 
     try {
+      const controller = new AbortController();
+      abortRef.current = controller;
       const res = await fetch('/api/chat/respond', {
         method: 'POST',
         credentials: 'include',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, message: text, model }),
       });
+      abortRef.current = null;
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok || data?.ok === false) {
@@ -458,7 +572,13 @@ export default function OfficeAgentChat({
             .join(', ')}`
         );
       }
-    } catch {
+    } catch (caught) {
+      if (caught instanceof DOMException && caught.name === 'AbortError') {
+        // Dejamos de esperar: el agente puede seguir procesando en el servidor.
+        setPending(null);
+        setComposerNotice('Dejaste de esperar la respuesta. El agente puede continuar procesando.');
+        return;
+      }
       // Red caída: puede haberse persistido o no. Se comprueba antes de restaurar.
       const rows = await load().catch(() => [] as ServerMessage[]);
       const persisted = rows.some(
@@ -484,7 +604,7 @@ export default function OfficeAgentChat({
       void load();
       inputRef.current?.focus();
     }
-  }, [input, activeAgent, sessionId, authHeaders, load, model, currentDraftKey]);
+  }, [input, attachments, activeAgent, sessionId, authHeaders, load, model, currentDraftKey]);
 
   const confirmProposal = useCallback(async () => {
     if (!proposal || !activeAgent || !sessionId || sending) return;
@@ -793,34 +913,211 @@ export default function OfficeAgentChat({
       )}
 
       {/* Compositor */}
-      <div className="border-t border-border/60 px-3 py-3">
+      <div className="border-t border-border/60 px-3 py-2.5">
         <div className="mx-auto w-full max-w-3xl">
-          {/*
-            Punto de extensión (F05.3): adjuntos, imágenes, @menciones, comandos `/`,
-            dictado. No se muestran botones sin funcionalidad real.
-          */}
-          <div className="flex items-end gap-2 rounded-xl border border-border/70 bg-background/50 p-2 focus-within:border-brand/50">
+          <div
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (event.dataTransfer.files?.length) void addFiles(event.dataTransfer.files);
+            }}
+            className="rounded-xl border border-border/70 bg-background/50 focus-within:border-brand/50"
+          >
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 px-2 pt-2">
+                {attachments.map((attachment) => (
+                  <span
+                    key={attachment.id}
+                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-surface/70 py-0.5 pl-1.5 pr-1 text-[11px] text-muted-foreground"
+                  >
+                    {attachment.kind === 'image' ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
+                    <span className="max-w-[140px] truncate text-foreground/90">{attachment.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Quitar ${attachment.name}`}
+                      onClick={() => setAttachments((current) => current.filter((item) => item.id !== attachment.id))}
+                      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={11} aria-hidden />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <TextareaAutosize
               ref={inputRef}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}
+              onPaste={(event) => {
+                const files = Array.from(event.clipboardData?.files ?? []);
+                if (files.length) {
+                  event.preventDefault();
+                  void addFiles(files);
+                }
+              }}
               placeholder={`Mensaje para ${activeAgent.name}…`}
               minRows={2}
               maxRows={10}
               aria-label={`Mensaje para ${activeAgent.name}`}
-              className="max-h-[min(40dvh,20rem)] w-full resize-none bg-transparent px-2 py-1 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
+              className="max-h-[min(40dvh,20rem)] w-full resize-none bg-transparent px-3 py-2 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
             />
-            <button
-              type="button"
-              onClick={() => void sendMessage()}
-              disabled={sending || !input.trim()}
-              aria-label="Enviar mensaje"
-              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand/40 bg-brand/20 text-brand transition-colors hover:bg-brand/30 disabled:cursor-not-allowed disabled:opacity-30"
-            >
-              <Send size={15} aria-hidden />
-            </button>
+
+            <div className="flex items-center gap-1 px-1.5 pb-1.5">
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                accept="image/*,.txt,.md,.json,.csv,.yml,.yaml,.log"
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden
+                onChange={(event) => {
+                  if (event.target.files?.length) void addFiles(event.target.files);
+                  event.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                aria-label="Adjuntar archivo"
+                title="Adjuntar archivo"
+                onClick={() => fileRef.current?.click()}
+                className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-surface/70 hover:text-foreground"
+              >
+                <Paperclip size={15} aria-hidden />
+              </button>
+
+              <button
+                type="button"
+                aria-label={listening ? 'Detener dictado' : 'Dictar por voz'}
+                title={listening ? 'Detener dictado' : 'Dictar por voz'}
+                onClick={toggleVoice}
+                className={cn(
+                  'grid h-8 w-8 place-items-center rounded-lg transition-colors',
+                  listening ? 'bg-active-soft text-active-text' : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground'
+                )}
+              >
+                <Mic size={15} aria-hidden />
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Insertar emoji"
+                  aria-expanded={emojiOpen}
+                  onClick={() => {
+                    setEmojiOpen((value) => !value);
+                    setMentionOpen(false);
+                  }}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-surface/70 hover:text-foreground"
+                >
+                  <Smile size={15} aria-hidden />
+                </button>
+                {emojiOpen && (
+                  <div className="absolute bottom-full left-0 z-30 mb-2 grid w-[176px] grid-cols-4 gap-0.5 rounded-xl border border-border/70 bg-background/95 p-1 shadow-lg">
+                    {['👍', '🎉', '🙏', '🔥', '✨', '👀', '🚀', '💡'].map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          insertAtCursor(emoji);
+                          setEmojiOpen(false);
+                        }}
+                        className="grid h-9 w-9 place-items-center rounded-lg text-lg hover:bg-surface/70"
+                        aria-label={`Insertar ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Mencionar agente"
+                  aria-expanded={mentionOpen}
+                  onClick={() => {
+                    setMentionOpen((value) => !value);
+                    setEmojiOpen(false);
+                  }}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-surface/70 hover:text-foreground"
+                >
+                  <AtSign size={15} aria-hidden />
+                </button>
+                {mentionOpen && (
+                  <div className="absolute bottom-full left-0 z-30 mb-2 w-56 rounded-xl border border-border/70 bg-background/95 p-1 shadow-lg">
+                    {agents.map((agent) => (
+                      <button
+                        key={agent.agentKey}
+                        type="button"
+                        onClick={() => {
+                          insertAtCursor(`@${agent.name} `);
+                          setMentionOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface/70"
+                      >
+                        <span className="truncate text-foreground">{agent.name}</span>
+                        <span className="ml-auto truncate text-[10px] text-muted-foreground">{agent.role}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <select
+                value={model}
+                onChange={(event) => setModel(event.target.value as ModelChoice)}
+                aria-label="Proveedor de inferencia"
+                title="Proveedor de inferencia"
+                className="ml-1 rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[10px] text-foreground"
+              >
+                <option value="auto">Auto</option>
+                <option value="openai">OpenAI-compatible</option>
+                <option value="venice">Venice</option>
+                <option value="codex">Codex (bridge)</option>
+                <option value="opus">Opus (bridge)</option>
+                {process.env.NODE_ENV !== 'production' && <option value="mock">Mock (dev)</option>}
+              </select>
+
+              <span className="ml-auto pr-1 text-[10px] tabular-nums text-muted-foreground">
+                {input.length.toLocaleString()}
+              </span>
+
+              {sending ? (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  aria-label="Dejar de esperar la respuesta"
+                  title="Dejar de esperar (el agente puede continuar)"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-neutral-line bg-neutral-soft text-neutral-text transition-colors hover:opacity-80"
+                >
+                  <Square size={13} aria-hidden />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage()}
+                  disabled={!input.trim() && attachments.length === 0}
+                  aria-label="Enviar mensaje"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-brand/40 bg-brand/20 text-brand transition-colors hover:bg-brand/30 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <Send size={15} aria-hidden />
+                </button>
+              )}
+            </div>
           </div>
+
+          {composerNotice && (
+            <p className="mt-1.5 rounded-lg border border-approval-line bg-approval-soft px-2 py-1 text-[11px] text-approval-text">
+              {composerNotice}
+            </p>
+          )}
+
           <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-muted-foreground">
             <span>
               {sending
@@ -833,6 +1130,7 @@ export default function OfficeAgentChat({
           </div>
         </div>
       </div>
+
     </GlassPanel>
   );
 }
