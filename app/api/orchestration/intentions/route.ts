@@ -1,7 +1,8 @@
 import { forbiddenResponse, orgRequiredResponse, readActiveOrg, sessionBelongsToOrg } from '@/src/lib/orgSession';
 import { NextResponse } from 'next/server';
 import { getSessionIntentions } from '@/src/lib/convexServer';
-import { errorResponse, guardRequest, isSafeId } from '@/src/lib/swarmyServer';
+import { getClientIp, hitRateLimit } from '@/src/lib/apiSecurity';
+import { errorResponse, isSafeId } from '@/src/lib/swarmyServer';
 
 /**
  * GET /api/orchestration/intentions?sessionId=
@@ -10,9 +11,6 @@ import { errorResponse, guardRequest, isSafeId } from '@/src/lib/swarmyServer';
  * reutiliza la autenticación del dashboard.
  */
 export async function GET(req: Request) {
-  const denied = guardRequest(req, 'intentions', 120);
-  if (denied) return denied;
-
   try {
     const sessionId = new URL(req.url).searchParams.get('sessionId')?.trim();
     if (!isSafeId(sessionId)) {
@@ -24,6 +22,9 @@ export async function GET(req: Request) {
 
     const org = readActiveOrg(req);
     if (!org) return orgRequiredResponse();
+    if (hitRateLimit(`orbit:intentions:${getClientIp(req)}`, 120)) {
+      return NextResponse.json({ ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit' } }, { status: 429 });
+    }
     if (!(await sessionBelongsToOrg(sessionId, org.organizationId))) return forbiddenResponse();
 
     const intentions = await getSessionIntentions({ sessionId });

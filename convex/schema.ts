@@ -529,6 +529,8 @@ export default defineSchema({
     attempt: v.optional(v.number()),
     /** Organización dueña (F4): aísla actividades entre organizaciones. */
     organizationId: v.optional(v.id('organizations')),
+    /** Sesión que pidió la actividad (Office la usa para resúmenes). */
+    sessionId: v.optional(v.id('orchestrationSessions')),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
     .index("by_tenant_status", ["tenantId", "status"])

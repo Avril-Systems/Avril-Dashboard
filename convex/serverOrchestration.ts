@@ -887,6 +887,7 @@ export const assignHarnessActivity = mutation({
     createdBy: v.optional(v.string()),
     runId: v.optional(v.string()),
     organizationId: v.optional(v.id('organizations')),
+    sessionId: v.optional(v.id('orchestrationSessions')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -926,6 +927,7 @@ export const assignHarnessActivity = mutation({
       createdAt: nowIso,
       updatedAt: nowIso,
       ...(args.organizationId ? { organizationId: args.organizationId } : {}),
+      ...(args.sessionId ? { sessionId: args.sessionId } : {}),
     });
 
     await ctx.db.insert("orchestratorEvents", {
@@ -1249,6 +1251,7 @@ export const listHarnessActivities = query({
     includeResult: v.optional(v.boolean()),
     limit: v.optional(v.number()),
     organizationId: v.optional(v.id('organizations')),
+    sessionId: v.optional(v.id('orchestrationSessions')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -1298,6 +1301,8 @@ export const listHarnessActivities = query({
     }
 
     return rows
+      .filter((row) => (args.organizationId ? String(row.organizationId ?? '') === String(args.organizationId) : true))
+      .filter((row) => (args.sessionId ? String(row.sessionId ?? '') === String(args.sessionId) : true))
       .filter((row) => (args.harnessType ? row.harnessType === args.harnessType : true))
       .filter((row) => (args.status ? row.status === args.status : true))
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))

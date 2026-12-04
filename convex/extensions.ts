@@ -525,6 +525,7 @@ export const enqueueExtensionInvocationServer = mutation({
       input,
       status: 'queued',
       organizationId,
+      sessionId: args.sessionId,
       createdBy: args.actorAddress.toLowerCase().slice(0, 80),
       createdAt: nowIso,
       updatedAt: nowIso,

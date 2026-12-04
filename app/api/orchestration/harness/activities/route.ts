@@ -1,4 +1,4 @@
-import { forbiddenResponse, orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
+import { forbiddenResponse, orgRequiredResponse, readActiveOrg, sessionBelongsToOrg } from '@/src/lib/orgSession';
 import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, rejectLargePayload } from '@/src/lib/apiSecurity';
 import { isHarnessType } from '@/convex/lib/harnessActivities';
@@ -30,6 +30,7 @@ export async function GET(req: Request) {
     const runId = params.get('runId')?.trim() || undefined;
     const harnessType = params.get('harnessType')?.trim() || undefined;
     const status = params.get('status')?.trim() || undefined;
+    const sessionId = params.get('sessionId')?.trim() || undefined;
     const includeResult = params.get('includeResult') === 'true';
     const limitRaw = Number(params.get('limit') ?? '50');
     const limit = Number.isFinite(limitRaw) ? limitRaw : 50;
@@ -44,8 +45,11 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'status inválido' } }, { status: 400 });
     }
 
+    if (sessionId && !(await sessionBelongsToOrg(sessionId, org.organizationId))) return forbiddenResponse();
+
     const activities = await listTenantActivities({
       organizationId: org.organizationId,
+      sessionId,
       runId,
       harnessType,
       status: status as HarnessActivityRow['status'] | undefined,
@@ -59,6 +63,7 @@ export async function GET(req: Request) {
 }
 
 type AssignBody = {
+  sessionId?: unknown;
   harnessType?: unknown;
   activity?: unknown;
   title?: unknown;
@@ -84,6 +89,7 @@ export async function POST(req: Request) {
 
     const assigned = await assignHarnessActivity({
       organizationId: org.organizationId,
+      sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
       harnessType: normalized.harnessType as HarnessType,
       activity: body.activity as string,
       title: title || undefined,

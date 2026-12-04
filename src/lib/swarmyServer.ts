@@ -182,6 +182,7 @@ export type HarnessActivityRow = {
 
 export async function listTenantActivities(input: {
   organizationId?: string;
+  sessionId?: string;
   runId?: string;
   harnessType?: string;
   status?: HarnessActivityRow['status'];
@@ -194,6 +195,7 @@ export async function listTenantActivities(input: {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
     ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     ...(input.runId ? { runId: input.runId } : {}),
     ...(input.harnessType ? { harnessType: input.harnessType } : {}),
     ...(input.status ? { status: input.status } : {}),
@@ -219,6 +221,7 @@ export async function listRunActivities(runId: string): Promise<HarnessActivityR
 
 export async function assignHarnessActivity(input: {
   organizationId?: string;
+  sessionId?: string;
   harnessType: string;
   activity: string;
   title?: string;
@@ -232,6 +235,7 @@ export async function assignHarnessActivity(input: {
     tenantId: c.tenantId,
     workspaceId: c.workspaceId,
     ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     harnessType: input.harnessType,
     activity: input.activity,
     title: input.title,

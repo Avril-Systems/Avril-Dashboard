@@ -528,6 +528,7 @@ export async function executeConfirmedAgentTool(
         const normalized = normalizeActivityInput(harnessType, activity, call.args.input ?? {});
         const assigned = await assignHarnessActivity({
           organizationId: context.organizationId ?? undefined,
+          sessionId: context.sessionId,
           harnessType: normalized.harnessType,
           activity: activity as string,
           title: title || undefined,
