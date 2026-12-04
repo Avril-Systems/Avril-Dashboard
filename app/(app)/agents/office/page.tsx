@@ -26,6 +26,7 @@ const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
 type Session = {
   _id: string;
+  organizationId?: string;
   chatId?: string;
   companyName?: string;
   chatTitle?: string;
@@ -715,7 +716,12 @@ useEffect(() => {
         </p>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+      <div
+        className={cn(
+          'min-h-0 flex-1',
+          view === 'chat' ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'
+        )}
+      >
         {view === 'office' && (
           <div className="space-y-4 p-4 md:p-5">
             {/* 1. Dirección estratégica */}
@@ -1175,7 +1181,7 @@ useEffect(() => {
         )}
 
         {view === 'chat' && (
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 md:p-6">
+          <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-2 p-3 md:p-4">
             <div className="flex items-center justify-between gap-2">
               <h4 className={cn(avrilTypography.card, 'text-sm')}>Chat de la sesión</h4>
               <span className="text-[11px] text-muted-foreground">Orquestador y agentes</span>
@@ -1197,7 +1203,7 @@ useEffect(() => {
                 {intentions?.strategic?.trim() ? 'Ver en Office' : 'Definir en Office'}
               </button>
             </div>
-            <div id="office-agent-chat" className="min-h-[520px]">
+            <div id="office-agent-chat" className="min-h-0 flex-1">
               <OfficeAgentChat
                 agents={agents.map((a) => ({
                   agentKey: a.agentKey,
@@ -1209,6 +1215,7 @@ useEffect(() => {
                 selectedAgentKey={selectedAgentKey}
                 onSelectAgent={setSelectedAgentKey}
                 draft={chatDraft ?? intentionPrompt}
+                draftScope={`${session?.organizationId ?? 'org'}:${sessionId}`}
               />
             </div>
           </div>

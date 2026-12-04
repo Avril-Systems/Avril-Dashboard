@@ -1,19 +1,20 @@
 'use client';
 
 /**
- * Chat 1:1 con un agente del Agent Office (S01).
+ * Chat 1:1 con un agente del Agent Office (F05.2 · Chat Experience).
  *
- * Cambios frente a la versión anterior:
- *   - Deja de mandar todo al hilo del fundador con el prefijo "[Directed to …]".
- *   - Cada agente tiene SU chat en Convex (`kind='agent'`, ligado a sessionId + agentKey).
- *   - El historial se lee del servidor (sobrevive a recargas y a cambiar de agente).
- *   - El system prompt lo elige el servidor: persona del agente, no el arquitecto de Avril.
+ * Contratos intactos: `/api/orchestration/agent-chat` para el historial,
+ * `/api/chat/respond` para enviar, confirmar o cancelar propuestas.
  *
- * La UI no inventa historial: muestra lo persistido y, mientras se espera la
- * respuesta, solo el mensaje optimista propio.
+ * UI: compositor con textarea autoajustable (2–10 líneas), scroll pegado al
+ * fondo con botón de regreso, borradores aislados por workspace/sesión/agente,
+ * copia de mensajes y bloques de código, y estados explícitos.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import TextareaAutosize from 'react-textarea-autosize';
+import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
+import { ArrowDown, Check, Copy, Send } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { cn } from '@/lib/utils';
 import ReactMarkdown from 'react-markdown';
@@ -80,6 +81,138 @@ type ModelChoice = 'auto' | 'openai' | 'venice' | 'codex' | 'opus' | 'mock';
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 const POLL_MS = 4000;
 const MODEL_STORAGE_KEY = 'avril-dashboard:agent-model';
+const DRAFT_PREFIX = 'avril-dashboard:chat-draft:v1';
+
+function draftKey(scope: string, agentKey: string) {
+  return `${DRAFT_PREFIX}:${scope}:${agentKey}`;
+}
+
+function readDraft(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(key: string, text: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (text.trim()) window.localStorage.setItem(key, text);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // ignore quota
+  }
+}
+
+/** Extrae el texto plano de un bloque de código para poder copiarlo. */
+function textOf(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node && typeof node === 'object' && 'props' in node) {
+    return textOf((node as { props?: { children?: React.ReactNode } }).props?.children);
+  }
+  return '';
+}
+
+function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      aria-label={copied ? 'Copiado' : label}
+      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/30 px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+    >
+      {copied ? <Check size={10} aria-hidden /> : <Copy size={10} aria-hidden />}
+      {copied ? 'Copiado' : label}
+    </button>
+  );
+}
+
+function CodeBlock({ children }: { children: React.ReactNode }) {
+  const code = textOf(children);
+  return (
+    <div className="group relative my-2">
+      <div className="absolute right-1.5 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <CopyButton text={code} />
+      </div>
+      <pre className="overflow-x-auto rounded-lg border border-white/10 bg-black/50 p-3 text-[12px] leading-relaxed">
+        {children}
+      </pre>
+    </div>
+  );
+}
+
+function MarkdownBody({ content }: { content: string }) {
+  return (
+    <div className="chat-markdown min-w-0 break-words text-sm leading-relaxed">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        rehypePlugins={[rehypeSanitize]}
+        components={{
+          a: (props) => (
+            <a
+              {...props}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand underline underline-offset-2 hover:opacity-80"
+            />
+          ),
+          table: (props) => (
+            <div className="my-2 overflow-x-auto rounded-lg border border-white/10">
+              <table {...props} className="w-full border-collapse text-xs" />
+            </div>
+          ),
+          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+          code: ({ children, className, ...rest }) => (
+            <code {...rest} className={cn('break-words rounded bg-white/5 px-1 py-0.5 font-mono text-[12px]', className)}>
+              {children}
+            </code>
+          ),
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+/** Al entrar a un hilo (o cambiar de agente) se muestran los mensajes recientes. */
+function JumpToLatest({ agentKey, ready }: { agentKey: string; ready: boolean }) {
+  const { scrollToBottom } = useStickToBottomContext();
+  useEffect(() => {
+    if (!ready) return;
+    // Varios intentos cortos: el alto final depende de fuentes y markdown.
+    const timers = [120, 350, 750].map((delay) =>
+      window.setTimeout(() => void scrollToBottom('instant'), delay)
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [agentKey, ready, scrollToBottom]);
+  return null;
+}
+
+function ScrollDownButton() {
+  const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  if (isAtBottom) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void scrollToBottom('smooth')}
+      aria-label="Ir al último mensaje"
+      className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-white/15 bg-background/90 p-2 text-foreground shadow-lg backdrop-blur transition-colors hover:bg-surface motion-reduce:transition-none"
+    >
+      <ArrowDown size={14} aria-hidden />
+    </button>
+  );
+}
 
 export default function OfficeAgentChat({
   agents,
@@ -87,57 +220,38 @@ export default function OfficeAgentChat({
   selectedAgentKey,
   onSelectAgent,
   draft,
+  draftScope = 'default',
 }: {
   agents: AgentOption[];
   sessionId: string;
   selectedAgentKey: string | null;
   onSelectAgent: (key: string) => void;
-  /** Texto inicial sugerido (p. ej., tras definir la intención). */
   draft?: string | null;
+  /** Aísla borradores por workspace (la página pasa `org:session`). */
+  draftScope?: string;
 }) {
   const [messages, setMessages] = useState<ServerMessage[]>([]);
   const [chatId, setChatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // El borrador se toma como valor inicial (el chat se monta al entrar a la
-  // pestaña) y también se sincroniza si llega después.
-  const [input, setInput] = useState(() => {
-    if (draft) return draft.trim();
-    if (typeof window !== 'undefined') {
-      const stored = window.sessionStorage.getItem('avril:office:chat-draft');
-      if (stored) return stored;
-    }
-    return '';
-  });
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('avril:office:chat-draft');
-    }
-  }, []);
-
-  useEffect(() => {
-    if (draft) setInput(draft);
-  }, [draft]);
+  const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [model, setModel] = useState<ModelChoice>('auto');
   const [pending, setPending] = useState<PendingMessage | null>(null);
-  /** Propuesta de acción real pendiente de confirmación (S02b). */
   const [proposal, setProposal] = useState<ToolProposal | null>(null);
-  /** Tool de lectura usada en el último turno (señal visual; no se persiste en S02a). */
   const [toolNote, setToolNote] = useState<string | null>(null);
-  /** Traza persistida de tools del orquestador (S03). */
   const [toolCalls, setToolCalls] = useState<ServerToolCall[]>([]);
   const [selectorOpen, setSelectorOpen] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  /** Solo auto-scroll si el usuario está cerca del final; si sube a leer, no lo bajamos. */
-  const isAtBottomRef = useRef(true);
+  const sendingRef = useRef(false);
 
-  const activeAgent = agents.find((a) => a.agentKey === selectedAgentKey) ?? agents[0] ?? null;
+  const activeAgent = agents.find((agent) => agent.agentKey === selectedAgentKey) ?? agents[0] ?? null;
   const activeAgentKey = activeAgent?.agentKey ?? null;
-  /** Evita que una respuesta lenta de otro agente pise el hilo activo. */
   const activeAgentKeyRef = useRef<string | null>(activeAgentKey);
+  const currentDraftKey = activeAgentKey ? draftKey(draftScope, activeAgentKey) : null;
+  const starterDraft = activeAgent?.role === 'orchestrator' ? draft ?? null : null;
+  /** En pantallas táctiles Enter no envía: se usa el botón. */
+  const coarsePointer = useRef(false);
 
   const authHeaders = useMemo<Record<string, string>>(() => {
     const headers: Record<string, string> = {};
@@ -146,16 +260,14 @@ export default function OfficeAgentChat({
   }, []);
 
   useEffect(() => {
+    coarsePointer.current =
+      typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  }, []);
+
+  useEffect(() => {
     try {
       const saved = window.localStorage.getItem(MODEL_STORAGE_KEY);
-      if (
-        saved === 'auto' ||
-        saved === 'openai' ||
-        saved === 'venice' ||
-        saved === 'codex' ||
-        saved === 'opus' ||
-        saved === 'mock'
-      ) {
+      if (saved === 'auto' || saved === 'openai' || saved === 'venice' || saved === 'codex' || saved === 'opus' || saved === 'mock') {
         setModel(saved);
       }
     } catch {
@@ -171,11 +283,11 @@ export default function OfficeAgentChat({
     }
   }, [model]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<ServerMessage[]> => {
     if (!sessionId || !activeAgentKey) {
       setMessages([]);
       setChatId(null);
-      return;
+      return [];
     }
     const requestedAgentKey = activeAgentKey;
     const query = new URLSearchParams({ sessionId, agentKey: activeAgentKey });
@@ -186,42 +298,44 @@ export default function OfficeAgentChat({
         headers: authHeaders,
       });
       const data = await res.json().catch(() => ({}));
-      if (activeAgentKeyRef.current !== requestedAgentKey) return;
+      if (activeAgentKeyRef.current !== requestedAgentKey) return [];
       if (!res.ok || data?.ok === false) {
         if (res.status === 404) {
-          // El agente aún no está registrado en la sesión: sin historial, sin error ruidoso.
           setMessages([]);
           setChatId(null);
           setError(null);
-          return;
+          return [];
         }
         setError(data?.error?.message ?? `No se pudo cargar la conversación (HTTP ${res.status}).`);
-        return;
+        return [];
       }
       setError(null);
       setChatId(typeof data.chatId === 'string' ? data.chatId : null);
-      setMessages(Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : []);
+      const rows = Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : [];
+      setMessages(rows);
       setToolCalls(Array.isArray(data.toolCalls) ? (data.toolCalls as ServerToolCall[]) : []);
-      const pending = Array.isArray(data.proposals) ? (data.proposals as ServerProposal[]) : [];
+      const proposals = Array.isArray(data.proposals) ? (data.proposals as ServerProposal[]) : [];
       setProposal((current) =>
         current ??
-        (pending[0]
+        (proposals[0]
           ? {
-              id: pending[0]._id,
-              tool: pending[0].tool,
-              arguments: (pending[0].args ?? {}) as Record<string, unknown>,
-              summary: pending[0].summary,
-              expiresAt: pending[0].expiresAt,
+              id: proposals[0]._id,
+              tool: proposals[0].tool,
+              arguments: (proposals[0].args ?? {}) as Record<string, unknown>,
+              summary: proposals[0].summary,
+              expiresAt: proposals[0].expiresAt,
             }
           : null)
       );
+      return rows;
     } catch (err) {
-      if (activeAgentKeyRef.current !== requestedAgentKey) return;
+      if (activeAgentKeyRef.current !== requestedAgentKey) return [];
       setError(err instanceof Error ? err.message : 'No se pudo cargar la conversación.');
+      return [];
     }
   }, [sessionId, activeAgentKey, authHeaders]);
 
-  // Cambio de agente = otro hilo: se limpia el estado local y se relee del servidor.
+  // Cambio de agente = otro hilo y otro borrador.
   useEffect(() => {
     activeAgentKeyRef.current = activeAgentKey;
     setMessages([]);
@@ -231,6 +345,7 @@ export default function OfficeAgentChat({
     setToolNote(null);
     setToolCalls([]);
     setProposal(null);
+    setSelectorOpen(false);
     if (!activeAgentKey) return;
 
     setLoading(true);
@@ -239,40 +354,44 @@ export default function OfficeAgentChat({
     return () => clearInterval(id);
   }, [activeAgentKey, load]);
 
-  // El mensaje optimista desaparece cuando el servidor ya lo persistió (mismo texto, reciente).
+  // Borrador: se lee al entrar y se guarda al escribir.
+  useEffect(() => {
+    if (!currentDraftKey) {
+      setInput('');
+      return;
+    }
+    const stored = readDraft(currentDraftKey);
+    setInput(stored ?? starterDraft ?? '');
+    // Solo al cambiar de hilo: no pisar lo que el usuario escribe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentDraftKey]);
+
+  useEffect(() => {
+    if (!starterDraft) return;
+    setInput((current) => (current.trim() ? current : starterDraft));
+  }, [starterDraft]);
+
+  useEffect(() => {
+    if (!currentDraftKey) return;
+    writeDraft(currentDraftKey, input);
+  }, [input, currentDraftKey]);
+
+  // El mensaje optimista desaparece cuando el servidor ya lo persistió.
   useEffect(() => {
     if (!pending) return;
-    const persisted = messages.some((m) => {
-      if (m.authorType !== 'human') return false;
-      if (m.content.trim() !== pending.content) return false;
-      const at = Date.parse(m.createdAt);
+    const persisted = messages.some((message) => {
+      if (message.authorType !== 'human') return false;
+      if (message.content.trim() !== pending.content) return false;
+      const at = Date.parse(message.createdAt);
       return !Number.isFinite(at) || at >= pending.at - 5000;
     });
     if (persisted) setPending(null);
   }, [messages, pending]);
 
-  useEffect(() => {
-    if (!isAtBottomRef.current) return;
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, pending, sending]);
-
-  useEffect(() => {
-    isAtBottomRef.current = true;
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-    inputRef.current?.focus();
-  }, [activeAgentKey]);
-
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    isAtBottomRef.current = distanceFromBottom < 80;
-  };
-
   const sendMessage = useCallback(async () => {
     const text = input.trim();
-    if (!text || !activeAgent || !sessionId || sending) return;
-
+    if (!text || !activeAgent || !sessionId || sendingRef.current) return;
+    sendingRef.current = true;
     const startedAt = Date.now();
     setInput('');
     setSending(true);
@@ -280,34 +399,48 @@ export default function OfficeAgentChat({
     setToolNote(null);
     setProposal(null);
     setPending({ content: text, at: startedAt });
+    if (currentDraftKey) writeDraft(currentDraftKey, '');
 
     try {
       const res = await fetch('/api/chat/respond', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({
-          sessionId,
-          agentKey: activeAgent.agentKey,
-          message: text,
-          model,
-        }),
+        body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, message: text, model }),
       });
       const data = await res.json().catch(() => ({}));
+
       if (!res.ok || data?.ok === false) {
-        setError(data?.error?.message ?? `No se pudo contactar a ${activeAgent.name} (HTTP ${res.status}).`);
+        // ¿Se guardó el mensaje aunque fallara la respuesta? Evita reenviar y duplicar.
+        const rows = await load();
+        const persisted = rows.some(
+          (message) =>
+            message.authorType === 'human' &&
+            message.content.trim() === text &&
+            Date.parse(message.createdAt) >= startedAt - 5000
+        );
+        if (persisted) {
+          setError('El mensaje se guardó, pero la respuesta falló. Revisa el hilo antes de reenviar.');
+        } else {
+          setInput((current) => {
+            if (current.trim()) return current;
+            if (currentDraftKey) writeDraft(currentDraftKey, text);
+            return text;
+          });
+          setError(
+            res.status >= 500
+              ? 'No se pudo confirmar el envío. Tu texto sigue aquí para reintentar.'
+              : data?.error?.message ?? `No se pudo enviar (HTTP ${res.status}). Tu texto sigue aquí.`
+          );
+        }
         setPending(null);
         return;
       }
+
       if (typeof data.chatId === 'string') setChatId(data.chatId);
 
       const rawProposal = data?.proposal;
-      if (
-        data?.requiresConfirmation === true &&
-        rawProposal &&
-        typeof rawProposal.id === 'string' &&
-        typeof rawProposal.tool === 'string'
-      ) {
+      if (data?.requiresConfirmation === true && rawProposal && typeof rawProposal.id === 'string' && typeof rawProposal.tool === 'string') {
         setProposal({
           id: rawProposal.id,
           tool: rawProposal.tool,
@@ -315,13 +448,9 @@ export default function OfficeAgentChat({
           summary: typeof rawProposal.summary === 'string' ? rawProposal.summary : '',
           ...(typeof rawProposal.expiresAt === 'number' ? { expiresAt: rawProposal.expiresAt } : {}),
         });
-      } else {
-        setProposal(null);
       }
 
-      const calls = Array.isArray(data?.toolCalls)
-        ? (data.toolCalls as Array<{ tool?: string; ok?: boolean }>)
-        : [];
+      const calls = Array.isArray(data?.toolCalls) ? (data.toolCalls as Array<{ tool?: string; ok?: boolean }>) : [];
       if (calls.length) {
         setToolNote(
           `Herramienta${calls.length > 1 ? 's' : ''}: ${calls
@@ -329,15 +458,33 @@ export default function OfficeAgentChat({
             .join(', ')}`
         );
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Request failed.');
+    } catch {
+      // Red caída: puede haberse persistido o no. Se comprueba antes de restaurar.
+      const rows = await load().catch(() => [] as ServerMessage[]);
+      const persisted = rows.some(
+        (message) =>
+          message.authorType === 'human' &&
+          message.content.trim() === text &&
+          Date.parse(message.createdAt) >= startedAt - 5000
+      );
+      if (!persisted) {
+        setInput((current) => {
+          if (current.trim()) return current;
+          if (currentDraftKey) writeDraft(currentDraftKey, text);
+          return text;
+        });
+        setError('Error de conexión: el mensaje no se envió. Tu texto sigue aquí para reintentar.');
+      } else {
+        setError('El mensaje se guardó, pero la conexión falló antes de la respuesta.');
+      }
       setPending(null);
     } finally {
+      sendingRef.current = false;
       setSending(false);
       void load();
       inputRef.current?.focus();
     }
-  }, [input, activeAgent, sessionId, sending, authHeaders, load, model]);
+  }, [input, activeAgent, sessionId, authHeaders, load, model, currentDraftKey]);
 
   const confirmProposal = useCallback(async () => {
     if (!proposal || !activeAgent || !sessionId || sending) return;
@@ -348,11 +495,7 @@ export default function OfficeAgentChat({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({
-          sessionId,
-          agentKey: activeAgent.agentKey,
-          confirmProposalId: proposal.id,
-        }),
+        body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, confirmProposalId: proposal.id }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.ok === false) {
@@ -384,11 +527,7 @@ export default function OfficeAgentChat({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({
-          sessionId,
-          agentKey: activeAgent.agentKey,
-          cancelProposalId: proposal.id,
-        }),
+        body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, cancelProposalId: proposal.id }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.ok === false) {
@@ -405,17 +544,21 @@ export default function OfficeAgentChat({
     }
   }, [proposal, activeAgent, sessionId, sending, authHeaders, load]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      void sendMessage();
-    }
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    if (event.nativeEvent.isComposing) return; // IME
+    if (coarsePointer.current) return; // móvil: Enter = salto de línea
+    event.preventDefault();
+    void sendMessage();
   };
 
   const visibleMessages = useMemo(() => {
     if (!pending) return messages;
     const alreadyThere = messages.some(
-      (m) => m.authorType === 'human' && m.content.trim() === pending.content && Date.parse(m.createdAt) >= pending.at - 5000,
+      (message) =>
+        message.authorType === 'human' &&
+        message.content.trim() === pending.content &&
+        Date.parse(message.createdAt) >= pending.at - 5000
     );
     if (alreadyThere) return messages;
     return [
@@ -432,90 +575,90 @@ export default function OfficeAgentChat({
 
   if (!activeAgent) {
     return (
-      <GlassPanel className="flex h-[280px] items-center justify-center p-4 xl:h-[320px]">
-        <p className="text-xs text-muted-foreground">No agents available to chat with.</p>
+      <GlassPanel className="flex h-full min-h-[200px] items-center justify-center p-6">
+        <p className="text-xs text-muted-foreground">No hay agentes en esta sesión todavía.</p>
       </GlassPanel>
     );
   }
 
   return (
-    <GlassPanel className="flex h-[320px] flex-col overflow-hidden xl:h-[360px]">
-      {/* Agent selector bar */}
-      <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
-        <div className="relative flex-1">
-          <button
-            type="button"
-            onClick={() => setSelectorOpen((v) => !v)}
-            className="flex w-full items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-3 py-1.5 text-left transition-colors hover:border-brand/30 hover:bg-surface/60"
-          >
-            <span className="inline-block h-2 w-2 flex-shrink-0 rounded-full bg-emerald-400" />
-            <span className="truncate font-heading text-sm font-medium text-foreground">{activeAgent.name}</span>
-            <span className="truncate text-[11px] text-muted-foreground">{activeAgent.role}</span>
-            <svg
-              className={`ml-auto h-3.5 w-3.5 text-slate-400 transition-transform ${selectorOpen ? 'rotate-180' : ''}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
+    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden">
+      {/* Cabecera compacta: identidad + selector + modelo */}
+      <div className="relative flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setSelectorOpen((value) => !value)}
+          aria-expanded={selectorOpen}
+          aria-haspopup="listbox"
+          className="flex min-w-0 items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-1.5 text-left transition-colors hover:border-brand/40"
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-active" aria-hidden />
+          <span className="truncate font-heading text-sm text-foreground">{activeAgent.name}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{activeAgent.role}</span>
+          <span className="ml-1 shrink-0 rounded-full border border-neutral-line bg-neutral-soft px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-neutral-text">
+            {activeAgent.status}
+          </span>
+        </button>
 
-          {selectorOpen && (
-            <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-[200px] overflow-y-auto rounded-lg border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl">
-              {agents.map((ag) => (
-                <button
-                  key={ag.agentKey}
-                  type="button"
-                  onClick={() => {
-                    onSelectAgent(ag.agentKey);
-                    setSelectorOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-surface/60',
-                    ag.agentKey === activeAgent.agentKey && 'bg-brand/10'
-                  )}
-                >
-                  <span className="inline-block h-2 w-2 flex-shrink-0 rounded-full bg-emerald-400" />
-                  <span className="truncate text-sm text-foreground">{ag.name}</span>
-                  <span className="ml-auto truncate text-[10px] text-muted-foreground">{ag.role}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <span className="flex-shrink-0 text-[10px] text-muted-foreground">
-          {visibleMessages.length} msg{visibleMessages.length !== 1 ? 's' : ''}
-          {chatId ? '' : ' · sin hilo'}
+        <span className="text-[10px] text-muted-foreground">
+          {visibleMessages.length} msg{visibleMessages.length === 1 ? '' : 's'}
         </span>
 
-        <select
-          value={model}
-          onChange={(e) => setModel(e.target.value as ModelChoice)}
-          title="Auto usa el proveedor genérico OpenAI-compatible si está configurado"
-          className="flex-shrink-0 rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[11px] text-foreground"
-        >
-          <option value="auto">Auto</option>
-          <option value="openai">OpenAI-compatible</option>
-          <option value="venice">Venice</option>
-          <option value="codex">Codex (bridge)</option>
-          <option value="opus">Opus (bridge)</option>
-          {process.env.NODE_ENV !== 'production' && <option value="mock">Mock (solo dev)</option>}
-        </select>
+        <div className="ml-auto flex items-center gap-2">
+          <select
+            value={model}
+            onChange={(event) => setModel(event.target.value as ModelChoice)}
+            title="Proveedor de inferencia"
+            aria-label="Proveedor de inferencia"
+            className="rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[11px] text-foreground"
+          >
+            <option value="auto">Auto</option>
+            <option value="openai">OpenAI-compatible</option>
+            <option value="venice">Venice</option>
+            <option value="codex">Codex (bridge)</option>
+            <option value="opus">Opus (bridge)</option>
+            {process.env.NODE_ENV !== 'production' && <option value="mock">Mock (solo dev)</option>}
+          </select>
+        </div>
+
+        {selectorOpen && (
+          <div
+            role="listbox"
+            className="absolute left-3 top-full z-20 mt-1 max-h-64 w-72 max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-xl border border-border/70 bg-background/95 p-1 shadow-2xl backdrop-blur-xl"
+          >
+            {agents.map((agent) => (
+              <button
+                key={agent.agentKey}
+                type="button"
+                role="option"
+                aria-selected={agent.agentKey === activeAgent.agentKey}
+                onClick={() => {
+                  onSelectAgent(agent.agentKey);
+                  setSelectorOpen(false);
+                }}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface/70',
+                  agent.agentKey === activeAgent.agentKey && 'bg-brand/10'
+                )}
+              >
+                <span className="truncate text-sm text-foreground">{agent.name}</span>
+                <span className="ml-auto truncate text-[10px] text-muted-foreground">{agent.role}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {error && (
-        <p className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-1.5 text-[11px] text-rose-300">{error}</p>
-      )}
-      {toolNote && (
-        <p className="border-b border-border/40 bg-background/20 px-4 py-1 text-[10px] text-muted-foreground">
-          🔧 {toolNote}
+        <p role="alert" className="border-b border-danger-line bg-danger-soft px-3 py-1.5 text-[11px] text-danger-text">
+          {error}
         </p>
       )}
+      {toolNote && (
+        <p className="border-b border-border/40 bg-background/20 px-3 py-1 text-[10px] text-muted-foreground">{toolNote}</p>
+      )}
       {toolCalls.length > 0 && (
-        <details className="border-b border-border/40 bg-background/20 px-4 py-1.5">
+        <details className="border-b border-border/40 bg-background/20 px-3 py-1.5">
           <summary className="cursor-pointer select-none text-[10px] text-muted-foreground">
             Traza del orquestador · {toolCalls.length}
           </summary>
@@ -523,113 +666,117 @@ export default function OfficeAgentChat({
             {toolCalls.slice(0, 10).map((call) => (
               <li key={call._id} className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                 <span className="font-mono text-foreground/80">{call.tool}</span>
-                <span className={call.ok ? 'text-emerald-300' : 'text-rose-300'}>{call.ok ? 'ok' : 'error'}</span>
+                <span className={call.ok ? 'text-success-text' : 'text-danger-text'}>{call.ok ? 'ok' : 'error'}</span>
                 <span>{new Date(call.createdAt).toLocaleTimeString()}</span>
                 {call.runId && (
-                  <a
-                    href={`/agents/swarmy?runId=${encodeURIComponent(call.runId)}`}
-                    className="text-brand hover:underline"
-                  >
+                  <a href={`/agents/swarmy?runId=${encodeURIComponent(call.runId)}`} className="text-brand hover:underline">
                     Ver run
                   </a>
                 )}
-                {call.error && <span className="text-rose-300/80">{call.error.slice(0, 100)}</span>}
+                {call.error && <span className="text-danger-text/80">{call.error.slice(0, 100)}</span>}
               </li>
             ))}
           </ul>
         </details>
       )}
 
-      {/* Messages */}
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-        {visibleMessages.length === 0 && (
-          <div className="flex h-full items-center justify-center">
-            <div className="space-y-1 text-center">
-              <p className="text-xs text-muted-foreground">
-                {loading ? 'Cargando conversación…' : `Send a message to ${activeAgent.name}`}
-              </p>
-              <p className="text-[10px] text-muted-foreground/70">
-                Hilo independiente por agente, persistido en Convex. La ejecución real se asigna en Runs.
-              </p>
-            </div>
-          </div>
-        )}
-        {visibleMessages.map((msg) => {
-          const isHuman = msg.authorType === 'human';
-          const authorName =
-            !isHuman && msg.authorId === activeAgent.agentKey ? activeAgent.name : msg.authorId || activeAgent.name;
-          return (
-            <div key={msg._id} className={`flex ${isHuman ? 'justify-end' : 'justify-start'}`}>
-              <div
-                className={cn(
-                  'max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed',
-                  isHuman
-                    ? 'border border-brand/30 bg-brand/15 text-foreground'
-                    : 'border border-border/60 bg-background/40 text-foreground/90'
-                )}
-              >
-                {!isHuman && <p className="mb-1 text-[10px] font-medium text-muted-foreground">{authorName}</p>}
-                <div className="chat-markdown break-words">
-                  <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={[rehypeSanitize]}>
-                    {msg.content}
-                  </ReactMarkdown>
+      {/* Conversación con scroll pegado al fondo */}
+      <StickToBottom className="relative min-h-0 flex-1" initial="smooth" resize="smooth">
+        <JumpToLatest agentKey={activeAgentKey ?? ''} ready={!loading && visibleMessages.length > 0} />
+        <StickToBottom.Content className="px-3 py-4 md:px-4">
+          <div className="mx-auto w-full max-w-3xl space-y-4">
+            {visibleMessages.length === 0 && (
+              <div className="flex min-h-[180px] items-center justify-center">
+                <div className="space-y-1 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    {loading ? 'Cargando conversación…' : `Empieza a hablar con ${activeAgent.name}`}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground/80">
+                    Hilo propio por agente, guardado en la sesión. La ejecución real se sigue en Runs.
+                  </p>
                 </div>
-                {!isHuman && msg.meta && (
-                  <details className="mt-1 border-t border-border/40 pt-1 text-[10px] text-muted-foreground">
-                    <summary className="cursor-pointer select-none">
-                      Cómo lo sé · {msg.meta.confidence}
-                    </summary>
-                    <ul className="mt-1 space-y-0.5">
-                      {msg.meta.sources.length > 0 && <li>Fuentes: {msg.meta.sources.join(' · ')}</li>}
-                      {msg.meta.tools.length > 0 && (
-                        <li>
-                          Herramientas:{' '}
-                          {msg.meta.tools.map((tool) => `${tool.tool}${tool.ok ? '' : ' (error)'}`).join(', ')}
-                        </li>
-                      )}
-                      {msg.meta.unknowns.map((unknown) => (
-                        <li key={unknown}>Límite: {unknown}</li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
               </div>
-            </div>
-          );
-        })}
-        {sending && (
-          <div className="flex justify-start">
-            <div className="rounded-xl border border-border/60 bg-background/40 px-3 py-2">
-              <p className="mb-1 text-[10px] font-medium text-muted-foreground">{activeAgent.name}</p>
-              <div className="flex gap-1">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-400" />
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-400 [animation-delay:150ms]" />
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-400 [animation-delay:300ms]" />
+            )}
+
+            {visibleMessages.map((message) => {
+              const isHuman = message.authorType === 'human';
+              const authorName =
+                !isHuman && message.authorId === activeAgent.agentKey ? activeAgent.name : message.authorId || activeAgent.name;
+              return (
+                <div key={message._id} className={cn('group flex flex-col gap-1', isHuman ? 'items-end' : 'items-start')}>
+                  {!isHuman && (
+                    <p className="pl-1 text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{authorName}</p>
+                  )}
+                  <div
+                    className={cn(
+                      'relative max-w-[92%] rounded-2xl border px-3.5 py-2.5 md:max-w-[85%]',
+                      isHuman ? 'border-direction-line bg-direction-soft' : 'border-white/10 bg-surface/70'
+                    )}
+                  >
+                    <MarkdownBody content={message.content} />
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[9px] text-muted-foreground">
+                        {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        <CopyButton text={message.content} />
+                      </span>
+                    </div>
+                    {!isHuman && message.meta && (
+                      <details className="mt-1 border-t border-white/10 pt-1 text-[10px] text-muted-foreground">
+                        <summary className="cursor-pointer select-none">Cómo lo sé · {message.meta.confidence}</summary>
+                        <ul className="mt-1 space-y-0.5">
+                          {message.meta.sources.length > 0 && <li>Fuentes: {message.meta.sources.join(' · ')}</li>}
+                          {message.meta.tools.length > 0 && (
+                            <li>
+                              Herramientas:{' '}
+                              {message.meta.tools.map((tool) => `${tool.tool}${tool.ok ? '' : ' (error)'}`).join(', ')}
+                            </li>
+                          )}
+                          {message.meta.unknowns.map((unknown) => (
+                            <li key={unknown}>Límite: {unknown}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {sending && (
+              <div className="flex items-start gap-2">
+                <div className="rounded-2xl border border-white/10 bg-surface/70 px-3.5 py-2.5">
+                  <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{activeAgent.name}</p>
+                  <div className="mt-1 flex items-center gap-1.5" aria-label="Esperando respuesta">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active motion-reduce:animate-none" />
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active [animation-delay:150ms] motion-reduce:animate-none" />
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active [animation-delay:300ms] motion-reduce:animate-none" />
+                    <span className="ml-1 text-[10px] text-muted-foreground">Esperando respuesta…</span>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
-        )}
-      </div>
+        </StickToBottom.Content>
+        <ScrollDownButton />
+      </StickToBottom>
 
       {proposal && (
-        <div className="space-y-1.5 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2">
-          <p className="font-heading text-[10px] uppercase tracking-wide text-amber-200">
-            Acción pendiente de confirmación
+        <div className="space-y-1.5 border-t border-approval-line bg-approval-soft px-3 py-2">
+          <p className="font-heading text-[10px] uppercase tracking-wide text-approval-text">Acción pendiente de confirmación</p>
+          <p className="whitespace-pre-wrap text-[11px] text-foreground/90">{proposal.summary || proposal.tool}</p>
+          <p className="text-[10px] text-muted-foreground">
+            {proposal.expiresAt
+              ? `Válida hasta ${new Date(proposal.expiresAt).toLocaleTimeString()}`
+              : 'Sin caducidad indicada por el servidor'}
           </p>
-          <p className="whitespace-pre-wrap text-[11px] text-amber-100/90">{proposal.summary || proposal.tool}</p>
-          {proposal.expiresAt ? (
-            <p className="text-[10px] text-amber-200/70">
-              Propuesta {proposal.id} · válida hasta {new Date(proposal.expiresAt).toLocaleTimeString()}
-            </p>
-          ) : (
-            <p className="text-[10px] text-amber-200/70">Propuesta {proposal.id}</p>
-          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => void confirmProposal()}
               disabled={sending}
-              className="rounded-full border border-amber-400/50 bg-amber-400/20 px-3 py-1 font-heading text-[11px] text-amber-100 transition-colors hover:bg-amber-400/30 disabled:opacity-50"
+              className="rounded-full border border-approval bg-approval px-3 py-1 font-heading text-[11px] font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               Confirmar
             </button>
@@ -637,7 +784,7 @@ export default function OfficeAgentChat({
               type="button"
               onClick={() => void cancelProposal()}
               disabled={sending}
-              className="rounded-full border border-border/60 bg-background/40 px-3 py-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              className="rounded-full border border-neutral-line bg-neutral-soft px-3 py-1 text-[11px] text-neutral-text transition-colors hover:opacity-80 disabled:opacity-50"
             >
               Cancelar
             </button>
@@ -645,27 +792,45 @@ export default function OfficeAgentChat({
         </div>
       )}
 
-      {/* Input */}
-      <div className="border-t border-border/60 px-4 py-3">
-        <div className="flex gap-2">
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={`Message ${activeAgent.name}...`}
-            rows={1}
-            disabled={sending}
-            className="flex-1 resize-none rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-brand/50 disabled:opacity-50"
-          />
-          <button
-            type="button"
-            onClick={() => void sendMessage()}
-            disabled={sending || !input.trim()}
-            className="flex-shrink-0 rounded-lg border border-brand/40 bg-brand/20 px-3 py-2 text-sm font-heading font-medium text-brand transition-colors hover:bg-brand/30 disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            Send
-          </button>
+      {/* Compositor */}
+      <div className="border-t border-border/60 px-3 py-3">
+        <div className="mx-auto w-full max-w-3xl">
+          {/*
+            Punto de extensión (F05.3): adjuntos, imágenes, @menciones, comandos `/`,
+            dictado. No se muestran botones sin funcionalidad real.
+          */}
+          <div className="flex items-end gap-2 rounded-xl border border-border/70 bg-background/50 p-2 focus-within:border-brand/50">
+            <TextareaAutosize
+              ref={inputRef}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={`Mensaje para ${activeAgent.name}…`}
+              minRows={2}
+              maxRows={10}
+              aria-label={`Mensaje para ${activeAgent.name}`}
+              className="max-h-[min(40dvh,20rem)] w-full resize-none bg-transparent px-2 py-1 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
+            />
+            <button
+              type="button"
+              onClick={() => void sendMessage()}
+              disabled={sending || !input.trim()}
+              aria-label="Enviar mensaje"
+              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand/40 bg-brand/20 text-brand transition-colors hover:bg-brand/30 disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <Send size={15} aria-hidden />
+            </button>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-muted-foreground">
+            <span>
+              {sending
+                ? 'Esperando respuesta…'
+                : coarsePointer.current
+                  ? 'Enter añade una línea · usa el botón para enviar'
+                  : 'Enter envía · Shift+Enter nueva línea'}
+            </span>
+            <span className="tabular-nums">{input.length.toLocaleString()} caracteres</span>
+          </div>
         </div>
       </div>
     </GlassPanel>
