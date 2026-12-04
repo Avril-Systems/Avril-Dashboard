@@ -727,28 +727,25 @@ export default function OfficeAgentChat({
   }
 
   return (
-    <GlassPanel
-      className="flex h-full min-h-0 flex-col overflow-hidden border-white/10"
-      style={{ backgroundColor: 'var(--sem-chat-panel)' }}
-    >
+    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* Cabecera compacta: identidad + selector + modelo */}
-      <div className="relative flex flex-wrap items-center gap-2 border-b border-white/10 bg-white/[0.02] px-3 py-2">
+      <div className="relative flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
         <button
           type="button"
           onClick={() => setSelectorOpen((value) => !value)}
           aria-expanded={selectorOpen}
           aria-haspopup="listbox"
-          className="flex min-w-0 items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-left transition-colors hover:border-brand/50 hover:bg-white/10"
+          className="flex min-w-0 items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-1.5 text-left transition-colors hover:border-brand/40"
         >
           <span className="h-2 w-2 shrink-0 rounded-full bg-active" aria-hidden />
           <span className="truncate font-heading text-sm text-foreground">{activeAgent.name}</span>
           <span className="truncate text-[11px] text-muted-foreground">{activeAgent.role}</span>
-          <span className="ml-1 shrink-0 rounded-full border border-white/20 bg-white/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-zinc-100">
+          <span className="ml-1 shrink-0 rounded-full border border-neutral-line bg-neutral-soft px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-neutral-text">
             {activeAgent.status}
           </span>
         </button>
 
-        <span className="text-[11px] text-zinc-400">
+        <span className="text-[11px] text-muted-foreground">
           {visibleMessages.length} msg{visibleMessages.length === 1 ? '' : 's'}
         </span>
 
@@ -758,7 +755,7 @@ export default function OfficeAgentChat({
             onChange={(event) => setModel(event.target.value as ModelChoice)}
             title="Proveedor de inferencia"
             aria-label="Proveedor de inferencia"
-            className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[11px] text-foreground"
+            className="rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[11px] text-foreground"
           >
             <option value="auto">Auto</option>
             <option value="openai">OpenAI-compatible</option>
@@ -836,10 +833,10 @@ export default function OfficeAgentChat({
             {visibleMessages.length === 0 && (
               <div className="flex min-h-[180px] items-center justify-center">
                 <div className="space-y-1 text-center">
-                  <p className="text-sm text-foreground/85">
+                  <p className="text-sm text-muted-foreground">
                     {loading ? 'Cargando conversación…' : `Empieza a hablar con ${activeAgent.name}`}
                   </p>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-[11px] text-muted-foreground/80">
                     Hilo propio por agente, guardado en la sesión. La ejecución real se sigue en Runs.
                   </p>
                 </div>
@@ -853,23 +850,23 @@ export default function OfficeAgentChat({
               return (
                 <div key={message._id} className={cn('group flex flex-col gap-1', isHuman ? 'items-end' : 'items-start')}>
                   {!isHuman && (
-                    <p className="pl-1 text-[10px] font-heading uppercase tracking-wide text-zinc-400">{authorName}</p>
+                    <p className="pl-1 text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{authorName}</p>
                   )}
                   <div
                     className={cn(
-                      'relative max-w-[92%] rounded-2xl border px-3.5 py-3 md:max-w-[85%]',
+                      'relative max-w-[92%] rounded-2xl border px-3.5 py-2.5 md:max-w-[85%]',
                       isHuman
-                        ? 'border-transparent bg-chat-bubble text-[#0b0f14] shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
-                        : 'border-white/10 bg-chat-raised text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.25)]'
+                        ? 'border-direction-line bg-direction-soft text-foreground'
+                        : 'border-border/60 bg-surface/70 text-foreground/90'
                     )}
                   >
-                    <MarkdownBody content={message.content} inverted={isHuman} />
+                    <MarkdownBody content={message.content} />
                     <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <span className={cn('text-[10px]', isHuman ? 'text-[#0b0f14]/60' : 'text-zinc-400')}>
+                      <span className="text-[10px] text-muted-foreground">
                         {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                       <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <CopyButton text={message.content} inverted={isHuman} />
+                        <CopyButton text={message.content} />
                       </span>
                     </div>
                     {!isHuman && message.meta && (
@@ -896,7 +893,7 @@ export default function OfficeAgentChat({
 
             {sending && (
               <div className="flex items-start gap-2">
-                <div className="rounded-2xl border border-white/10 bg-chat-raised px-3.5 py-2.5">
+                <div className="rounded-2xl border border-border/60 bg-surface/70 px-3.5 py-2.5">
                   <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{activeAgent.name}</p>
                   <div className="mt-1 flex items-center gap-1.5" aria-label="Esperando respuesta">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active motion-reduce:animate-none" />
@@ -953,7 +950,7 @@ export default function OfficeAgentChat({
               event.preventDefault();
               if (event.dataTransfer.files?.length) void addFiles(event.dataTransfer.files);
             }}
-            className="rounded-xl border border-white/15 bg-[#080c12] focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/20"
+            className="rounded-xl border border-border/70 bg-background/60 focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15"
           >
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 px-2 pt-2">
@@ -1126,7 +1123,7 @@ export default function OfficeAgentChat({
                   onClick={() => abortRef.current?.abort()}
                   aria-label="Dejar de esperar la respuesta"
                   title="Dejar de esperar (el agente puede continuar)"
-                  className="grid h-9 w-9 place-items-center rounded-lg border border-white/25 bg-white/15 text-white transition-colors hover:bg-white/25"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-neutral-line bg-neutral-soft text-neutral-text transition-colors hover:opacity-80"
                 >
                   <Square size={13} aria-hidden />
                 </button>
@@ -1136,7 +1133,7 @@ export default function OfficeAgentChat({
                   onClick={() => void sendMessage()}
                   disabled={!input.trim() && attachments.length === 0}
                   aria-label="Enviar mensaje"
-                  className="grid h-9 w-9 place-items-center rounded-lg border border-active bg-active text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-brand/50 bg-brand/25 text-brand transition-colors hover:bg-brand/35 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <Send size={15} aria-hidden />
                 </button>
