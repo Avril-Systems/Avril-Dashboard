@@ -1129,7 +1129,7 @@ useEffect(() => {
                       <button
                         type="button"
                         onClick={() => setView('chat')}
-                        className="w-full rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-white hover:opacity-90"
+                        className="w-full rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-black hover:opacity-90"
                       >
                         Abrir chat
                       </button>

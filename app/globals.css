@@ -47,10 +47,10 @@
   --muted-foreground: 0 0% 70%;
 
   /* ===== Semántica de Office (F05.3) ===== */
-  --sem-direction: #6d5ef7;
-  --sem-direction-soft: rgb(109 94 247 / 0.12);
-  --sem-direction-line: rgb(109 94 247 / 0.4);
-  --sem-direction-text: #b7aeff;
+  --sem-direction: #19c6d1;
+  --sem-direction-soft: rgb(25 198 209 / 0.12);
+  --sem-direction-line: rgb(25 198 209 / 0.4);
+  --sem-direction-text: #6fe3ea;
   --sem-step: #f5b942;
   --sem-step-soft: rgb(245 185 66 / 0.12);
   --sem-step-line: rgb(245 185 66 / 0.4);
@@ -100,9 +100,9 @@
 /* Tema claro: mismos tokens semánticos con contraste sobre fondo claro. */
 :root.light,
 .light {
-  --sem-direction-soft: rgb(109 94 247 / 0.10);
-  --sem-direction-line: rgb(109 94 247 / 0.35);
-  --sem-direction-text: #4a3bd8;
+  --sem-direction-soft: rgb(25 198 209 / 0.14);
+  --sem-direction-line: rgb(11 124 132 / 0.4);
+  --sem-direction-text: #0b7c84;
   --sem-step-soft: rgb(245 185 66 / 0.16);
   --sem-step-line: rgb(180 130 20 / 0.4);
   --sem-step-text: #96620b;
