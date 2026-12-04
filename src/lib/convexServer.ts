@@ -966,3 +966,19 @@ export async function createSessionFromScratch(input: {
     purpose: input.purpose,
   })) as { sessionId: string; chatId: string };
 }
+
+/** Registra el orquestador nativo o un arnés en una sesión (Flujo 04). */
+export async function addNativeAgent(input: {
+  sessionId: string;
+  kind: 'orchestrator' | 'support' | 'b2b' | 'prospecting' | 'marketing';
+  actorAddress: string;
+}): Promise<{ agentKey: string; created: boolean }> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return (await (client as any).mutation('nativeAgents:addNativeAgentServer', {
+    serverSecret,
+    actorAddress: input.actorAddress,
+    sessionId: input.sessionId,
+    kind: input.kind,
+  })) as { agentKey: string; created: boolean };
+}

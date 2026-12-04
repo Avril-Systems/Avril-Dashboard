@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, requireDashboardToken, swarmyOperatorStatus } from '@/src/lib/apiSecurity';
 import { getOrchestrationSession, listOrchestrationAgents } from '@/src/lib/convexServer';
 import { isEnterpriseConnectorConfigured, listEnterpriseSeats } from '@/src/lib/enterpriseConnector';
+import { readActiveOrg } from '@/src/lib/orgSession';
 import { resolveExternalSeatRef } from '@/src/modules/agents/agentPersonas';
 
 export const dynamic = 'force-dynamic';
@@ -14,14 +15,19 @@ function metaOf(agent: { meta?: unknown }): Record<string, unknown> {
 
 export async function GET(req: Request) {
   try {
-    if (!requireDashboardToken(req)) {
-      return NextResponse.json({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 });
-    }
-    if (swarmyOperatorStatus(req) !== 'ok') {
-      return NextResponse.json(
-        { ok: false, error: { code: 'OPERATOR_REQUIRED', message: 'Se requiere operador.' } },
-        { status: 403 }
-      );
+    // Un miembro del workspace activo puede ver el equipo; el token legacy se
+    // mantiene como vía alternativa para automatizaciones.
+    const org = readActiveOrg(req);
+    if (!org) {
+      if (!requireDashboardToken(req)) {
+        return NextResponse.json({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }, { status: 401 });
+      }
+      if (swarmyOperatorStatus(req) !== 'ok') {
+        return NextResponse.json(
+          { ok: false, error: { code: 'OPERATOR_REQUIRED', message: 'Se requiere operador.' } },
+          { status: 403 }
+        );
+      }
     }
     if (hitRateLimit(`agents:available:${getClientIp(req)}`, 120)) {
       return NextResponse.json({ ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit' } }, { status: 429 });
@@ -59,17 +65,16 @@ export async function GET(req: Request) {
       listOrchestrationAgents({ sessionId }),
     ]);
 
-    if (!seatsResult.ok) {
-      return NextResponse.json(
-        { ok: false, error: { code: 'CONNECTOR_FAILED', message: seatsResult.error } },
-        { status: seatsResult.status === 401 ? 502 : seatsResult.status }
-      );
-    }
+    // El conector Enterprise es opcional: si falla, igual se devuelven los
+    // agentes de la sesión para poder constituir el equipo nativo.
+    const seats = seatsResult.ok ? seatsResult.data.seats : [];
+    const connectorError = seatsResult.ok ? null : seatsResult.error;
 
     return NextResponse.json({
       ok: true,
-      configured: true,
-      seats: seatsResult.data.seats,
+      configured: seatsResult.ok,
+      connectorError,
+      seats,
       orchestratorAgentKey: (session as any).orchestratorAgentKey ?? null,
       agents: agents.map((agent: any) => {
         const meta = metaOf(agent);

@@ -42,6 +42,14 @@ type Props = {
   onChanged: () => void;
 };
 
+const NATIVE_OPTIONS = [
+  { kind: 'orchestrator', key: 'swarm-strategy', label: 'Orquestador', hint: 'Coordina la sesión y delega' },
+  { kind: 'support', key: 'support', label: 'Soporte', hint: 'Triaje de tickets e incidentes' },
+  { kind: 'b2b', key: 'b2b', label: 'B2B', hint: 'Cualificación de cuentas' },
+  { kind: 'prospecting', key: 'prospecting', label: 'Prospección', hint: 'Descubrimiento de oportunidades' },
+  { kind: 'marketing', key: 'marketing', label: 'Marketing', hint: 'Auditoría de sitio y campañas' },
+] as const;
+
 function authHeaders(): Record<string, string> {
   return DASHBOARD_TOKEN ? { 'x-dashboard-token': DASHBOARD_TOKEN } : {};
 }
@@ -58,6 +66,34 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
   const [notice, setNotice] = useState('');
   const [orchestratorKey, setOrchestratorKey] = useState<string | null>(orchestratorAgentKey);
   const [mounted, setMounted] = useState(false);
+
+  const nativeKeys = useMemo(() => new Set(agents.map((agent) => agent.agentKey)), [agents]);
+
+  async function addNative(kind: string) {
+    setBusy(`native:${kind}`);
+    setNotice('');
+    setError('');
+    try {
+      const res = await fetch('/api/orchestration/agents/native', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ sessionId, kind }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setError(data?.error?.message || 'No se pudo añadir el agente nativo.');
+        return;
+      }
+      setNotice(data.created ? 'Agente añadido a la sesión.' : 'Ese agente ya estaba en la sesión.');
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error de red');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   useEffect(() => {
     setMounted(true);
@@ -256,6 +292,43 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
               {notice}
             </p>
           )}
+
+          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+            <h4 className="mb-1 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">
+              Equipo nativo de Avril
+            </h4>
+            <p className="mb-2 text-[11px] text-muted-foreground">
+              Orquestador y arneses de Swarmy. Trabajan dentro de esta sesión y organización.
+            </p>
+            <ul className="space-y-1.5">
+              {NATIVE_OPTIONS.map((option) => {
+                const added = nativeKeys.has(option.key);
+                return (
+                  <li
+                    key={option.kind}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-white">{option.label}</p>
+                      <p className="truncate text-[10px] text-muted-foreground">{option.hint}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={added || busy !== null}
+                      onClick={() => void addNative(option.kind)}
+                      className={
+                        added
+                          ? 'rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] text-emerald-300'
+                          : 'rounded-full border border-white/20 bg-white/5 px-2.5 py-1 text-[10px] text-white hover:bg-white/15 disabled:opacity-50'
+                      }
+                    >
+                      {busy === `native:${option.kind}` ? '…' : added ? 'Añadido' : 'Añadir'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
 
           <section>
             <h4 className="mb-2 text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">

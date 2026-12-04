@@ -24,6 +24,7 @@ import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
 import type * as lib_founderPrompts from "../lib/founderPrompts.js";
 import type * as lib_harnessActivities from "../lib/harnessActivities.js";
 import type * as lib_venice from "../lib/venice.js";
+import type * as nativeAgents from "../nativeAgents.js";
 import type * as organizations from "../organizations.js";
 import type * as serverAgentChats from "../serverAgentChats.js";
 import type * as serverChatIgnition from "../serverChatIgnition.js";
@@ -62,6 +63,7 @@ declare const fullApi: ApiFromModules<{
   "lib/founderPrompts": typeof lib_founderPrompts;
   "lib/harnessActivities": typeof lib_harnessActivities;
   "lib/venice": typeof lib_venice;
+  nativeAgents: typeof nativeAgents;
   organizations: typeof organizations;
   serverAgentChats: typeof serverAgentChats;
   serverChatIgnition: typeof serverChatIgnition;

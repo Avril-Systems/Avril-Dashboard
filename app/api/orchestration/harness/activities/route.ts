@@ -1,6 +1,6 @@
-import { orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
+import { forbiddenResponse, orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
 import { NextResponse } from 'next/server';
-import { rejectLargePayload } from '@/src/lib/apiSecurity';
+import { getClientIp, hitRateLimit, rejectLargePayload } from '@/src/lib/apiSecurity';
 import { isHarnessType } from '@/convex/lib/harnessActivities';
 import type { HarnessType } from '@/convex/lib/harnessActivities';
 import { HarnessInputError, normalizeActivityInput } from '@/src/lib/harnessInput';
@@ -19,11 +19,12 @@ const STATUSES: HarnessActivityRow['status'][] = ['queued', 'running', 'complete
  * (SWARMY_TENANT_ID / SWARMY_WORKSPACE_ID); el cliente no los elige.
  */
 export async function GET(req: Request) {
-  const denied = guardRequest(req, 'activities', 180);
-  if (denied) return denied;
   try {
     const org = readActiveOrg(req);
     if (!org) return orgRequiredResponse();
+    if (hitRateLimit(`orbit:activities:${getClientIp(req)}`, 180)) {
+      return NextResponse.json({ ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded' } }, { status: 429 });
+    }
 
     const params = new URL(req.url).searchParams;
     const runId = params.get('runId')?.trim() || undefined;
@@ -65,8 +66,6 @@ type AssignBody = {
 };
 
 export async function POST(req: Request) {
-  const denied = guardRequest(req, 'activities:assign', 30);
-  if (denied) return denied;
   if (rejectLargePayload(req, 16 * 1024)) {
     return NextResponse.json({ ok: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'Payload demasiado grande' } }, { status: 413 });
   }
@@ -74,6 +73,10 @@ export async function POST(req: Request) {
   try {
     const org = readActiveOrg(req);
     if (!org) return orgRequiredResponse();
+    if (org.role === 'viewer') return forbiddenResponse('Tu rol no permite asignar actividades.');
+    if (hitRateLimit(`orbit:activities:assign:${getClientIp(req)}`, 30)) {
+      return NextResponse.json({ ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded' } }, { status: 429 });
+    }
 
     const body = (await req.json().catch(() => ({}))) as AssignBody;
     const normalized = normalizeActivityInput(body.harnessType, body.activity, body.input);
