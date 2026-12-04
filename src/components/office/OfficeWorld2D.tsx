@@ -31,12 +31,12 @@ const AGENT_AVATAR_IMAGES: Record<string, string> = {
 const DEFAULT_AGENT_IMAGE = '/agents/ava-alien.png';
 
 const STATUS_META: Record<AgentStatus, { label: string; dot: string; text: string }> = {
-  idle: { label: 'Disponible', dot: 'bg-emerald-400', text: 'text-emerald-300' },
-  working: { label: 'Trabajando', dot: 'bg-sky-400', text: 'text-sky-300' },
-  spawning: { label: 'Iniciando', dot: 'bg-amber-400', text: 'text-amber-300' },
-  blocked: { label: 'Requiere aprobación', dot: 'bg-amber-400', text: 'text-amber-300' },
-  completed: { label: 'Completado', dot: 'bg-emerald-400', text: 'text-emerald-300' },
-  error: { label: 'Error', dot: 'bg-rose-400', text: 'text-rose-300' },
+  idle: { label: 'Disponible', dot: 'bg-neutral', text: 'text-neutral-text' },
+  working: { label: 'Trabajando', dot: 'bg-active', text: 'text-active-text' },
+  spawning: { label: 'Iniciando', dot: 'bg-step', text: 'text-step-text' },
+  blocked: { label: 'Requiere aprobación', dot: 'bg-approval', text: 'text-approval-text' },
+  completed: { label: 'Completado', dot: 'bg-success', text: 'text-success-text' },
+  error: { label: 'Error', dot: 'bg-danger', text: 'text-danger-text' },
 };
 
 function isOrchestrator(agent: AgentNode): boolean {

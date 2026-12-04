@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronsLeft, ChevronsRight, X } from 'lucide-react';
+import { Activity, CheckCircle2, ChevronsLeft, ChevronsRight, ShieldAlert, Users, X } from 'lucide-react';
 import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
@@ -50,19 +50,20 @@ function stateTone(status: string) {
   switch (status) {
     case 'working':
     case 'active':
-    case 'completed':
-      return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
+      return 'border-active-line bg-active-soft text-active-text';
     case 'running':
-      return 'border-sky-500/30 bg-sky-500/10 text-sky-300';
+      return 'border-active-line bg-active-soft text-active-text';
+    case 'completed':
+      return 'border-success-line bg-success-soft text-success-text';
     case 'blocked':
     case 'queued':
     case 'spawning':
-      return 'border-amber-500/30 bg-amber-500/10 text-amber-200';
+      return 'border-approval-line bg-approval-soft text-approval-text';
     case 'failed':
     case 'error':
-      return 'border-rose-500/30 bg-rose-500/10 text-rose-300';
+      return 'border-danger-line bg-danger-soft text-danger-text';
     default:
-      return 'border-border/60 bg-surface/50 text-muted-foreground';
+      return 'border-neutral-line bg-neutral-soft text-neutral-text';
   }
 }
 
@@ -702,12 +703,19 @@ useEffect(() => {
         {view === 'office' && (
           <div className="space-y-4 p-4 md:p-5">
             {/* 1. Dirección estratégica */}
-            <GlassPanel className="space-y-3 p-5">
-              <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-brand">Dirección estratégica</p>
+            <div
+              className="space-y-3 rounded-2xl border p-5"
+              style={{ backgroundColor: 'var(--sem-direction-soft)', borderColor: 'var(--sem-direction-line)' }}
+            >
+              <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-direction-text">
+                Dirección estratégica
+              </p>
 
               {!hasIntention && !editingIntention ? (
                 <>
-                  <h3 className={cn(avrilTypography.display, 'text-xl md:text-2xl')}>¿Qué vamos a conseguir?</h3>
+                  <h3 className={cn(avrilTypography.display, 'text-xl text-foreground md:text-2xl')}>
+                    ¿Qué vamos a conseguir?
+                  </h3>
                   <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
                     Tu equipo está constituido. Define un objetivo para que el orquestador pueda comenzar a coordinar el trabajo.
                   </p>
@@ -715,14 +723,14 @@ useEffect(() => {
                     <button
                       type="button"
                       onClick={() => setEditingIntention(true)}
-                      className="rounded-full border border-brand/40 bg-brand/15 px-4 py-1.5 font-heading text-xs text-brand transition-colors hover:bg-brand/25"
+                      className="rounded-full border border-direction bg-direction px-4 py-1.5 font-heading text-xs font-semibold text-white transition-opacity hover:opacity-90"
                     >
                       Definir intención
                     </button>
                     <button
                       type="button"
                       onClick={() => setView('chat')}
-                      className="rounded-full border border-border/70 px-4 py-1.5 font-heading text-xs text-muted-foreground transition-colors hover:text-foreground"
+                      className="rounded-full border border-direction-line bg-surface/60 px-4 py-1.5 font-heading text-xs text-foreground transition-colors hover:bg-surface"
                     >
                       Hablar con el orquestador
                     </button>
@@ -746,7 +754,7 @@ useEffect(() => {
                       type="button"
                       disabled={savingIntention || intentionDraft.trim().length < 3}
                       onClick={() => void saveIntention()}
-                      className="rounded-full border border-brand/40 bg-brand/15 px-4 py-1.5 font-heading text-xs text-brand transition-colors hover:bg-brand/25 disabled:opacity-50"
+                      className="rounded-full border border-direction bg-direction px-4 py-1.5 font-heading text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       {savingIntention ? 'Guardando…' : 'Guardar intención'}
                     </button>
@@ -765,19 +773,19 @@ useEffect(() => {
                 </>
               ) : (
                 <>
-                  <h3 className="text-base leading-relaxed text-foreground">{intentions?.strategic}</h3>
+                  <h3 className="text-lg leading-relaxed text-foreground">{intentions?.strategic}</h3>
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => setEditingIntention(true)}
-                      className="rounded-full border border-border/70 px-3 py-1.5 font-heading text-xs text-muted-foreground hover:text-foreground"
+                      className="rounded-full border border-direction-line px-3 py-1.5 font-heading text-xs text-direction-text hover:bg-direction-soft"
                     >
                       Modificar
                     </button>
                     <button
                       type="button"
                       onClick={() => setView('chat')}
-                      className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 font-heading text-xs text-brand hover:bg-brand/25"
+                      className="rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-white hover:opacity-90"
                     >
                       Hablar con el orquestador
                     </button>
@@ -809,19 +817,19 @@ useEffect(() => {
                   {intentionsError}
                 </p>
               )}
-            </GlassPanel>
+            </div>
 
             {/* 2. Siguiente paso */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand/5 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-step-line bg-step-soft px-4 py-2.5">
               <p className="text-xs text-muted-foreground">
-                <span className="font-heading uppercase tracking-[0.12em] text-brand">Siguiente paso</span>
+                <span className="font-heading uppercase tracking-[0.12em] text-step-text">Siguiente paso</span>
                 <span className="mx-2 text-border">·</span>
                 {stageHint}
               </p>
               <button
                 type="button"
                 onClick={stageCta.onClick}
-                className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 font-heading text-[11px] text-brand hover:bg-brand/25"
+                className="rounded-full border border-step-line bg-step px-3 py-1 font-heading text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
               >
                 {stageCta.label}
               </button>
@@ -830,19 +838,63 @@ useEffect(() => {
             {/* 3. Indicadores */}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
-                { label: 'Agentes', value: agents.length, hint: 'en la sesión' },
-                { label: 'Trabajando', value: workingAgents, hint: 'ahora mismo' },
-                { label: 'Aprobaciones', value: proposals.length, hint: 'pendientes' },
-                { label: 'Completadas', value: completedActivities, hint: 'actividades' },
-              ].map((stat) => (
-                <GlassPanel key={stat.label} className="p-4">
-                  <p className="text-[10px] font-heading uppercase tracking-[0.14em] text-muted-foreground">
-                    {stat.label}
-                  </p>
-                  <p className="mt-1 text-2xl font-heading text-foreground">{stat.value}</p>
-                  <p className="text-[11px] text-muted-foreground">{stat.hint}</p>
-                </GlassPanel>
-              ))}
+                {
+                  label: 'Agentes',
+                  value: agents.length,
+                  hint: 'en la sesión',
+                  icon: Users,
+                  tone: 'neutral',
+                  borderColor: 'var(--sem-neutral-line)',
+                  accent: 'text-neutral-text',
+                },
+                {
+                  label: 'Trabajando',
+                  value: workingAgents,
+                  hint: 'ahora mismo',
+                  icon: Activity,
+                  tone: 'active',
+                  borderColor: 'var(--sem-active-line)',
+                  accent: 'text-active-text',
+                },
+                {
+                  label: 'Aprobaciones',
+                  value: proposals.length,
+                  hint: 'pendientes',
+                  icon: ShieldAlert,
+                  tone: 'approval',
+                  borderColor: 'var(--sem-approval-line)',
+                  accent: 'text-approval-text',
+                },
+                {
+                  label: 'Completadas',
+                  value: completedActivities,
+                  hint: 'actividades',
+                  icon: CheckCircle2,
+                  tone: 'success',
+                  borderColor: 'var(--sem-success-line)',
+                  accent: 'text-success-text',
+                },
+              ].map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <GlassPanel
+                    key={stat.label}
+                    className="space-y-1 border p-4"
+                    style={{ borderColor: stat.borderColor }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-heading uppercase tracking-[0.14em] text-muted-foreground">
+                        {stat.label}
+                      </p>
+                      <Icon size={14} className={stat.accent} aria-hidden />
+                    </div>
+                    <p className={cn('text-2xl font-heading', stat.value > 0 ? stat.accent : 'text-foreground')}>
+                      {stat.value}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{stat.hint}</p>
+                  </GlassPanel>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -898,10 +950,16 @@ useEffect(() => {
                               onClick={() => setSelectedAgentKey(agent.agentKey)}
                               className={cn(
                                 'flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                                selected
-                                  ? 'border-brand/40 bg-brand/10'
-                                  : 'border-border/60 bg-surface/40 hover:border-border'
+                                selected ? '' : 'border-white/10 bg-surface/60 hover:border-white/20'
                               )}
+                              style={
+                                selected
+                                  ? {
+                                      backgroundColor: 'var(--sem-direction-soft)',
+                                      borderColor: 'var(--sem-direction-line)',
+                                    }
+                                  : undefined
+                              }
                             >
                               <span className="min-w-0">
                                 <span className="block truncate text-sm font-medium text-foreground">{agent.name}</span>
@@ -951,7 +1009,7 @@ useEffect(() => {
                           {proposals.slice(0, 4).map((proposal, index) => (
                             <li
                               key={String(proposal._id ?? index)}
-                              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-amber-200"
+                              className="rounded-lg border border-approval-line bg-approval-soft px-2.5 py-1.5 text-approval-text"
                             >
                               Aprobación pendiente · {String(proposal.summary ?? proposal.tool ?? 'acción')}
                             </li>
@@ -959,7 +1017,7 @@ useEffect(() => {
                           {blockedAgents.map((agent) => (
                             <li
                               key={`blocked-${agent.agentKey}`}
-                              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-200"
+                              className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-danger-text"
                             >
                               {agent.name} está bloqueado
                             </li>
@@ -967,7 +1025,7 @@ useEffect(() => {
                           {failedActivities.slice(0, 3).map((activity) => (
                             <li
                               key={activity.activityId}
-                              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-200"
+                              className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-danger-text"
                             >
                               {activity.title || activity.activity} · {activity.status}
                             </li>
@@ -1071,7 +1129,7 @@ useEffect(() => {
                       <button
                         type="button"
                         onClick={() => setView('chat')}
-                        className="w-full rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 font-heading text-xs text-brand hover:bg-brand/25"
+                        className="w-full rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-white hover:opacity-90"
                       >
                         Abrir chat
                       </button>
@@ -1080,14 +1138,14 @@ useEffect(() => {
                         <button
                           type="button"
                           onClick={() => void sendAgentCommand('pause')}
-                          className="rounded-full border border-border/70 px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                          className="rounded-full border border-neutral-line bg-neutral-soft px-2.5 py-1 text-[11px] text-neutral-text hover:bg-surface"
                         >
                           Pause
                         </button>
                         <button
                           type="button"
                           onClick={() => void sendAgentCommand('kill')}
-                          className="rounded-full border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/10"
+                          className="rounded-full border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] text-danger-text hover:opacity-90"
                         >
                           Kill
                         </button>
