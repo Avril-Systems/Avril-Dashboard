@@ -491,6 +491,12 @@ useEffect(() => {
     operacion: { label: 'Ver Runs', onClick: () => setView('runs') },
   }[stage];
 
+  const intentionPrompt = useMemo(() => {
+    const goal = intentions?.strategic?.trim();
+    if (!goal) return null;
+    return `Tengo esta intención general: “${goal}”. Antes de delegar, pregúntame lo que necesites saber para ejecutarla (empresa, producto, a quién, canal y métrica de éxito) y después propón el plan y la primera actividad.`;
+  }, [intentions?.strategic]);
+
   const RESPONSIBILITY: Record<string, string> = {
     orchestrator: 'Coordina al equipo y delega el trabajo',
     support: 'Atención al cliente y triaje de incidencias',
@@ -1174,6 +1180,23 @@ useEffect(() => {
               <h4 className={cn(avrilTypography.card, 'text-sm')}>Chat de la sesión</h4>
               <span className="text-[11px] text-muted-foreground">Orquestador y agentes</span>
             </div>
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+              style={{ backgroundColor: 'var(--sem-mint-soft)', borderColor: 'var(--sem-mint-line)' }}
+            >
+              <p className="min-w-0 text-xs text-muted-foreground">
+                <span className="font-heading uppercase tracking-[0.12em] text-mint-text">Intención</span>
+                <span className="mx-2 text-border">·</span>
+                {intentions?.strategic?.trim() || 'Sin definir todavía.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setView('office')}
+                className="shrink-0 text-[11px] text-mint-text hover:underline"
+              >
+                {intentions?.strategic?.trim() ? 'Ver en Office' : 'Definir en Office'}
+              </button>
+            </div>
             <div id="office-agent-chat" className="min-h-[520px]">
               <OfficeAgentChat
                 agents={agents.map((a) => ({
@@ -1185,7 +1208,7 @@ useEffect(() => {
                 sessionId={sessionId}
                 selectedAgentKey={selectedAgentKey}
                 onSelectAgent={setSelectedAgentKey}
-                draft={chatDraft}
+                draft={chatDraft ?? intentionPrompt}
               />
             </div>
           </div>
