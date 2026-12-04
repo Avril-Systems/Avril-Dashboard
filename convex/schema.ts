@@ -265,6 +265,12 @@ export default defineSchema({
     agentKey: v.optional(v.string()),
     summary: v.optional(v.string()),
     summaryUpdatedAt: v.optional(v.string()),
+    /** Último mensaje cubierto por el resumen acumulativo (cursor de compactación). */
+    summaryCursor: v.optional(v.string()),
+    summaryCursorAt: v.optional(v.string()),
+    /** Cuántos mensajes cubre el resumen y su tamaño estimado en tokens. */
+    summaryMessageCount: v.optional(v.number()),
+    summaryTokens: v.optional(v.number()),
   })
     .index('by_org', ['organizationId'])
     .index('by_updatedAt', ['updatedAt'])
@@ -342,6 +348,7 @@ export default defineSchema({
     createdAt: v.string(),
   })
     .index('by_chat', ['chatId'])
+    .index('by_chat_createdAt', ['chatId', 'createdAt'])
     .index('by_session', ['sessionId']),
   /**
    * Intención estratégica (una por sesión) y particulares por arnés.

@@ -10,6 +10,7 @@
 
 import type * as authNonce from "../authNonce.js";
 import type * as bootstrap from "../bootstrap.js";
+import type * as chatMemory from "../chatMemory.js";
 import type * as chats from "../chats.js";
 import type * as crons from "../crons.js";
 import type * as deployments from "../deployments.js";
@@ -37,7 +38,6 @@ import type * as serverMetacognition from "../serverMetacognition.js";
 import type * as serverOrchestration from "../serverOrchestration.js";
 import type * as serverUsers from "../serverUsers.js";
 import type * as sessions from "../sessions.js";
-import type * as summarize from "../summarize.js";
 import type * as testSwarmy from "../testSwarmy.js";
 
 import type {
@@ -49,6 +49,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   authNonce: typeof authNonce;
   bootstrap: typeof bootstrap;
+  chatMemory: typeof chatMemory;
   chats: typeof chats;
   crons: typeof crons;
   deployments: typeof deployments;
@@ -76,7 +77,6 @@ declare const fullApi: ApiFromModules<{
   serverOrchestration: typeof serverOrchestration;
   serverUsers: typeof serverUsers;
   sessions: typeof sessions;
-  summarize: typeof summarize;
   testSwarmy: typeof testSwarmy;
 }>;
 

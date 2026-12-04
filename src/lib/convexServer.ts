@@ -151,6 +151,139 @@ export async function listMessages(args: { chatId: string }) {
   });
 }
 
+/** Mensaje tal como lo consume el armado de contexto (sin meta para no inflar). */
+export type ChatMessageRow = {
+  _id: string;
+  authorType: 'human' | 'agent';
+  authorId: string;
+  content: string;
+  createdAt: string;
+};
+
+export type ChatMemoryRow = ChatMemorySnapshot & {
+  chatId: string;
+  kind: 'architect' | 'agent';
+  organizationId: string | null;
+  sessionId: string | null;
+  agentKey: string | null;
+};
+
+type ChatScope = {
+  organizationId?: string;
+  sessionId?: string;
+  agentKey?: string;
+};
+
+export async function getChatMemory(args: { chatId: string } & ChatScope): Promise<ChatMemoryRow> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).query('chatMemory:getChatMemoryServer', {
+    chatId: args.chatId,
+    serverSecret,
+    ...(args.organizationId ? { organizationId: args.organizationId } : {}),
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+  });
+}
+
+/** Últimos N mensajes (ascendentes). La selección fina la hace el presupuesto de tokens. */
+export async function listRecentMessages(
+  args: { chatId: string; limit?: number } & ChatScope
+): Promise<ChatMessageRow[]> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).query('chatMemory:listRecentMessagesServer', {
+    chatId: args.chatId,
+    serverSecret,
+    limit: args.limit,
+    ...(args.organizationId ? { organizationId: args.organizationId } : {}),
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+  });
+}
+
+/** Tramo de mensajes aún no cubierto por el resumen (solo al compactar). */
+export async function listMessagesForSummary(args: {
+  chatId: string;
+  afterCreatedAt?: string;
+  beforeCreatedAt?: string;
+  limit?: number;
+} & ChatScope): Promise<ChatMessageRow[]> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).query('chatMemory:listMessagesForSummaryServer', {
+    chatId: args.chatId,
+    serverSecret,
+    ...(args.afterCreatedAt ? { afterCreatedAt: args.afterCreatedAt } : {}),
+    ...(args.beforeCreatedAt ? { beforeCreatedAt: args.beforeCreatedAt } : {}),
+    ...(args.limit ? { limit: args.limit } : {}),
+    ...(args.organizationId ? { organizationId: args.organizationId } : {}),
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+  });
+}
+
+export type AgentToolCallInRange = {
+  _id: string;
+  tool: string;
+  ok: boolean;
+  error: string | null;
+  runId: string | null;
+  activityId: string | null;
+  createdAt: string;
+};
+
+/** Traza real de tools dentro del tramo que se compacta (reutiliza I01). */
+export async function listAgentToolCallsInRange(args: {
+  chatId: string;
+  afterCreatedAt?: string;
+  beforeCreatedAt?: string;
+  limit?: number;
+} & ChatScope): Promise<AgentToolCallInRange[]> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).query('chatMemory:listAgentToolCallsInRangeServer', {
+    chatId: args.chatId,
+    serverSecret,
+    ...(args.afterCreatedAt ? { afterCreatedAt: args.afterCreatedAt } : {}),
+    ...(args.beforeCreatedAt ? { beforeCreatedAt: args.beforeCreatedAt } : {}),
+    ...(args.limit ? { limit: args.limit } : {}),
+    ...(args.organizationId ? { organizationId: args.organizationId } : {}),
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+  });
+}
+
+/** Persiste el resumen acumulativo con CAS sobre el cursor. */
+export async function appendChatSummary(args: {
+  chatId: string;
+  summary: string;
+  cursorMessageId: string;
+  cursorAt: string;
+  messageCount: number;
+  tokens: number;
+  expectedCursor: string | null;
+} & ChatScope): Promise<
+  | { ok: true; summaryUpdatedAt: string; cursor: string }
+  | { ok: false; reason: 'cursor_mismatch'; currentCursor: string | null; currentSummary: string | null }
+> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('chatMemory:appendChatSummaryServer', {
+    chatId: args.chatId,
+    serverSecret,
+    summary: args.summary,
+    cursorMessageId: args.cursorMessageId,
+    cursorAt: args.cursorAt,
+    messageCount: args.messageCount,
+    tokens: args.tokens,
+    expectedCursor: args.expectedCursor ?? '',
+    ...(args.organizationId ? { organizationId: args.organizationId } : {}),
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+  });
+}
+
 export type OrchestrationSessionStatus = 'queued' | 'spawning' | 'active' | 'failed' | 'completed';
 export type OrchestrationAgentStatus = 'spawning' | 'idle' | 'working' | 'blocked' | 'completed' | 'error';
 
@@ -332,11 +465,21 @@ export type AgentChatAgent = {
   meta: unknown;
 };
 
+/** Memoria acumulativa de un chat: resumen + cursor del último mensaje cubierto. */
+export type ChatMemorySnapshot = {
+  summary: string | null;
+  summaryUpdatedAt: string | null;
+  summaryCursor: string | null;
+  summaryCursorAt: string | null;
+  summaryMessageCount: number;
+  summaryTokens: number;
+};
+
 /** Chat 1:1 existente de un agente (o null). */
 export async function getAgentChat(args: {
   sessionId: string;
   agentKey: string;
-}): Promise<{ chatId: string | null; agent: AgentChatAgent } | null> {
+}): Promise<({ chatId: string | null; agent: AgentChatAgent } & Partial<ChatMemorySnapshot>) | null> {
   const client = getClient();
   const serverSecret = requireServerSecret();
   return await (client as any).query('serverAgentChats:getAgentChatServer', {
@@ -350,7 +493,7 @@ export async function getAgentChat(args: {
 export async function getOrCreateAgentChat(args: {
   sessionId: string;
   agentKey: string;
-}): Promise<{ chatId: string; agent: AgentChatAgent }> {
+}): Promise<{ chatId: string; agent: AgentChatAgent } & ChatMemorySnapshot> {
   const client = getClient();
   const serverSecret = requireServerSecret();
   return await (client as any).mutation('serverAgentChats:getOrCreateAgentChatServer', {

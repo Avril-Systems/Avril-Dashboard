@@ -42,6 +42,16 @@ const agentSnapshot = (agent: {
   meta: agent.meta ?? null,
 });
 
+/** Memoria acumulativa del chat (resumen + cursor). Vive en la fila del chat. */
+const chatMemorySnapshot = (chat: any) => ({
+  summary: typeof chat.summary === 'string' && chat.summary.trim() ? chat.summary : null,
+  summaryUpdatedAt: chat.summaryUpdatedAt ?? null,
+  summaryCursor: chat.summaryCursor ?? null,
+  summaryCursorAt: chat.summaryCursorAt ?? null,
+  summaryMessageCount: chat.summaryMessageCount ?? 0,
+  summaryTokens: chat.summaryTokens ?? 0,
+});
+
 /** Chat existente del agente (o null). Devuelve también la identidad canónica del agente. */
 export const getAgentChatServer = query({
   args: {
@@ -70,6 +80,7 @@ export const getAgentChatServer = query({
     return {
       chatId: chat?._id ?? null,
       agent: agentSnapshot(agent),
+      ...(chat ? chatMemorySnapshot(chat) : {}),
     };
   },
 });
@@ -103,7 +114,7 @@ export const getOrCreateAgentChatServer = mutation({
       )
       .first();
     if (existing) {
-      return { chatId: existing._id, agent: agentSnapshot(agent) };
+      return { chatId: existing._id, agent: agentSnapshot(agent), ...chatMemorySnapshot(existing) };
     }
 
     const now = new Date().toISOString();
@@ -118,7 +129,7 @@ export const getOrCreateAgentChatServer = mutation({
       updatedAt: now,
     });
 
-    return { chatId, agent: agentSnapshot(agent) };
+    return { chatId, agent: agentSnapshot(agent), ...chatMemorySnapshot({}) };
   },
 });
 

@@ -1,7 +1,7 @@
 # HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** Flujos 01–05.2 cerrados para revisión; Punto 1 (herramientas y capacidades reales) implementado y verificado. **Sin merge a `main` y sin deploy a producción.**
+**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1 y 2 (herramientas/capacidades y memoria conversacional) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
 **Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.
 
 ---
@@ -111,6 +111,19 @@ Caso de uso que guía la verificación: **100 personas en la waitlist de Avril**
 - Los límites distinguen lecturas (se ejecutan) de efectos externos (siguen deshabilitados).
 - Detalle, matriz y límites: [`docs/TOOLS_CAPABILITIES.md`](docs/TOOLS_CAPABILITIES.md).
 
+### Punto 2 · Memoria conversacional y compactación (I02, 2026-12-04)
+Corrige la recuperación de primeros 300, el truncamiento fijo de 600, la ventana
+rígida de 20, la exclusión de chats de agente y la pérdida de información entre turnos.
+
+- Historial original intacto en `messages`; la memoria es un resumen acumulativo en `chats`.
+- Selección por presupuesto de tokens (`MEMORY_*`), no por N fijo; solo se recortan mensajes individuales gigantes.
+- Compactación bajo demanda desde `/api/chat/respond` (no cron, no consultas constantes) con el proveedor `INFERENCE_*` (fallback Venice).
+- Resumen con cursor (`summaryCursor`/`summaryCursorAt`), CAS y contador de mensajes cubiertos.
+- Conserva decisiones/restricciones, intenciones vigentes, IDs reales de actividades/tools (reutiliza la traza de I01) y resultados verificados.
+- Aislada por organización y, en chats de agente, por sesión + agente; los seats externos conservan su propia memoria.
+- Se eliminaron `convex/summarize.ts`, el cron de resumen y `setChatSummaryServer`.
+- Detalle y configuración: [`docs/CONVERSATION_MEMORY.md`](docs/CONVERSATION_MEMORY.md).
+
 ---
 
 ## 4. Decisiones arquitectónicas
@@ -137,6 +150,7 @@ npm run start:scratch:check   # 7/7   (crear sesión desde cero, viewer 403)
 npm run native:team:check     # 13/13 (equipo nativo + actividad real ejecutada)
 npm run office:intention:check# 8/8   (intención, derivación, actividad, resultado)
 npm run tools:check           # 9/9   (punto 1: capacidades, actividades y traza)
+npm run memory:check          # 16/16 (punto 2: ventana, compactación, cursor, aislamiento)
 npm run agents:check          # 53/53 (protocolo y catálogo de tools)
 npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
 ```
@@ -161,6 +175,8 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | **Escrituras externas** | Enviar correo, publicar, comprar o escribir en CRM sigue deshabilitado en `extension_invoke` (solo lectura). Requiere idempotencia + aprobación antes de habilitarse. |
 | **`marketing_campaign` (original)** | Requiere `NVIDIA_API_KEY` en el worker; sin ella la actividad queda `blocked` con motivo explícito. |
 | **`you-search` (You.com Free)** | Cuota limitada: puede devolver `rate_limited`; la capacidad reporta el error real. |
+| **Memoria (I02)** | Resumen de texto acumulativo; no hay embeddings, RAG ni memoria organizacional. Si la inferencia falla, el turno sigue con el resumen vigente y la ventana recortada. |
+| **UI del historial** | La vista devuelve hasta 300 mensajes recientes; el historial completo permanece en Convex. |
 | **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
@@ -192,4 +208,4 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 
 ---
 
-**Cierre:** este documento refleja el estado al 2026-12-04. El Punto 1 (herramientas y capacidades reales) queda implementado y verificado con `npm run tools:check` (9/9). El siguiente paso de la etapa de inteligencia operativa es el Punto 2 (memoria conversacional y compactación); los puntos 3–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.
+**Cierre:** este documento refleja el estado al 2026-12-04. El Punto 1 (herramientas y capacidades reales) queda implementado y verificado con `npm run tools:check` (9/9); el Punto 2 (memoria conversacional y compactación) con `npm run memory:check` (16/16). El siguiente paso es el Punto 3 (Company Blueprint como memoria empresarial); los puntos 3–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.

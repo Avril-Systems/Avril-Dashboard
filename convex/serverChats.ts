@@ -167,7 +167,10 @@ export const sendAgentMessageServer = mutation({
 });
 
 /**
- * Server-only: list messages for a chat. No Convex user identity required.
+ * Server-only: list messages for a chat (most recent 300, ascending).
+ *
+ * El historial completo sigue en `messages`; este límite es solo de lectura.
+ * Antes devolvía los PRIMEROS 300, así que un hilo largo perdía lo reciente.
  */
 export const listMessagesServer = query({
   args: {
@@ -179,33 +182,13 @@ export const listMessagesServer = query({
 
     requireEntity(await ctx.db.get(args.chatId), 'Chat');
 
-    return await ctx.db
+    const rows = await ctx.db
       .query('messages')
       .withIndex('by_chat', (q) => q.eq('chatId', args.chatId))
-      .order('asc')
+      .order('desc')
       .take(300);
-  },
-});
 
-/**
- * Server-only: set or clear the summary for a chat (e.g. after a summarization job).
- */
-export const setChatSummaryServer = mutation({
-  args: {
-    chatId: v.id('chats'),
-    summary: v.optional(v.string()),
-    serverSecret: v.string(),
-  },
-  handler: async (ctx, args) => {
-    requireServerSecret(args.serverSecret);
-
-    requireEntity(await ctx.db.get(args.chatId), 'Chat');
-
-    const now = new Date().toISOString();
-    await ctx.db.patch(args.chatId, {
-      summary: args.summary ?? undefined,
-      summaryUpdatedAt: now,
-    });
+    return rows.reverse();
   },
 });
 

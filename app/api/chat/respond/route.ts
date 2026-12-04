@@ -15,7 +15,7 @@ import {
   getSessionIntentions,
   listAgentToolCalls,
   listChats,
-  listMessages,
+  listRecentMessages,
   recordAgentToolCall,
   sendMessage,
   sendAgentMessage,
@@ -60,18 +60,19 @@ import {
   summarizeToolOutcome,
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
+import { readMemoryConfig } from '@/src/modules/memory/config';
+import {
+  decideCompaction,
+  estimateTokens,
+  selectRecentMessages,
+  sumMessageTokens,
+} from '@/src/modules/memory/context';
+import { compactChatMemory } from '@/src/modules/memory/compactChat';
 import { parseAvrilAssistantReply } from '@/src/modules/avril/parseAvrilAssistantReply';
 import { extractDraftFromArchitectPayload } from '@/src/modules/avril/extractDraftFromArchitectPayload';
 import { isFolderAgentBriefMessage } from '@/src/lib/orchestrationSwarmGuardrails';
 
-/** Max number of recent messages to send to the bridge as per-agent context. */
-const BRIDGE_CONTEXT_LAST_N = 20;
-/** When a chat has a stored summary, send only this many recent messages (summary covers the rest). */
-const BRIDGE_CONTEXT_LAST_N_WHEN_SUMMARY = 10;
-/** Max characters per message content when sending context (reduces token use). */
-const BRIDGE_CONTEXT_MAX_CONTENT_CHARS = 600;
-/** Suggested max total context size (chars) for the bridge; bridge may truncate further. */
-const BRIDGE_CONTEXT_MAX_CHARS = 12_000;
+/** El contexto se decide por presupuesto de tokens (ver `src/modules/memory/`). */
 /** Agent loop (solo orquestador, proveedores de texto): topes duros. */
 const AGENT_LOOP_MAX_STEPS = 4;
 const AGENT_LOOP_MAX_READS = 3;
@@ -167,6 +168,8 @@ type BridgeInput = {
   systemPrompt?: string;
   /** Recordatorio de intenciones vigentes (se inserta tras el historial). */
   intentionReminder?: string;
+  /** Nota de contexto (mensajes omitidos) para que el modelo sepa qué ve. */
+  contextNote?: string;
   /** Turnos efímeros del agent loop (tool call + observación); no se persisten. */
   loopMessages?: Array<{ role: 'assistant' | 'user'; content: string }>;
 };
@@ -219,6 +222,7 @@ function buildChatMessages(input: BridgeInput): Array<{ role: 'system' | 'user' 
   return [
     { role: 'system', content: systemMain },
     ...(input.summary ? [{ role: 'system' as const, content: `Conversation summary: ${input.summary}` }] : []),
+    ...(input.contextNote ? [{ role: 'system' as const, content: input.contextNote }] : []),
     ...fromContext,
     ...(input.intentionReminder
       ? [
@@ -375,6 +379,7 @@ async function callOpenClawBridge(input: BridgeInput): Promise<BridgeResult> {
           ...(input.area !== undefined && { area: input.area }),
           ...(input.subArea !== undefined && { subArea: input.subArea }),
           ...(input.summary !== undefined && input.summary.length > 0 && { summary: input.summary }),
+          ...(input.contextNote !== undefined && { contextNote: input.contextNote }),
           ...(input.messages !== undefined && input.messages.length > 0 && { messages: input.messages }),
           ...(input.maxContextChars !== undefined && { maxContextChars: input.maxContextChars }),
         }),
@@ -821,8 +826,11 @@ export async function POST(req: Request) {
     let agentId: string | undefined;
     let area: string | undefined;
     let subArea: string | undefined;
-    let hasSummary = false;
     let summaryText: string | undefined;
+    let summaryCursor: string | null = null;
+    let summaryCursorAt: string | null = null;
+    let summaryMessageCount = 0;
+    let sessionIntentions: Awaited<ReturnType<typeof getSessionIntentions>> | null = null;
     let agentIdentity: ResolvedAgentIdentity | null = null;
     let externalSeatRef: string | null = null;
     let externalDisconnected = false;
@@ -849,6 +857,10 @@ export async function POST(req: Request) {
 
       chatId = resolved.chatId;
       agentAuthorId = resolved.agent.agentKey;
+      summaryText = resolved.summary ?? undefined;
+      summaryCursor = resolved.summaryCursor ?? null;
+      summaryCursorAt = resolved.summaryCursorAt ?? null;
+      summaryMessageCount = resolved.summaryMessageCount ?? 0;
       let sessionOrchestratorKey: string | null = null;
       try {
         const sessionRecord = await getOrchestrationSession({ sessionId: agentSessionId });
@@ -937,7 +949,6 @@ export async function POST(req: Request) {
       }
 
       // Intención persistida (se relee en cada turno; sobrevive a chats y cambios de modelo).
-      let sessionIntentions: Awaited<ReturnType<typeof getSessionIntentions>> | null = null;
       try {
         sessionIntentions = await getSessionIntentions({ sessionId: agentSessionId });
       } catch {
@@ -1000,6 +1011,10 @@ export async function POST(req: Request) {
             agent?: { name: string; area?: string; subArea?: string };
             summary?: string;
             summaryUpdatedAt?: string;
+            summaryCursor?: string;
+            summaryCursorAt?: string;
+            summaryMessageCount?: number;
+            summaryTokens?: number;
           }
         | undefined;
 
@@ -1007,8 +1022,10 @@ export async function POST(req: Request) {
       agentId = currentChat?.agentId;
       area = currentChat?.agent?.area;
       subArea = currentChat?.agent?.subArea;
-      hasSummary = Boolean(currentChat?.summary?.trim());
-      summaryText = hasSummary ? currentChat?.summary?.trim() : undefined;
+      summaryText = currentChat?.summary?.trim() || undefined;
+      summaryCursor = currentChat?.summaryCursor ?? null;
+      summaryCursorAt = currentChat?.summaryCursorAt ?? null;
+      summaryMessageCount = currentChat?.summaryMessageCount ?? 0;
       systemPrompt = buildAvrilUnifiedSystemPrompt();
     }
 
@@ -1087,31 +1104,116 @@ export async function POST(req: Request) {
       });
     }
 
+    const memoryConfig = readMemoryConfig();
+    const memoryScope =
+      mode === 'agent'
+        ? { organizationId: org.organizationId, sessionId: agentSessionId, agentKey: agentAuthorId ?? '' }
+        : { organizationId: org.organizationId };
     let contextMessages: NonNullable<BridgeInput['messages']> = [];
+    let contextNote: string | undefined;
+
     try {
-      const allMessages = await listMessages({ chatId });
+      // Se leen los MÁS RECIENTES (no los primeros) con una cota de seguridad;
+      // la ventana real la decide el presupuesto de tokens, no un N fijo.
+      const fetchLimit = Math.min(200, memoryConfig.recentMessageLimit + 1);
+      const recent = await listRecentMessages({
+        chatId,
+        limit: fetchLimit,
+        ...memoryScope,
+      });
       // El mensaje actual ya se persistió arriba: no lo mandes otra vez como contexto.
       const history =
-        allMessages.length > 0 && allMessages[allMessages.length - 1]?.content === message
-          ? allMessages.slice(0, -1)
-          : allMessages;
-      const limit = hasSummary ? BRIDGE_CONTEXT_LAST_N_WHEN_SUMMARY : BRIDGE_CONTEXT_LAST_N;
-      const lastN = history.slice(-limit).map((m: any) => {
-        const content = String(m.content ?? '').trim();
-        const truncated =
-          content.length <= BRIDGE_CONTEXT_MAX_CONTENT_CHARS
-            ? content
-            : content.slice(0, BRIDGE_CONTEXT_MAX_CONTENT_CHARS) + '…';
-        return {
-          authorType: m.authorType,
-          authorId: m.authorId ?? '',
-          content: truncated,
-          createdAt: m.createdAt,
-        };
+        recent.length > 0 && recent[recent.length - 1]?.content === message
+          ? recent.slice(0, -1)
+          : recent;
+
+      const systemTokens =
+        estimateTokens(systemPrompt) +
+        estimateTokens(intentionReminder ?? '') +
+        700 +
+        estimateTokens(message);
+      let summaryTokens = estimateTokens(summaryText ?? '');
+      const historyBudget = () =>
+        Math.max(memoryConfig.recentMinTokens, memoryConfig.maxContextTokens - systemTokens - summaryTokens);
+
+      let selection = selectRecentMessages(history, historyBudget(), {
+        maxMessageTokens: memoryConfig.messageMaxTokens,
       });
-      contextMessages = lastN;
-    } catch {
-      // Proceed without context if listing fails
+
+      // Si el cursor ya cubre el inicio de la ventana leída, no hay un hueco
+      // más antiguo que compactar: evita consultas inútiles en hilos largos.
+      const windowStartAt = history[0]?.createdAt ?? null;
+      const cursorCoversWindowStart = Boolean(
+        summaryCursorAt && windowStartAt && summaryCursorAt >= windowStartAt
+      );
+      const decision = decideCompaction({
+        config: memoryConfig,
+        systemTokens,
+        summaryTokens,
+        recentTokens: selection.usedTokens,
+        unsummarizedTokens: sumMessageTokens(
+          history
+            .slice(0, selection.startIndex)
+            .filter((entry) => !summaryCursorAt || entry.createdAt > summaryCursorAt)
+        ),
+        windowFull: recent.length >= fetchLimit && !cursorCoversWindowStart,
+      });
+
+      if (decision.needed) {
+        const recentStartAt = selection.selected[0]?.createdAt ?? new Date().toISOString();
+        const compacted = await compactChatMemory({
+          chatId,
+          previousSummary: summaryText?.trim() || null,
+          previousCursor: summaryCursor,
+          previousCursorAt: summaryCursorAt,
+          previousMessageCount: summaryMessageCount,
+          recentStartAt,
+          intentions: mode === 'agent' ? sessionIntentions : null,
+          scope: memoryScope,
+          config: memoryConfig,
+        });
+
+        if (compacted.ok) {
+          summaryText = compacted.summary;
+          summaryCursor = compacted.cursor;
+          summaryCursorAt = compacted.cursorAt;
+          summaryMessageCount = compacted.messageCount;
+          summaryTokens = estimateTokens(compacted.summary);
+          selection = selectRecentMessages(history, historyBudget(), {
+            maxMessageTokens: memoryConfig.messageMaxTokens,
+          });
+          if (compacted.remaining > 0) {
+            contextNote = `Memoria: el resumen acumulativo cubre hasta ${compacted.cursorAt}; quedan ${compacted.remaining} mensajes de este tramo por compactar.`;
+          }
+        } else if (compacted.reason === 'cursor_mismatch' && compacted.currentSummary) {
+          // Otro turno compactó antes; se usa su resumen y se conserva el cursor
+          // que se recargará en el siguiente turno.
+          summaryText = compacted.currentSummary;
+          summaryTokens = estimateTokens(summaryText);
+          selection = selectRecentMessages(history, historyBudget(), {
+            maxMessageTokens: memoryConfig.messageMaxTokens,
+          });
+        } else if (compacted.reason !== 'no_messages') {
+          console.warn('[memory] compactación omitida:', compacted.reason, compacted.message ?? '');
+        }
+      }
+
+      if (selection.omittedCount > 0) {
+        const covered = summaryCursorAt ? `hasta ${summaryCursorAt}` : 'sin cubrir todavía';
+        contextNote = `Contexto: se omiten ${selection.omittedCount} mensajes de la ventana leída; resumen acumulativo ${covered}.`;
+      } else if (selection.truncatedCount > 0) {
+        contextNote = `Contexto: ${selection.truncatedCount} mensaje(s) muy largos se muestran recortados; el historial completo sigue guardado.`;
+      }
+
+      contextMessages = selection.selected.map((entry) => ({
+        authorType: entry.authorType,
+        authorId: entry.authorId ?? '',
+        content: entry.content,
+        createdAt: entry.createdAt,
+      }));
+    } catch (error) {
+      // La memoria no debe tumbar el turno: se sigue sin contexto compactado.
+      console.warn('[memory] contexto sin compactar:', error instanceof Error ? error.message : String(error));
     }
 
     const input: BridgeInput = {
@@ -1124,8 +1226,9 @@ export async function POST(req: Request) {
       systemPrompt,
       ...(intentionReminder ? { intentionReminder } : {}),
       ...(summaryText ? { summary: summaryText } : {}),
+      ...(contextNote ? { contextNote } : {}),
       messages: contextMessages.length > 0 ? contextMessages : undefined,
-      maxContextChars: BRIDGE_CONTEXT_MAX_CHARS,
+      maxContextChars: Math.max(4_000, memoryConfig.maxContextTokens * 4),
     };
 
     const provider = resolveProvider(body.model);
