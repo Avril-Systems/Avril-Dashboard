@@ -17,6 +17,9 @@ import {
   STATUS_LABELS,
 } from '@/convex/lib/blueprint';
 import { getWorkspaceBlueprint, saveAgentBlueprintSections } from '@/src/lib/blueprintServer';
+import { assessHarnessContractsForSession } from '@/src/modules/harness/readinessServer';
+import { isHarnessKey } from '@/convex/lib/harnessContracts';
+import type { OrchestratorRequirement } from '@/src/modules/harness/readiness';
 import { connectMcp } from '@/src/lib/mcpClient';
 import type { McpTool } from '@/src/lib/mcpClient';
 import {
@@ -598,6 +601,60 @@ export async function executeAgentTool(
           data: await getWorkspaceBlueprint({ organizationId: context.organizationId }),
         };
       }
+      case 'get_harness_contract': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        if (!context.actorAddress) throw new Error('Esta herramienta requiere sesión de operador verificada.');
+
+        const requestedHarness = asString(call.args.harnessType, 40);
+        if (requestedHarness && !isHarnessKey(requestedHarness)) {
+          throw new Error('harnessType inválido (marketing | prospecting | b2b | support).');
+        }
+        if (context.harnessType && requestedHarness && requestedHarness !== context.harnessType) {
+          throw new Error('Solo puedes consultar el contrato de tu propio arnés.');
+        }
+        const harnessTypes = context.harnessType
+          ? [context.harnessType as 'marketing' | 'prospecting' | 'b2b' | 'support']
+          : requestedHarness
+            ? [requestedHarness as 'marketing' | 'prospecting' | 'b2b' | 'support']
+            : (['marketing', 'prospecting', 'b2b', 'support'] as const);
+
+        const rawExtras = Array.isArray(call.args.additionalRequirements) ? call.args.additionalRequirements : [];
+        const extras: OrchestratorRequirement[] = [];
+        for (const entry of rawExtras.slice(0, 8)) {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+          const record = entry as Record<string, unknown>;
+          const kind = record.kind;
+          if (kind !== 'knowledge' && kind !== 'capability' && kind !== 'input') continue;
+          const key = asString(record.key, 80);
+          if (!key) continue;
+          extras.push({
+            kind,
+            key,
+            ...(asString(record.label, 200) ? { label: asString(record.label, 200) } : {}),
+            ...(asString(record.reason, 300) ? { reason: asString(record.reason, 300) } : {}),
+            ...(asString(record.activity, 80) ? { activity: asString(record.activity, 80) } : {}),
+            ...(record.required === true ? { required: true } : {}),
+          });
+        }
+        if (extras.length && harnessTypes.length > 1) {
+          throw new Error('Para additionalRequirements indica un harnessType concreto.');
+        }
+
+        const activity = asString(call.args.activity, 80);
+        const harnesses = await assessHarnessContractsForSession({
+          sessionId: context.sessionId,
+          organizationId: context.organizationId,
+          actorAddress: context.actorAddress,
+          harnessTypes: [...harnessTypes],
+          ...(extras.length ? { additionalRequirements: extras } : {}),
+          ...(activity ? { requestedActivity: activity } : {}),
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: { harnesses, scope: { harnessTypes, activity: activity ?? null, additionalRequirements: extras } },
+        };
+      }
       case 'list_agents': {
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };
@@ -694,6 +751,38 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         `Faltan (desconocidas): ${gapLabels(gaps.missing) || '—'}.`,
         `Pendientes de revisión: ${gapLabels(gaps.pendingReview) || '—'}.`,
       ].join('\n');
+    }
+    case 'get_harness_contract': {
+      const harnesses = Array.isArray(data.harnesses) ? data.harnesses : [];
+      if (!harnesses.length) return 'No hay contratos de arnés para evaluar.';
+      const labels = (entries: any[], limit = 5) =>
+        entries
+          .slice(0, limit)
+          .map((entry: any) => entry.label ?? entry.key)
+          .join(', ');
+      return harnesses
+        .map((harness: any) => {
+          const startable = (harness.startable ?? []).map(
+            (activity: any) =>
+              `${activity.activity} (${activity.status}${activity.countsAsReal ? '' : ', sin datos reales'})`
+          );
+          const human = (harness.needsHuman ?? []).map((entry: any) => entry.humanAction ?? entry.label);
+          const future = (harness.expansion ?? []).map((entry: any) => entry.label);
+          return [
+            `${harness.label} [${harness.status}] — ${harness.summary?.headline ?? ''}`,
+            startable.length ? `  Puede empezar: ${startable.join('; ')}.` : '  No hay actividad startable.',
+            (harness.researchable ?? []).length
+              ? `  Investigable: ${labels(harness.researchable)}.`
+              : '',
+            human.length ? `  Necesita humano: ${human.slice(0, 5).join('; ')}.` : '',
+            (harness.missing ?? []).length ? `  Falta: ${labels(harness.missing)}.` : '',
+            (harness.hypothesis ?? []).length ? `  Hipótesis (no confirmado): ${labels(harness.hypothesis)}.` : '',
+            future.length ? `  Capacidades futuras: ${future.slice(0, 6).join(', ')}.` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+        })
+        .join('\n\n');
     }
     case 'list_extensions': {
       const rows = Array.isArray(data.extensions) ? data.extensions : [];

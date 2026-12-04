@@ -1,7 +1,7 @@
 # HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1, 2 y 3 (herramientas/capacidades, memoria conversacional y Company Blueprint) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
+**Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1–4 (herramientas/capacidades, memoria, Company Blueprint y Harness Contracts) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
 **Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.
 
 ---
@@ -138,6 +138,20 @@ por todos los agentes nativos autorizados.
 - Reutiliza patrones de Vibe Founding (`founderIdeas`/`founderBriefs`, versionado, UI de blueprint) sin reutilizar su tabla estructural.
 - Detalle: [`docs/COMPANY_BLUEPRINT.md`](docs/COMPANY_BLUEPRINT.md).
 
+### Punto 4 · Harness Contracts (I04, 2026-12-04)
+Cada arnés nativo tiene un contrato canónico que describe su responsabilidad completa,
+no solo las actividades actuales.
+
+- Contratos versionados para marketing, prospecting, b2b y support en `convex/lib/harnessContracts.ts`.
+- Distinguen capacidades implementadas, conectables y no conectadas (oportunidades futuras).
+- Requisitos permanentes + reglas dinámicas por intención; el orquestador puede aportar requisitos contextuales que el motor verifica.
+- Preparación determinista contra Blueprint (I03), capacidades (I01) e intenciones: `available | provisional | hypothesis | researchable | needs_human | not_connected`.
+- `hypothesis` no cuenta como confirmado; los defaults sintéticos quedan `demo_only` y no producen resultados reales.
+- El bloqueo es por actividad, no por arnés: un arnés `partial` conserva trabajo `startable`.
+- Tool `get_harness_contract` (lectura) para comparar los cuatro arneses o uno concreto.
+- Team → seleccionar arnés → pestaña **Contrato**: responsabilidad, cobertura, conocimiento, capacidades, requisitos dinámicos, actividades y necesidades humanas.
+- Detalle: [`docs/HARNESS_CONTRACTS.md`](docs/HARNESS_CONTRACTS.md).
+
 ---
 
 ## 4. Decisiones arquitectónicas
@@ -166,6 +180,7 @@ npm run office:intention:check# 8/8   (intención, derivación, actividad, resul
 npm run tools:check           # 9/9   (punto 1: capacidades, actividades y traza)
 npm run memory:check          # 16/16 (punto 2: ventana, compactación, cursor, aislamiento)
 npm run blueprint:check       # 15/15 (punto 3: estados, API, agente, versiones, unicidad, import)
+npm run contracts:check       # 8/8   (punto 4: contratos, preparación, extras, tool)
 npm run agents:check          # 53/53 (protocolo y catálogo de tools)
 npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
 ```
@@ -194,6 +209,8 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | **UI del historial** | La vista devuelve hasta 300 mensajes recientes; el historial completo permanece en Convex. |
 | **Company Blueprint (I03)** | Estado por sección: una sección confirmada no admite enriquecimiento del agente; el usuario debe editarla. Sin RAG/embeddings. |
 | **Investigación del Blueprint** | Requiere una capacidad de lectura (`web-fetch`) asignada al orquestador; si falta, debe pedirla y no inventa. |
+| **Harness Contracts (I04)** | Contratos en código, no editables desde UI. Las capacidades `not_connected` solo se listan; no hay integraciones nuevas. |
+| **Preparación de arneses** | Depende de la intención y del Blueprint; sin intención, los arneses quedan `not_triggered`. Una hipótesis nunca cuenta como confirmada. |
 | **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
@@ -225,4 +242,4 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 
 ---
 
-**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–3 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15). El siguiente paso es el Punto 4 (contratos de conocimiento por arnés); los puntos 4–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.
+**Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–4 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15, `contracts:check` 8/8). El siguiente paso es el Punto 5 (comunicación interna entre agentes); los puntos 5–6 siguen sin implementar. Sigue pendiente decidir el PR a `main` de los flujos UX/UI.

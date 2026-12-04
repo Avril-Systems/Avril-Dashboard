@@ -1,0 +1,557 @@
+/**
+ * Contratos canónicos de los cuatro arneses nativos (I04).
+ *
+ * Un contrato describe la responsabilidad COMPLETA del arnés (no solo lo ya
+ * implementado), sus requisitos permanentes y las reglas que activan requisitos
+ * dinámicos a partir de la intención. El motor de preparación (src/modules/harness)
+ * compara estos requisitos con Blueprint, capacidades e intenciones reales.
+ *
+ * Las capacidades `not_connected` son oportunidades de ampliación: se muestran,
+ * pero no se ejecutan ni se simulan.
+ */
+import type { BlueprintSectionKey } from './blueprint';
+
+export const CONTRACT_VERSION = 1;
+
+export type HarnessKey = 'marketing' | 'prospecting' | 'b2b' | 'support';
+
+export type CapabilityStatus = 'implemented' | 'connectable' | 'not_connected';
+
+export type ContractCapability = {
+  key: string;
+  label: string;
+  kind: 'activity' | 'extension' | 'integration';
+  status: CapabilityStatus;
+  purpose: string;
+  /** Actividades que usan esta capacidad (si aplica). */
+  activities?: string[];
+  /** Variable de entorno requerida (p. ej. NVIDIA_API_KEY). */
+  configKey?: string;
+  configRequired?: boolean;
+};
+
+export type ContractKnowledge = {
+  key: BlueprintSectionKey;
+  label: string;
+  purpose: string;
+  minimum: 'confirmed' | 'researched' | 'hypothesis';
+};
+
+export type ContractInput = {
+  key: string;
+  label: string;
+  purpose: string;
+  source: 'blueprint' | 'human' | 'default' | 'tenant';
+  blueprintKey?: BlueprintSectionKey;
+  defaultLabel?: string;
+  defaultIsSynthetic?: boolean;
+};
+
+export type ContractConfig = {
+  key: string;
+  label: string;
+  required: boolean;
+};
+
+export type ContractActivity = {
+  activity: string;
+  label: string;
+  purpose: string;
+  knowledge: BlueprintSectionKey[];
+  capabilities: string[];
+  inputs: string[];
+  configs?: ContractConfig[];
+  /** Puede ejecutarse con datos de ejemplo, pero no produce resultados reales. */
+  supportsDefaults?: boolean;
+  defaultDataLabel?: string;
+};
+
+export type ContractDomain = {
+  id: string;
+  label: string;
+  description: string;
+  implemented: 'full' | 'partial' | 'none';
+  activities: string[];
+  capabilities: string[];
+};
+
+export type DynamicRule = {
+  id: string;
+  label: string;
+  whenAny: string[];
+  activities: string[];
+  addsKnowledge?: BlueprintSectionKey[];
+  /** Conocimiento útil para interpretar, pero no bloquea la actividad. */
+  advisoryKnowledge?: BlueprintSectionKey[];
+  addsCapabilities?: string[];
+  addsInputs?: string[];
+};
+
+export type HarnessContract = {
+  harnessType: HarnessKey;
+  version: number;
+  label: string;
+  mission: string;
+  specialization: string;
+  notResponsible: string[];
+  domains: ContractDomain[];
+  knowledge: ContractKnowledge[];
+  capabilities: ContractCapability[];
+  inputs: ContractInput[];
+  outputs: Array<{ key: string; label: string; description: string }>;
+  constraints: string[];
+  activities: ContractActivity[];
+  dynamicRules: DynamicRule[];
+};
+
+const SHARED_INPUTS = {
+  website: {
+    key: 'website',
+    label: 'Sitio web',
+    purpose: 'Página pública que se puede leer para verificar información.',
+    source: 'blueprint',
+    blueprintKey: 'website',
+  },
+} as const;
+
+export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
+  marketing: {
+    harnessType: 'marketing',
+    version: CONTRACT_VERSION,
+    label: 'Marketing',
+    mission:
+      'Convertir la propuesta de valor en demanda: posicionamiento, contenido, campañas y conversión de la landing.',
+    specialization: 'Marketing y conversión; no hace outreach de ventas ni soporte.',
+    notResponsible: [
+      'Contactar leads o enviar correos comerciales.',
+      'Responder tickets de soporte.',
+      'Publicar, pagar anuncios o cambiar precios sin aprobación humana.',
+      'Modificar el producto o la web en producción.',
+    ],
+    domains: [
+      {
+        id: 'positioning',
+        label: 'Posicionamiento y mensaje',
+        description: 'Claridad de propuesta de valor, ICP y mensajes por canal.',
+        implemented: 'partial',
+        activities: ['site_audit'],
+        capabilities: ['web-fetch'],
+      },
+      {
+        id: 'content',
+        label: 'Contenido',
+        description: 'Piezas de contenido, copy y materiales de campaña.',
+        implemented: 'partial',
+        activities: ['marketing_campaign'],
+        capabilities: ['marketing_campaign'],
+      },
+      {
+        id: 'conversion',
+        label: 'Conversión de landing',
+        description: 'Diagnóstico de la página y mejoras de captación.',
+        implemented: 'full',
+        activities: ['site_audit'],
+        capabilities: ['site_audit'],
+      },
+      {
+        id: 'distribution',
+        label: 'Distribución y publicación',
+        description: 'Publicar en redes, email o comunidades.',
+        implemented: 'none',
+        activities: [],
+        capabilities: ['social_publishing', 'email_platform'],
+      },
+      {
+        id: 'paid_media',
+        label: 'Medios pagados',
+        description: 'Anuncios y campañas de pago.',
+        implemented: 'none',
+        activities: [],
+        capabilities: ['ads_platform'],
+      },
+      {
+        id: 'analytics',
+        label: 'Analítica y atribución',
+        description: 'Medir tráfico, conversión y atribución por canal.',
+        implemented: 'none',
+        activities: [],
+        capabilities: ['analytics'],
+      },
+      {
+        id: 'waitlist',
+        label: 'Captura de waitlist',
+        description: 'Formulario, altas y seguimiento de la waitlist.',
+        implemented: 'none',
+        activities: [],
+        capabilities: ['waitlist_backend'],
+      },
+    ],
+    knowledge: [
+      { key: 'identity', label: 'Identidad', purpose: 'Qué es la empresa.', minimum: 'researched' },
+      { key: 'value_proposition', label: 'Propuesta de valor', purpose: 'Qué promete y por qué.', minimum: 'researched' },
+      { key: 'ideal_customer', label: 'Cliente ideal', purpose: 'A quién le habla.', minimum: 'researched' },
+    ],
+    capabilities: [
+      { key: 'site_audit', label: 'Auditoría de página', kind: 'activity', status: 'implemented', purpose: 'Diagnóstico de title, meta, CTAs y contenido.', activities: ['site_audit'] },
+      { key: 'marketing_campaign', label: 'Campaña original', kind: 'activity', status: 'implemented', purpose: 'Briefing → investigación → copy → fact-check.', activities: ['marketing_campaign'], configKey: 'NVIDIA_API_KEY', configRequired: true },
+      { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Leer una URL pública para investigar.', activities: ['site_audit'] },
+      { key: 'social_publishing', label: 'Publicación en redes', kind: 'integration', status: 'not_connected', purpose: 'Publicar contenido en redes sociales.' },
+      { key: 'email_platform', label: 'Email marketing', kind: 'integration', status: 'not_connected', purpose: 'Secuencias y envíos de email.' },
+      { key: 'ads_platform', label: 'Plataforma de anuncios', kind: 'integration', status: 'not_connected', purpose: 'Crear y medir campañas pagadas.' },
+      { key: 'analytics', label: 'Analítica', kind: 'integration', status: 'not_connected', purpose: 'Medir tráfico y conversión.' },
+      { key: 'waitlist_backend', label: 'Waitlist', kind: 'integration', status: 'not_connected', purpose: 'Leer altas y contar personas en la waitlist.' },
+    ],
+    inputs: [
+      { ...SHARED_INPUTS.website },
+      { key: 'offer', label: 'Oferta/CTA', purpose: 'Qué se ofrece y qué acción se pide.', source: 'human' },
+      { key: 'briefing', label: 'Briefing de campaña', purpose: 'Tema, audiencia y objetivo de las piezas.', source: 'default', defaultLabel: 'briefing sintético original', defaultIsSynthetic: true },
+      { key: 'channels', label: 'Canales', purpose: 'Dónde se distribuye.', source: 'blueprint', blueprintKey: 'channels' },
+    ],
+    outputs: [
+      { key: 'conversion_audit', label: 'Auditoría de conversión', description: 'Hallazgos y recomendaciones sobre la landing.' },
+      { key: 'content_drafts', label: 'Piezas de contenido', description: 'Copy y materiales listos para revisión.' },
+      { key: 'campaign_plan', label: 'Plan de campaña', description: 'Mensaje, audiencia, canales y CTA.' },
+    ],
+    constraints: [
+      'No publica ni envía nada.',
+      'No inventa claims, cifras ni testimonios.',
+      'Los datos sintéticos/defaults no cuentan como resultados reales.',
+      'marketing_campaign requiere NVIDIA_API_KEY.',
+      'Los datos de Blueprint en estado hypothesis no equivalen a información confirmada.',
+    ],
+    activities: [
+      {
+        activity: 'site_audit',
+        label: 'Auditar página pública',
+        purpose: 'Diagnóstico de conversión de la landing.',
+        knowledge: [],
+        capabilities: ['site_audit'],
+        inputs: ['website'],
+      },
+      {
+        activity: 'marketing_campaign',
+        label: 'Campaña de marketing',
+        purpose: 'Piezas de contenido con investigación y fact-check.',
+        knowledge: ['value_proposition', 'ideal_customer', 'products_services', 'channels'],
+        capabilities: ['marketing_campaign'],
+        inputs: ['briefing'],
+        configs: [{ key: 'NVIDIA_API_KEY', label: 'NVIDIA_API_KEY', required: true }],
+        supportsDefaults: true,
+        defaultDataLabel: 'briefing sintético original',
+      },
+    ],
+    dynamicRules: [
+      {
+        id: 'waitlist_landing',
+        label: 'Waitlist / landing / conversión',
+        whenAny: ['waitlist', 'landing', 'conversion', 'conversión', 'auditar', 'auditoria', 'auditoría', 'web', 'sitio', 'captacion', 'captación'],
+        activities: ['site_audit'],
+        advisoryKnowledge: ['value_proposition', 'ideal_customer', 'channels'],
+        addsInputs: ['website'],
+      },
+      {
+        id: 'content_campaign',
+        label: 'Contenido y campaña',
+        whenAny: ['campana', 'campaña', 'campaign', 'contenido', 'copy', 'post', 'anuncio', 'newsletter'],
+        activities: ['marketing_campaign'],
+        addsKnowledge: ['products_services', 'channels'],
+        addsInputs: ['briefing'],
+      },
+      {
+        id: 'distribution',
+        label: 'Distribución',
+        whenAny: ['canal', 'canales', 'distribucion', 'distribución', 'redes', 'comunidad', 'comunidades'],
+        activities: [],
+        advisoryKnowledge: ['channels'],
+      },
+    ],
+  },
+
+  prospecting: {
+    harnessType: 'prospecting',
+    version: CONTRACT_VERSION,
+    label: 'Prospección',
+    mission:
+      'Descubrir, verificar y priorizar compradores potenciales con evidencia pública; preparar el siguiente paso comercial.',
+    specialization: 'Descubrimiento y priorización de audiencia; no envía mensajes ni cierra ventas.',
+    notResponsible: [
+      'Contactar o enviar mensajes a los candidatos.',
+      'Calificar empresas por su web (eso es B2B).',
+      'Escribir campañas o contenido.',
+      'Comprar bases de datos o scrapear fuentes no públicas.',
+    ],
+    domains: [
+      { id: 'discovery', label: 'Descubrimiento de audiencia', description: 'Encontrar candidatos con señales.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original'], capabilities: ['github_discovery', 'github_discovery_original'] },
+      { id: 'verification', label: 'Verificación', description: 'Comprobar actividad y señales reales.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original'], capabilities: ['github_discovery'] },
+      { id: 'prioritization', label: 'Priorización', description: 'Ordenar por encaje y evidencia.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original'], capabilities: ['github_discovery'] },
+      { id: 'outreach', label: 'Secuencias de outreach', description: 'Mensajes y seguimiento.', implemented: 'none', activities: [], capabilities: ['email_sequencer'] },
+      { id: 'crm', label: 'Sincronización con CRM', description: 'Escribir candidatos en un CRM.', implemented: 'none', activities: [], capabilities: ['crm'] },
+      { id: 'sources', label: 'Otras fuentes', description: 'LinkedIn, directorios y comunidades.', implemented: 'none', activities: [], capabilities: ['linkedin', 'community_search'] },
+    ],
+    knowledge: [
+      { key: 'ideal_customer', label: 'Cliente ideal', purpose: 'Criterios de encaje y priorización.', minimum: 'researched' },
+      { key: 'value_proposition', label: 'Propuesta de valor', purpose: 'Qué problema resuelve Avril.', minimum: 'researched' },
+    ],
+    capabilities: [
+      { key: 'github_discovery', label: 'Descubrimiento GitHub', kind: 'activity', status: 'implemented', purpose: 'Búsqueda y verificación de perfiles.', activities: ['github_discovery'] },
+      { key: 'github_discovery_original', label: 'Prospección original', kind: 'activity', status: 'implemented', purpose: 'Pipeline original con 7 búsquedas.', activities: ['github_discovery_original'] },
+      { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Leer perfiles o páginas públicas.' },
+      { key: 'linkedin', label: 'LinkedIn', kind: 'integration', status: 'not_connected', purpose: 'Descubrir perfiles profesionales.' },
+      { key: 'crm', label: 'CRM', kind: 'integration', status: 'not_connected', purpose: 'Sincronizar candidatos y estados.' },
+      { key: 'email_sequencer', label: 'Secuencias de email', kind: 'integration', status: 'not_connected', purpose: 'Contactar y hacer seguimiento.' },
+      { key: 'community_search', label: 'Comunidades', kind: 'integration', status: 'not_connected', purpose: 'Buscar en comunidades y foros.' },
+    ],
+    inputs: [
+      { key: 'queries', label: 'Búsquedas', purpose: 'Términos de GitHub.', source: 'default', defaultLabel: 'búsquedas por defecto del arnés', defaultIsSynthetic: false },
+      { key: 'maxCandidates', label: 'Máximo de candidatos', purpose: 'Tope de verificación.', source: 'default', defaultLabel: '20 candidatos', defaultIsSynthetic: false },
+    ],
+    outputs: [
+      { key: 'verified_profiles', label: 'Perfiles verificados', description: 'Candidatos con evidencia y prioridad.' },
+      { key: 'rejections', label: 'Rechazos', description: 'Motivos por los que se descartó un candidato.' },
+      { key: 'next_step', label: 'Siguiente paso', description: 'A quién contactar y por qué.' },
+    ],
+    constraints: [
+      'No contacta ni envía mensajes.',
+      'No inventa perfiles, handles ni actividad.',
+      'Sin GITHUB_TOKEN el límite de API es bajo; no es bloqueante.',
+      'Los defaults de búsqueda no sustituyen el ICP del Blueprint.',
+    ],
+    activities: [
+      {
+        activity: 'github_discovery',
+        label: 'Descubrimiento rápido',
+        purpose: 'Búsqueda, verificación y top 5.',
+        knowledge: ['ideal_customer'],
+        capabilities: ['github_discovery'],
+        inputs: ['queries', 'maxCandidates'],
+        configs: [{ key: 'GITHUB_TOKEN', label: 'GITHUB_TOKEN', required: false }],
+        supportsDefaults: true,
+        defaultDataLabel: 'búsquedas por defecto (reales, no sintéticas)',
+      },
+      {
+        activity: 'github_discovery_original',
+        label: 'Pipeline original',
+        purpose: 'Prototipo original de 7 búsquedas.',
+        knowledge: ['ideal_customer'],
+        capabilities: ['github_discovery_original'],
+        inputs: [],
+        configs: [{ key: 'GITHUB_TOKEN', label: 'GITHUB_TOKEN', required: false }],
+      },
+    ],
+    dynamicRules: [
+      {
+        id: 'lead_discovery',
+        label: 'Leads / perfiles / GitHub',
+        whenAny: ['lead', 'leads', 'perfil', 'perfiles', 'prospecto', 'prospectos', 'prospeccion', 'prospección', 'github', 'audiencia', 'candidatos'],
+        activities: ['github_discovery'],
+        addsKnowledge: ['ideal_customer', 'value_proposition'],
+        addsInputs: ['queries'],
+      },
+      {
+        id: 'original_pipeline',
+        label: 'Pipeline original',
+        whenAny: ['pipeline original', 'github_discovery_original', 'prototipo'],
+        activities: ['github_discovery_original'],
+        addsKnowledge: ['ideal_customer'],
+      },
+    ],
+  },
+
+  b2b: {
+    harnessType: 'b2b',
+    version: CONTRACT_VERSION,
+    label: 'B2B',
+    mission:
+      'Calificar empresas y solicitudes B2B, detectar información faltante y preparar borradores de respuesta sin enviarlos.',
+    specialization: 'Calificación y captación B2B; no envía ni negocia.',
+    notResponsible: [
+      'Enviar correos o propuestas.',
+      'Negociar precios o firmar contratos.',
+      'Calificar personas individuales (eso es prospección).',
+      'Publicar o modificar el CRM sin integración.',
+    ],
+    domains: [
+      { id: 'inbound', label: 'Captación entrante', description: 'Clasificar solicitudes y detectar datos faltantes.', implemented: 'full', activities: ['b2b_intake_original'], capabilities: ['b2b_intake_original'] },
+      { id: 'qualification', label: 'Calificación de cuentas', description: 'Puntuar encaje por señales públicas.', implemented: 'full', activities: ['account_qualification'], capabilities: ['account_qualification'] },
+      { id: 'stakeholders', label: 'Mapa de decisores', description: 'Identificar roles y contacto.', implemented: 'none', activities: [], capabilities: ['contact_enrichment'] },
+      { id: 'proposals', label: 'Propuestas', description: 'Generar propuesta comercial.', implemented: 'none', activities: [], capabilities: ['proposal_builder'] },
+      { id: 'crm', label: 'CRM', description: 'Registrar cuentas y oportunidades.', implemented: 'none', activities: [], capabilities: ['crm'] },
+      { id: 'outreach', label: 'Outreach y agenda', description: 'Contactar y agendar.', implemented: 'none', activities: [], capabilities: ['email_sequencer', 'calendar'] },
+    ],
+    knowledge: [
+      { key: 'ideal_customer', label: 'Cliente ideal', purpose: 'Criterios de encaje.', minimum: 'researched' },
+      { key: 'value_proposition', label: 'Propuesta de valor', purpose: 'Qué se ofrece.', minimum: 'researched' },
+      { key: 'business_model', label: 'Modelo de negocio', purpose: 'Precio, alcance y condiciones.', minimum: 'researched' },
+    ],
+    capabilities: [
+      { key: 'account_qualification', label: 'Calificar cuentas', kind: 'activity', status: 'implemented', purpose: 'Puntuar empresas por su web.', activities: ['account_qualification'] },
+      { key: 'b2b_intake_original', label: 'Captación original', kind: 'activity', status: 'implemented', purpose: 'Clasificar solicitudes y borradores.', activities: ['b2b_intake_original'] },
+      { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Leer sitios de cuentas objetivo.' },
+      { key: 'crm', label: 'CRM', kind: 'integration', status: 'not_connected', purpose: 'Guardar cuentas y oportunidades.' },
+      { key: 'email_sequencer', label: 'Email', kind: 'integration', status: 'not_connected', purpose: 'Enviar y dar seguimiento.' },
+      { key: 'calendar', label: 'Agenda', kind: 'integration', status: 'not_connected', purpose: 'Agendar reuniones.' },
+      { key: 'contact_enrichment', label: 'Enriquecimiento de contactos', kind: 'integration', status: 'not_connected', purpose: 'Roles y datos de decisores.' },
+      { key: 'proposal_builder', label: 'Generador de propuestas', kind: 'integration', status: 'not_connected', purpose: 'Propuestas comerciales.' },
+    ],
+    inputs: [
+      { key: 'targets', label: 'Dominios/URLs objetivo', purpose: 'Cuentas a calificar.', source: 'human' },
+      { key: 'solicitudes', label: 'Solicitudes B2B', purpose: 'Mensajes entrantes.', source: 'default', defaultLabel: '10 solicitudes sintéticas originales', defaultIsSynthetic: true },
+      { key: 'sector', label: 'Configuración de sector', purpose: 'Campos obligatorios y criterios.', source: 'default', defaultLabel: 'sector LimpioMax original', defaultIsSynthetic: true },
+    ],
+    outputs: [
+      { key: 'fit_scores', label: 'Fit por cuenta', description: 'Puntuación y razones.' },
+      { key: 'missing_data', label: 'Datos faltantes', description: 'Preguntas para completar la solicitud.' },
+      { key: 'crm_draft', label: 'CRM draft', description: 'JSON/CSV listo para revisión.' },
+    ],
+    constraints: [
+      'No envía correos ni propuestas.',
+      'No cobra ni negocia.',
+      'Solo sitios públicos; máximo 20 objetivos.',
+      'Con datos sintéticos/defaults no hay resultados empresariales reales.',
+    ],
+    activities: [
+      {
+        activity: 'account_qualification',
+        label: 'Calificar cuentas',
+        purpose: 'Leer sitios y puntuar encaje.',
+        knowledge: ['ideal_customer', 'value_proposition'],
+        capabilities: ['account_qualification'],
+        inputs: ['targets'],
+      },
+      {
+        activity: 'b2b_intake_original',
+        label: 'Captación B2B original',
+        purpose: 'Clasificar solicitudes y preparar borradores.',
+        knowledge: ['ideal_customer', 'value_proposition', 'business_model'],
+        capabilities: ['b2b_intake_original'],
+        inputs: ['solicitudes', 'sector'],
+        supportsDefaults: true,
+        defaultDataLabel: 'solicitudes y sector sintéticos originales',
+      },
+    ],
+    dynamicRules: [
+      {
+        id: 'outbound_accounts',
+        label: 'Empresas / cuentas / B2B',
+        whenAny: ['empresa', 'empresas', 'cuenta', 'cuentas', 'b2b', 'calificar', 'calificacion', 'calificación'],
+        activities: ['account_qualification'],
+        addsKnowledge: ['ideal_customer', 'value_proposition'],
+        addsInputs: ['targets'],
+      },
+      {
+        id: 'inbound_requests',
+        label: 'Solicitudes entrantes',
+        whenAny: ['solicitud', 'solicitudes', 'inbound', 'formulario', 'lead b2b'],
+        activities: ['b2b_intake_original'],
+        addsKnowledge: ['business_model'],
+        addsInputs: ['solicitudes'],
+      },
+    ],
+  },
+
+  support: {
+    harnessType: 'support',
+    version: CONTRACT_VERSION,
+    label: 'Soporte',
+    mission:
+      'Triar tickets e incidentes, preparar el handoff y borradores de FAQ, y escalar sin tocar producto ni cobros.',
+    specialization: 'Soporte y triaje; no vende ni modifica el producto.',
+    notResponsible: [
+      'Enviar respuestas al cliente.',
+      'Reembolsar, cobrar o cambiar planes.',
+      'Modificar el producto o la infraestructura.',
+      'Prometer plazos o disponibilidad sin evidencia.',
+    ],
+    domains: [
+      { id: 'ticket_triage', label: 'Triaje de tickets', description: 'Clasificar, enmascarar y preparar respuesta.', implemented: 'full', activities: ['support_ticket_triage'], capabilities: ['support_ticket_triage'] },
+      { id: 'incident_triage', label: 'Triaje de incidentes', description: 'Agrupar errores reales del tenant.', implemented: 'full', activities: ['incident_triage'], capabilities: ['incident_triage'] },
+      { id: 'escalation', label: 'Escalamiento', description: 'Ruta a desarrollo o al humano.', implemented: 'partial', activities: ['support_ticket_triage', 'incident_triage'], capabilities: ['support_ticket_triage'] },
+      { id: 'faq', label: 'Base de conocimiento / FAQ', description: 'Respuestas reutilizables.', implemented: 'partial', activities: ['support_ticket_triage'], capabilities: ['support_ticket_triage'] },
+      { id: 'helpdesk', label: 'Helpdesk', description: 'Leer y actualizar tickets en un sistema externo.', implemented: 'none', activities: [], capabilities: ['helpdesk'] },
+      { id: 'comms', label: 'Comunicación al cliente', description: 'Enviar respuestas y avisos.', implemented: 'none', activities: [], capabilities: ['customer_comms'] },
+      { id: 'billing', label: 'Cobros y reembolsos', description: 'Acciones de facturación.', implemented: 'none', activities: [], capabilities: ['billing'] },
+    ],
+    knowledge: [
+      { key: 'identity', label: 'Identidad', purpose: 'Qué es Avril.', minimum: 'researched' },
+      { key: 'products_services', label: 'Productos y servicios', purpose: 'Qué compró el cliente.', minimum: 'researched' },
+      { key: 'resources_constraints', label: 'Políticas y restricciones', purpose: 'Qué se puede prometer.', minimum: 'confirmed' },
+    ],
+    capabilities: [
+      { key: 'support_ticket_triage', label: 'Triaje de ticket', kind: 'activity', status: 'implemented', purpose: 'Clasificar y redactar handoff/FAQ.', activities: ['support_ticket_triage'] },
+      { key: 'incident_triage', label: 'Triaje de incidentes', kind: 'activity', status: 'implemented', purpose: 'Agrupar errores del tenant.', activities: ['incident_triage'] },
+      { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Leer documentación o estado público.' },
+      { key: 'helpdesk', label: 'Helpdesk', kind: 'integration', status: 'not_connected', purpose: 'Leer/actualizar tickets.' },
+      { key: 'customer_comms', label: 'Comunicación al cliente', kind: 'integration', status: 'not_connected', purpose: 'Enviar respuestas.' },
+      { key: 'status_page', label: 'Status page', kind: 'integration', status: 'not_connected', purpose: 'Consultar/publicar estado.' },
+      { key: 'billing', label: 'Facturación', kind: 'integration', status: 'not_connected', purpose: 'Reembolsos y cobros.' },
+    ],
+    inputs: [
+      { key: 'ticket', label: 'Ticket', purpose: 'SupportTicketRecord anonimizado.', source: 'default', defaultLabel: 'ticket sintético de ejemplo', defaultIsSynthetic: true },
+      { key: 'lookbackHours', label: 'Ventana de incidentes', purpose: 'Horas hacia atrás.', source: 'default', defaultLabel: '24 horas', defaultIsSynthetic: false },
+      { key: 'severity', label: 'Severidad', purpose: 'Filtro opcional.', source: 'human' },
+    ],
+    outputs: [
+      { key: 'triage', label: 'Triaje', description: 'Categoría, severidad y decisión.' },
+      { key: 'handoff', label: 'Handoff', description: 'Contexto para desarrollo o humano.' },
+      { key: 'faq_draft', label: 'Borrador de FAQ', description: 'Respuesta propuesta, sin enviar.' },
+    ],
+    constraints: [
+      'No envía respuestas al cliente.',
+      'Enmascara PII y secretos.',
+      'No promete disponibilidad, plazos ni reembolsos.',
+      'Un ticket sintético no es un ticket real.',
+    ],
+    activities: [
+      {
+        activity: 'incident_triage',
+        label: 'Triar incidentes del tenant',
+        purpose: 'Leer eventos y actividades fallidas reales.',
+        knowledge: ['identity', 'products_services'],
+        capabilities: ['incident_triage'],
+        inputs: ['lookbackHours', 'severity'],
+      },
+      {
+        activity: 'support_ticket_triage',
+        label: 'Triar ticket de soporte',
+        purpose: 'Clasificar un ticket y preparar handoff.',
+        knowledge: ['identity', 'products_services', 'resources_constraints'],
+        capabilities: ['support_ticket_triage'],
+        inputs: ['ticket'],
+        supportsDefaults: true,
+        defaultDataLabel: 'ticket sintético de ejemplo',
+      },
+    ],
+    dynamicRules: [
+      {
+        id: 'support_tickets',
+        label: 'Tickets / soporte',
+        whenAny: ['ticket', 'tickets', 'soporte', 'support', 'queja', 'reclamo', 'ayuda'],
+        activities: ['support_ticket_triage'],
+        addsKnowledge: ['products_services', 'resources_constraints'],
+        addsInputs: ['ticket'],
+      },
+      {
+        id: 'incidents',
+        label: 'Incidentes / errores',
+        whenAny: ['incidente', 'incidentes', 'caida', 'caída', 'error', 'errores', 'run', 'runs'],
+        activities: ['incident_triage'],
+        addsKnowledge: ['products_services'],
+      },
+    ],
+  },
+};
+
+export function isHarnessKey(value: unknown): value is HarnessKey {
+  return value === 'marketing' || value === 'prospecting' || value === 'b2b' || value === 'support';
+}
+
+export function getHarnessContract(harnessType: HarnessKey): HarnessContract {
+  return HARNESS_CONTRACTS[harnessType];
+}
+
+export const HARNESS_CONTRACT_LIST: HarnessContract[] = [
+  HARNESS_CONTRACTS.marketing,
+  HARNESS_CONTRACTS.prospecting,
+  HARNESS_CONTRACTS.b2b,
+  HARNESS_CONTRACTS.support,
+];

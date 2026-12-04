@@ -29,7 +29,8 @@ export type AgentToolName =
   | 'list_extension_tools'
   | 'invoke_extension'
   | 'get_company_blueprint'
-  | 'save_company_blueprint';
+  | 'save_company_blueprint'
+  | 'get_harness_contract';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -139,6 +140,22 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     description:
       'Consulta el Company Blueprint del workspace: identidad, sitio, productos, propuesta de valor, cliente ideal, modelo, canales y recursos. Devuelve cada sección con su estado (confirmed | researched | hypothesis | unknown), fuentes y los huecos explícitos. Solo lectura.',
     args: [],
+  },
+  {
+    name: 'get_harness_contract',
+    kind: 'read',
+    description:
+      'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son futuras y el estado de cada requisito (confirmed/researched/hypothesis/unknown). Solo lectura.',
+    args: [
+      { name: 'harnessType', type: 'string', description: 'marketing | prospecting | b2b | support. Si se omite, evalúa los cuatro.' },
+      { name: 'activity', type: 'string', description: 'Enfoca una actividad concreta del contrato.' },
+      {
+        name: 'additionalRequirements',
+        type: 'object',
+        description:
+          'Requisitos adicionales que identifiques por contexto: [{kind:"knowledge"|"capability"|"input", key, label?, reason?, activity?, required?}]. El motor verifica su disponibilidad real; por defecto son advisory y no bloquean. Marca required:true solo si de verdad bloquea la actividad.',
+      },
+    ],
   },
   {
     name: 'save_company_blueprint',
@@ -256,6 +273,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'list_extension_tools',
   'invoke_extension',
   'get_company_blueprint',
+  'get_harness_contract',
 ];
 
 /** Tools que solo tienen sentido para un arnés (no para el orquestador). */

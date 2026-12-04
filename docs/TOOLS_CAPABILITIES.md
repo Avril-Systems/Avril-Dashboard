@@ -56,6 +56,7 @@ sistemas externos).
 | `invoke_extension` | ✅ | ✅ | lectura (ejecuta capacidad de solo lectura) |
 | `get_company_blueprint` | ✅ | ✅ | lectura (I03) |
 | `save_company_blueprint` | ✅ | — | escritura directa (I03; solo researched/hypothesis) |
+| `get_harness_contract` | ✅ | ✅ (propio) | lectura (I04; contrato y preparación) |
 | `assign_activity` | ✅ | ✅ (su arnés) | escritura con confirmación |
 | `set_my_intention` | — | ✅ | escritura con confirmación |
 | `set_strategy` | ✅ | — | escritura directa (texto) |

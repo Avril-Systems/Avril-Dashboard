@@ -203,6 +203,18 @@ export function buildToolInstructions(
 
   const names = new Set(tools.map((tool) => tool.name));
 
+  if (names.has('get_harness_contract')) {
+    sections.push(
+      '',
+      'Contratos de arnés y preparación:',
+      '- Usa `get_harness_contract` antes de asumir, delegar o prometer trabajo: compara requisitos contra Blueprint, capacidades e intención reales.',
+      '- `confirmed`, `researched`, `hypothesis` y `unknown` NO son equivalentes. Una hipótesis no está confirmada; los defaults sintéticos no producen resultados empresariales reales.',
+      '- Puedes añadir `additionalRequirements` si el contexto revela requisitos extra; el motor determinista verifica su disponibilidad real y no los da por hechos. Por defecto son advisory; marca `required: true` solo si bloquean la actividad.',
+      '- Las capacidades `not_connected` son oportunidades futuras: no las uses ni prometas que existen.',
+      '- No bloquees el arnés completo: mira qué actividades son `startable` y cuáles dependen de un hueco. Pide al humano solo lo que ese trabajo necesita.',
+    );
+  }
+
   if (names.has('save_company_blueprint')) {
     sections.push(
       '',

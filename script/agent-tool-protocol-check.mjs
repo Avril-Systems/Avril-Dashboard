@@ -121,6 +121,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
     'assign_activity',
     'get_activity_result',
     'get_company_blueprint',
+    'get_harness_contract',
     'get_my_intention',
     'invoke_extension',
     'list_activities',
@@ -145,6 +146,7 @@ test('isToolAllowedForAgent bloquea tools de orquestador en un arnés', () => {
   assert.equal(isToolAllowedForAgent('list_extension_tools', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('invoke_extension', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('get_company_blueprint', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('get_harness_contract', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('save_company_blueprint', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_strategy', 'marketing'), false);
   assert.equal(isToolAllowedForAgent('set_harness_intention', 'marketing'), false);
@@ -260,6 +262,17 @@ test('set_my_intention requiere aprobación (no es escritura directa)', () => {
   assert.equal(isDirectWrite('set_strategy'), true);
   assert.equal(isDirectWrite('set_harness_intention'), true);
   assert.equal(isDirectWrite('save_company_blueprint'), true);
+});
+
+test('get_harness_contract acepta extras y los declara advisory', () => {
+  const parsed = parseToolCall(
+    '```tool\n{"tool":"get_harness_contract","arguments":{"harnessType":"marketing","additionalRequirements":[{"kind":"capability","key":"email_platform","reason":"newsletter"}]}}\n```'
+  );
+  assert.equal(parsed.kind, 'call');
+  const prompt = buildToolInstructions(toolsForAgent(null), {});
+  assert.match(prompt, /Contratos de arnés/);
+  assert.match(prompt, /hipótesis no está confirmada/i);
+  assert.match(prompt, /not_connected/);
 });
 
 test('save_company_blueprint exige sections y se declara directa', () => {

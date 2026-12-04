@@ -58,6 +58,7 @@ const SOURCES: Record<string, string> = {
   invoke_extension: 'Swarmy · harnessActivities (activity extension_invoke)',
   get_company_blueprint: 'Convex · workspaceBlueprints',
   save_company_blueprint: 'Convex · workspaceBlueprints (pendiente de revisión)',
+  get_harness_contract: 'Contratos · Blueprint + capacidades + intenciones',
 };
 
 export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {
