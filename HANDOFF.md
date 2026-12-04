@@ -1,226 +1,167 @@
-# HANDOFF — Agent Connect (Enterprise) · MCP · Router
+# HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2
 
-**Fecha:** 2026-11-30 · **Entorno:** dev (`academic-chinchilla-476`, tenant `AVRIL_STAGING_TENANT`) · **Plano:** Enterprise (`vps-avril0t`)
-**Ramas:** `feat/agent-connect-enterprise` (Avril-Dashboard) · `feat/enterprise-seat-connector` (LaunchHermes, commit `f453263`)
-**Regla de esta entrega:** nada de Lab, nada de launchers comerciales, nada de auto-buy, nada de producción.
-
----
-
-## 1. Resumen ejecutivo
-
-Se implementó el flujo **Add Agent** para conectar un agente externo (seat Hermes de Enterprise) a una sesión del Dashboard, con rol de orquestador o worker, conexión/desconexión y cambio de orquestador. La identidad, el token MCP, el mapeo del router y la configuración del seat los aplica un **conector aditivo en el launcher Enterprise**.
-
-**Estado:** el flujo está implementado y parcialmente validado, con **un bloqueo conocido**: el gateway de Hermes descubre MCP de forma perezosa y su primer agente tras un reinicio puede quedarse sin las tools `mcp__avril__*`. La configuración del seat es correcta (idéntica a la que funcionaba manualmente) y `hermes mcp test avril` descubre 6 tools; el problema es de **readiness del gateway**, no de configuración. No se siguió iterando por indicación del usuario.
+**Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
+**Estado:** cerrado para revisión. **Sin merge a `main` y sin deploy a producción.**
+**Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (este estado).
 
 ---
 
-## 2. Qué funciona / qué no
+## 1. Resumen de la sesión
 
-| Pieza | Estado | Evidencia |
-|---|---|---|
-| Modo nativo OOTB | **OK** | `Avril · Swarmy` sin `orchestratorAgentKey`; `swarm-strategy` vuelve a ser orquestador |
-| MCP de solo lectura | **OK** | `avril-mcp` activo; 6 tools; F1 validado (empresa, agentes, intenciones, resultados, aislamiento) |
-| Config MCP del seat | **OK** | `config.yaml` + `.env` idénticos a la configuración manual; `hermes mcp test avril` → 6 tools |
-| Agent Router | **OK** | `POST /run`; conversación externa con MCP real en al menos dos turnos (6 agentes + intención) |
-| Add Agent (UI/API) | **OK (UI compila)** | Modal + rutas `agents/available|connect|disconnect|orchestrator`; `/agents/office` 200 |
-| Cambio de orquestador | **OK** | `orchestratorAgentKey` nulo ↔ `ent:hermes_test_01` |
-| Mover agente + revocación | **OK (datos)** | Avril: `blocked`/`connected:false`; QA: `idle`/`connected:true`; token y router reasignados |
-| Conectar automático con MCP listo | **INESTABLE** | Puede devolver `CONNECT_FAILED` o quedar `connected` sin tools en el gateway |
-| Desconectar | **No validado end-to-end** tras el último estado | Ruta implementada; no se ejecutó el ciclo final |
-| Delegación (F2/F3) | **No implementada** | — |
-| `mcp.app.avril.life` | **Pendiente DNS** | Se usa `mcp.enterprise.avril.life` |
+Se consolidó la UX del Dashboard alrededor de cuatro ideas:
 
-**Estado operativo actual:**
-- `Avril · Swarmy` (`m97277rgqhezjj37a16w7rr6gd8k1m0c`): orquestador **nativo**; agente `ent:hermes_test_01` **blocked/desconectado**.
-- `Harneses QA` (`m97fcrrfy4kahm7ydef8ez6cw58k07y1`): agente `ent:hermes_test_01` ligado (`connected:true`, epoch `1796063548114`) **pero gateway con tools inconsistentes**. No usar hasta aplicar la solución mínima.
-- Seat `hermes_test_01` (`hermes:enterprise:hermes_test_01`): config MCP presente; MCP/Router sanos.
-- Servicios Enterprise: `avril-mcp` (127.0.0.1:4020) y `agent-router` (127.0.0.1:4010) activos; Caddy `mcp.enterprise.avril.life`.
+1. **Entrada y workspace claros:** `/` decide entre landing y `/home`; el workspace es la organización y las sesiones viven dentro.
+2. **Constituir equipo sin infraestructura:** orquestador nativo + 4 arneses desde Add Agent; Enterprise queda opcional y plegado.
+3. **La intención dirige la operación:** Office abre por la intención estratégica y guía el siguiente paso (Constitución → Dirección → Planificación → Operación).
+4. **Chat utilizable:** seis vistas, compositor moderno (autoajuste, adjuntos de texto, voz, emoji, menciones), scroll inteligente y borradores aislados.
+
+Todo se construyó sobre el backend existente (`/api/orchestration/*`, `/api/chat/respond`, Convex, worker, intenciones, herramientas y propuestas). **No se tocó autenticación, worker, motor agéntico ni orquestación.**
 
 ---
 
-## 3. Arquitectura
+## 2. Cómo reanudar (dev)
 
-```
-Agent Office ── Add Agent ──► /api/orchestration/agents/* (Dashboard, server-side)
-                                 │
-                 ┌───────────────┼────────────────────┐
-                 ▼               ▼                    ▼
-        Enterprise connector  Agent Router        Convex (dev)
-        (launcher aditivo)    /run (Hermes)       sesión, agentes,
-                 │               │                 intenciones, traza
-                 ▼               ▼
-        seat Hermes ◄──── MCP (agents → Dashboard)
+```sh
+npm run dev                      # :3000
+npm run harness:worker:reactive  # worker de actividades (4 arneses)
+npx convex dev --once --typecheck=disable   # solo si cambia Convex
 ```
 
-- **Modalidad A:** orquestador nativo + 4 arneses nativos (sin cambios).
-- **Modalidad B:** agente externo con `meta.external.seatRef`; puede ser orquestador o worker.
-- **Identidad:** `ent:<companyId>`; token MCP ligado a `(sessionId, agentKey)`; router `seatRef = hermes:<plane>:<companyId>`.
-- **Orquestador:** campo `orchestrationSessions.orchestratorAgentKey`; si existe, ese agente manda y el nativo queda genérico.
-- **Runtime session:** `avril:<sessionId>:<agentKey>:<runtimeEpoch>` (epoch nuevo por conexión para evitar sesiones viejas sin tools).
-- **Prompt externo:** separado del nativo (`buildExternalAgentSystemPrompt`), porque el nativo dice “no ejecutás acciones” y no debe aplicar a un agente con MCP.
+Túneles Enterprise (opcionales para el equipo nativo):
+```sh
+ssh -N -L 3101:127.0.0.1:3100 vps-avril0t   # conector Enterprise
+ssh -N -L 4010:127.0.0.1:4010 vps-avril0t   # agent router
+```
+
+**Ojo:** no correr `npm run build` con el dev server arriba (comparten `.next` y rompe el dev). Si pasa: matar `next dev`, `rm -rf .next`, reiniciar.
 
 ---
 
-## 4. Cambios por repo
+## 3. Funcionalidades implementadas
 
-### Avril-Dashboard (rama `feat/agent-connect-enterprise`)
+### Flujo 01 · Entrada y sesión
+- `/` es la única entrada: redirige a `/home` con sesión válida o muestra la landing.
+- SIWE con WaaP 1.2 (iframe) y `WalletSigner` agnóstico; nonce de un solo uso en Convex; verificación con `ethers.verifyMessage` y dirección EIP-55.
+- Cookie `ad_session` v2: `{ address, organizationId, role, authProvider, exp }` firmada en servidor.
+- Logout limpia cookie y vuelve a la landing.
 
-| Archivo | Cambio |
+### Flujo 02 · Home
+Tres estados reales: sin workspace (`WorkspaceWelcome`), workspace sin sesiones, workspace con sesiones (abrir sesión, invitar, cambiar workspace).
+
+### Flujo 03 · Crear sesión desde cero
+- Tercera opción en `/start`: nombre + propósito opcional.
+- `POST /api/orchestration/sessions/create` valida workspace/rol y crea `chats` + `orchestrationSessions` sin agentes, sin blueprints, sin infraestructura.
+- Abre el Agent Office de la sesión creada.
+
+### Flujo 04 · Constitución del equipo
+- Add Agent con dos bloques: **Equipo nativo** (orquestador `swarm-strategy` + `support`/`b2b`/`prospecting`/`marketing`) y **Agentes externos (Enterprise, plegado)**.
+- `POST /api/orchestration/agents/native` valida organización de la sesión y rol `operator+`; idempotente; no escribe `spawnRequestId`/`vpsRef`.
+- Enterprise sigue disponible (conectar seat, elegir orquestador) y ya no bloquea el equipo nativo si el conector falla.
+- Actividades por sesión: `harnessActivities.sessionId` (chat, API y `extension_invoke`), listado filtrado por sesión con validación de pertenencia.
+
+### Flujo 05 · Agent Office en seis vistas
+`Office · Chat · Team · Intentions · Tasks · Runs`, con sidebar de sesiones colapsable y `+ New session`.
+- **Office:** resumen operacional, intención estratégica, equipo (lista o mapa jerárquico), inspector contextual, supervisión.
+- **Chat:** conversación a altura completa con compositor completo.
+- **Team:** lista de agentes, añadir, hacer orquestador / volver al nativo, capacidades y arneses.
+- **Intentions:** intención estratégica + individuales (lectura; edición por chat o desde Office).
+- **Tasks:** espacio reservado (sin Kanban).
+- **Runs:** timeline, cadena de handoff y acceso a `/agents/swarmy`.
+
+### Flujo 05.1 · Office como centro de operaciones
+- Cabecera con nombre + propósito (sin IDs técnicos ni banner "Equipo listo").
+- Indicadores reales: agentes, trabajando, aprobaciones pendientes (`agentToolProposals`), actividades completadas.
+- Mapa jerárquico (orquestador arriba, arneses en columnas) sin personajes simulados ni conexiones ficticias: sin agentes no se renderiza mapa.
+- Inspector con responsabilidad, estado, actividad actual, **Abrir chat** y Pause/Kill secundarios.
+
+### Flujo 05.2 · La intención dirige
+- Office abre con **Dirección estratégica**: sin intención, "¿Qué vamos a conseguir?" con *Definir intención* y *Hablar con el orquestador*; con intención, texto vigente, modificar y fecha.
+- `POST /api/orchestration/intentions` reutiliza `setSessionStrategy` (origen `user`; 600 caracteres máx.).
+- Experiencia progresiva con banner **Siguiente paso** y CTA contextual.
+- Al guardar la intención, Office salta a Chat con el mensaje de planificación ya escrito.
+- El prompt del orquestador exige reunir contexto (empresa, producto, público, mercado, canal, métrica) en máx. 3 preguntas antes de delegar.
+
+### Flujo 05.2 · Chat experience
+- Layout a altura disponible (sin 320/360 px), una sola zona de scroll, compositor anclado.
+- `react-textarea-autosize` (2–10 líneas, scroll interno) y `use-stick-to-bottom` (pegado al fondo, botón "Ir al último mensaje", salto inicial, `prefers-reduced-motion`).
+- Enter envía / Shift+Enter salto / IME respetado / en táctil Enter es salto; guard anti doble envío; se puede preparar el siguiente mensaje mientras responde.
+- Borradores por `workspace:sesión:agente` en `localStorage`.
+- Mensajes: burbujas diferenciadas, markdown con tablas/enlaces seguros, copia de mensaje y de bloques de código, sin overflow.
+- Estados explícitos (nuevo, cargando, esperando, error) y recuperación: si falla el envío se conserva el texto y se distingue si ya se persistió.
+- Compositor: adjuntos (texto se incorpora; imágenes avisan de que falta multimodal), dictado por voz (Web Speech), emoji, @menciones, selector de proveedor y "dejar de esperar" (aborta HTTP, no finge cancelar al agente).
+
+### Identidad visual
+- Tokens semánticos en `app/globals.css`: `direction` (aqua `#19C6D1`), `mint` (`#17C99B`), `step` (`#F5B942`), `active` (`#19C6D1`), `approval` (`#FF9F43`), `success` (`#22C55E`), `danger` (`#EF4444`), `neutral` (`#6B7280`), con variantes `soft/line/text` y overrides de tema claro.
+- Superficies del chat (`chat-panel/raised/bubble`) y contraste global (bordes 18 %, texto secundario 70 %).
+
+---
+
+## 4. Decisiones arquitectónicas
+
+1. **Workspace = organización.** Las sesiones viven dentro; nunca hay sesión sin organización. Rutas sin workspace devuelven `409 ORGANIZATION_REQUIRED`.
+2. **Aislamiento por servidor.** La organización sale de la cookie firmada, nunca del body. Cada ruta valida pertenencia (`sessionBelongsToOrg`) y el rol se revalida en Convex (`resolveActorRole`).
+3. **RBAC** `owner/admin/operator/viewer`; `viewer` no crea sesiones, no añade agentes ni asigna actividades.
+4. **Equipo nativo sin infraestructura.** Los agentes nativos son filas en `orchestrationAgents`; ejecutan por el worker y la cola existentes. No se usa el flujo de spawn ni se aprovisiona nada.
+5. **Actividad ligada a sesión.** `harnessActivities.sessionId` permite resumen y supervisión por sesión sin cambiar el worker.
+6. **Intención única fuente de verdad.** Un solo backend (`setStrategyServer`); Office y chat escriben con el mismo contrato y `source`.
+7. **Chat sin framework nuevo.** Se mantienen los contratos de `/api/orchestration/agent-chat` y `/api/chat/respond`; el polling existente (4 s) no aumenta.
+8. **Borradores locales.** `localStorage` por workspace+sesión+agente; no hay datos sensibles ni historial en el navegador.
+9. **Sin multimodal todavía.** `src/lib/inference.ts` define `content: string`; no hay almacenamiento privado por organización. No se envían imágenes en base64 ni se simula que el agente las lee.
+10. **Enfriamiento intencional.** Nada de auto-trigger: la intención no lanza trabajo; el usuario decide cuándo hablar con el orquestador.
+
+---
+
+## 5. Pruebas y verificación
+
+```sh
+npm run flow:check            # 6/6   (entrada y returnTo)
+npm run siwe:domain:check     # 4/4   (dominio SIWE)
+npm run start:scratch:check   # 7/7   (crear sesión desde cero, viewer 403)
+npm run native:team:check     # 13/13 (equipo nativo + actividad real ejecutada)
+npm run office:intention:check# 8/8   (intención, derivación, actividad, resultado)
+npm run chat:ui:check         # 17/17 (Chrome headless, interacción real)
+```
+
+`chat:ui:check` usa `playwright-core` con el Chrome instalado e intercepta `/api/chat/respond` y `agent-chat`; cubre altura, 5 000 caracteres, textarea, teclado, scroll, errores, propuestas, emoji, menciones, adjunto de texto, aviso de imagen y "dejar de esperar".
+
+Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
+
+---
+
+## 6. Pendientes / limitaciones conocidas
+
+| Tema | Estado |
 |---|---|
-| `convex/schema.ts` | `orchestrationSessions.orchestratorAgentKey` opcional |
-| `convex/serverOrchestration.ts` | mutación `setSessionOrchestratorServer` |
-| `src/lib/convexServer.ts` | wrapper `setSessionOrchestrator` |
-| `src/lib/enterpriseConnector.ts` | cliente del conector (list/connect/disconnect) |
-| `src/lib/agentRouter.ts` | cliente del router |
-| `app/api/orchestration/agents/available/route.ts` | listar seats/agentes (operador) |
-| `app/api/orchestration/agents/connect/route.ts` | conectar/mover; upsert agente + orquestador |
-| `app/api/orchestration/agents/disconnect/route.ts` | desconectar; revocar MCP/router |
-| `app/api/orchestration/agents/orchestrator/route.ts` | cambiar/limpiar orquestador |
-| `app/api/chat/respond/route.ts` | rama externa, epoch, prompt externo, agente desconectado |
-| `src/modules/agents/agentPersonas.ts` | precedencia del orquestador + `resolveExternalSeatRef` |
-| `src/modules/agents/buildAgentSystemPrompt.ts` | `buildExternalAgentSystemPrompt` |
-| `src/components/office/AddAgentDialog.tsx` | modal Add Agent |
-| `app/(app)/agents/office/page.tsx` | botón, badge de orquestador, integración |
-| `router/` | Agent Router + systemd + README + deploy |
-| `mcp/` | MCP read-only + systemd + README + deploy |
-| `script/attach-external-seat.mjs` | ligar/desligar seat manualmente (dev) |
-| `script/seed-session-context.mjs` | sembrar intención + actividad + traza (dev) |
-
-### LaunchHermes (rama `feat/enterprise-seat-connector`)
-
-| Archivo | Cambio |
-|---|---|
-| `src/seat-connector.ts` | conector Enterprise (list/connect/disconnect, MCP + router + restart) |
-| `src/server.ts` | rutas `/api/enterprise/*` antes de `requireLauncherAuth` |
-| `docs/ENTERPRISE_SEAT_CONNECTOR.md` | contrato, env, despliegue, límites, divergencia del host |
-
-### vps-avril0t (desplegado, no versionado)
-
-| Ruta | Contenido |
-|---|---|
-| `/home/gerry/LaunchHermes/src/seat-connector.ts` | conector |
-| `/home/gerry/LaunchHermes/src/server.ts` | parche con rutas del conector (versión del host) |
-| `/home/gerry/LaunchHermes/.env` | `CONNECTOR_ENABLED`, `CONNECTOR_TOKEN`, `CONNECTOR_PLANE`, `MCP_PUBLIC_URL`, `MCP_TOKENS_FILE`, `ROUTER_SEATS_FILE` |
-| `/home/gerry/agent-router/{agent-router.mjs,router.env,seats.json}` | router + mapeo de seats (0600) |
-| `/home/gerry/avril-mcp/{avril-mcp.mjs,mcp.env,tokens.json}` | MCP + tokens hasheados (0600) |
-| `/etc/systemd/system/{agent-router,avril-mcp}.service` | servicios habilitados |
-| `/home/gerry/apps/reverse-proxy/Caddyfile` | sitio `mcp.enterprise.avril.life` (backup `Caddyfile.bak-mcp-*`) |
-
-PM2: `launchhermes` (Enterprise) reiniciado; `avril-harness-worker` activo (tenant dev). **No se tocó `launchhermes` de avril01.**
+| **Adjuntos e imágenes** | No soportados por el pipeline (`content: string`) ni hay storage por organización. Requiere storage + contrato multimodal + modelo con visión. |
+| **Voz** | Dictado con Web Speech (navegador); no se persiste audio. No disponible en todos los navegadores. |
+| **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
+| **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
+| **Safari iOS** | Probado con viewport móvil; no en dispositivo físico con teclado virtual. |
+| **Enterprise / MCP** | Persiste el bloqueo de readiness del gateway (ver `HANDOFF` previo en git): el conector puede dejar un seat `connected` sin tools `mcp__avril__*`. |
+| **DNS `mcp.app.avril.life`** | Pendiente; se usa `mcp.enterprise.avril.life`. |
+| **Lab / Kanban / Tasks** | `Tasks` es placeholder; Lab no está integrado. |
+| **WaaP 2.x (F2)** | Pendiente migración + selector de proveedor. |
+| **Merge a `main` / producción** | No ejecutado. Solo rama de consolidación y Convex dev. |
 
 ---
 
-## 5. Reconciliación local / GitHub / host
+## 7. IDs y datos de referencia (dev)
 
-- **Dashboard:** rama `feat/agent-connect-enterprise` empujada a `origin` (PR pendiente de crear). No se mergeó a `main` ni se desplegó a Vercel.
-- **LaunchHermes:** rama `feat/enterprise-seat-connector` empujada (commit `f453263`; PR pendiente). No se mergeó a `main`.
-- **Host avril0t:** ejecuta el conector compilado (`dist/`) con el parche equivalente en su `src/server.ts`. **La versión de `src/server.ts` del host difiere de la rama local** (imports de capacidad/flota distintos); no copiar la rama sobre el host sin diff. El conector en sí es el mismo archivo.
-- **avril01 (comercial):** sin `seat-connector.ts`, sin env `CONNECTOR_*`, `dist/server.js` sin referencias a `enterprise/seats`, proceso del launcher anterior a este trabajo. **Lab no fue modificado.**
-- **Convex:** schema/funciones empujados **solo a dev** (`academic-chinchilla-476`). Producción intacta.
-- **Secretos:** tokens solo en `.env` del host (0600), `tokens.json` con hash (0600) y `router.env` (0600); no están en el repo ni en Convex.
+- Admin: `0xd0563bba8e42b6ab0ecdfc1f0ea1486c5c28ba3b` — `admin` en org `Default` (`md74cex8bajvg36mj1att3hr218bd7tr`).
+- Sesión `Avril · Swarmy`: `m97277rgqhezjj37a16w7rr6gd8k1m0c` (5 agentes nativos).
+- Org de pruebas de intención: se crea en cada corrida de `office:intention:check`.
+- Seat Enterprise de referencia: `hermes_test_01` → `ent:hermes_test_01`.
 
 ---
 
-## 6. Errores conocidos y cambios incompletos
+## 8. Seguridad / no impacto
 
-1. **Readiness MCP del gateway (bloqueante).**
-   - Confirmado: la config del seat es idéntica a la manual y `hermes mcp test` ve 6 tools, pero el **agente del gateway** puede tener una lista de tools sin `mcp__avril__*`.
-   - El gateway descubre MCP de forma perezosa al crear el primer agente; `hermes mcp test` (CLI), `/health` y `lastAuthAt` **no** prueban que el agente tenga tools.
-   - La secuencia manual que funcionaba: config + reinicio + **primer chat** (dispara discovery) + segundo chat (ya con tools).
-   - No confirmado: por qué el discovery a veces tarda ~2 min. Sospechoso principal: el cambio de `GET /mcp` de **405** (época manual) a **200 SSE**, que altera el cliente streamable HTTP de Hermes.
-2. **Connect puede fallar o mentir.** El conector puede devolver `CONNECT_FAILED` tras la espera, o el agente quedar `connected:true` sin tools (caso actual de `Harneses QA`).
-3. **Warm-ups/timeouts añadidos** (`lastAuthAt`, `lastToolsListAt`, 240 s): deben retirarse; el usuario pidió no seguir por esa vía.
-4. **`mcp.app.avril.life` no resuelve.** Falta registro DNS A → `13.140.138.74` en la zona de `app.avril.life` (Vercel DNS). Hoy se usa `mcp.enterprise.avril.life`.
-5. **Un seat = un agente/sesión.** Mover revoca el anterior; no hay multi-sesión. El `runtimeEpoch` reinicia la conversación del runtime en cada conexión.
-6. **Seat remoto no soportado.** El conector solo opera seats locales (`avril02-local`/`master-local`); usa `docker exec`, no SSH.
-7. **Desconectar sin validación final.** Ruta implementada y revisada, pero no se ejecutó el ciclo completo tras el último estado.
-8. **Registro Enterprise = launcher, no la app Enterprise.** Se listan los seats `ready` del launcher Hermes; los “empleados” de `Avril-Enterprise` (`data/enterprise-agents.json`) no se consultan todavía.
-9. **Lab y BYO son placeholders** en la UI (tabs deshabilitadas).
-10. **Sin tests nuevos** para conector/rutas; solo `typecheck` y `agents:check`.
+- Sin cambios en autenticación, worker ni motor agéntico.
+- Convex: solo dev. Producción intacta.
+- Sin deploy a Vercel ni merge a `main`.
+- Sin secretos en el repo; los tokens siguen solo en `.env` del host y en Convex server-side.
+- `NEXT_PUBLIC_DASHBOARD_APP_TOKEN` sigue usándose en el cliente para rutas legacy de agentes; no se introdujeron tokens nuevos en el navegador.
 
 ---
 
-## 7. Próximos pasos (orden recomendado)
-
-1. **Revertir `GET /mcp` a 405** (como en la época manual) y retirar el stream SSE. Probar la secuencia manual exacta con el seat.
-2. **Quitar warm-ups/heurísticas** del conector: solo config + reinicio + `/health`. No declarar MCP listo desde el conector.
-3. **Connect en dos fases:** aplicar/registrar (estado `initializing`) → **un turno de verificación explícito** (“responde OK”) → solo entonces `connected` y epoch del usuario. Es la secuencia manual codificada, sin heurísticas.
-4. **Corregir el estado inconsistente** de `Harneses QA` (marcar desconectado/verificar antes de conectar).
-5. **Validar desconectar** y el retorno a orquestador nativo.
-6. **DNS `mcp.app.avril.life`** y cambio de URL en Caddy/seat.
-7. **MCP en provisioning** (antes del primer arranque del gateway) para que el primer agente nazca con tools; y soporte de seats remotos.
-8. **F2/F3:** delegación con cola/worker, intenciones por `agentKey`, herramientas de escritura con confirmación.
-9. **Lab/BYO** y registro de empleados de Enterprise; tests del conector/rutas.
-
----
-
-## 8. Cómo reanudar
-
-**Hosts y servicios**
-```sh
-ssh vps-avril0t
-systemctl status avril-mcp agent-router
-/home/gerry/.npm-global/bin/pm2 ls | grep launchhermes
-curl -s http://127.0.0.1:4020/health    # MCP
-curl -s http://127.0.0.1:4010/health    # Router
-```
-
-**Túneles desde el Mac (dev)**
-```sh
-ssh -N -L 4010:127.0.0.1:4010 vps-avril0t   # router
-ssh -N -L 3101:127.0.0.1:3100 vps-avril0t   # conector (launcher Hermes)
-```
-
-**Dashboard (dev)**
-```sh
-npm run dev
-npx convex dev --once --typecheck disable   # solo si cambia schema/funciones
-npm run typecheck && npm run agents:check
-```
-
-**Variables (nombres, nunca valores en repo):** `CONVEX_URL`, `CONVEX_SERVER_SECRET`, `SWARMY_TENANT_ID`, `SWARMY_WORKSPACE_ID`, `AGENT_ROUTER_URL`, `AGENT_ROUTER_TOKEN`, `ENTERPRISE_CONNECTOR_URL`, `ENTERPRISE_CONNECTOR_TOKEN`, `ROUTER_TOKEN`, `SEATS_FILE`, `MCP_TOKENS_FILE`, `CONNECTOR_ENABLED`, `CONNECTOR_TOKEN`, `CONNECTOR_PLANE`, `MCP_PUBLIC_URL`, `ROUTER_SEATS_FILE`, `MCP_HEALTH_URL`.
-
-**IDs de referencia:** sesión `Avril · Swarmy` = `m97277rgqhezjj37a16w7rr6gd8k1m0c`; `Harneses QA` = `m97fcrrfy4kahm7ydef8ez6cw58k07y1`; seat = `hermes_test_01`; `seatRef` = `hermes:enterprise:hermes_test_01`; `agentKey` = `ent:hermes_test_01`.
-
-**Validación rápida**
-```sh
-# listar seats Enterprise (vía túnel 3101)
-curl -s http://127.0.0.1:3101/api/enterprise/seats -H "Authorization: Bearer $ENTERPRISE_CONNECTOR_TOKEN"
-
-# estado de la sesión
-curl -s "http://127.0.0.1:3000/api/orchestration/session?sessionId=<id>" -H "x-dashboard-token: $NEXT_PUBLIC_DASHBOARD_APP_TOKEN"
-```
-
----
-
-## 9. Verificación de no impacto
-
-- **Lab (`vps-avril01`):** sin conector, sin env `CONNECTOR_*`, `dist/server.js` sin `enterprise/seats`, proceso del launcher previo a este trabajo.
-- **`Lab-Avril-Life` repo:** sin cambios nuestros.
-- **Producción:** sin deploy a Vercel ni a Convex producción; sin merge a `main`.
-- **Auto-buy / flota:** sin cambios; `CONTABO_AUTO_BUY=false` y `AUTO_PROVISION_THRESHOLD=0` en Enterprise.
-
----
-
-## 10. Evidencia clave
-
-- F1 MCP: `hermes mcp test avril` → 6 tools; `get_session_context` devolvió empresa, 6 agentes, intención y actividad completada; actividad de otra sesión rechazada.
-- Conversación externa con MCP real: respuesta con los 6 agentes y la intención estratégica.
-- Cambio de orquestador: `null` ↔ `ent:hermes_test_01` verificado en la sesión.
-- Mover: Avril `blocked/connected:false`; QA `idle/connected:true`; binding del conector en QA.
-- Logs del gateway: `MCP: registered 6 tool(s)` a las 12:33:40, con `GET /mcp 200`; el agente de la sesión seguía sin tools → confirma el desfase gateway/CLI.
-- `typecheck` limpio; `agents:check` 45/45.
-
----
-
-## 11. Seguridad
-
-- Tokens MCP: solo hash en `tokens.json` (0600); el token crudo vive en el `.env` del seat (0600).
-- Router: `seats.json` (0600) con la API key del seat; el router y MCP escuchan solo en loopback.
-- MCP público únicamente por Caddy con TLS y Bearer.
-- Conector: token propio (`CONNECTOR_TOKEN`), rutas antes de `requireLauncherAuth`; el token del launcher no se comparte con el Dashboard.
-- No commitear `.env.local` ni los ficheros de `/home/gerry/{avril-mcp,agent-router}`.
-
----
-
-**Nota:** este documento refleja el estado al cierre. El bloqueo de readiness MCP es el primer punto a resolver; no se siguió iterando por indicación del usuario.
+**Cierre:** este documento refleja el estado al 2026-12-04. El siguiente paso natural es revisar visualmente Office y Chat en `feat/dashboard-consolidation` y decidir si se abre PR a `main` o se continúa con adjuntos multimodales / Lab.
