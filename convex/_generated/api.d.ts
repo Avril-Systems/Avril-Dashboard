@@ -28,6 +28,7 @@ import type * as lib_activityIdempotency from "../lib/activityIdempotency.js";
 import type * as lib_agentAreas from "../lib/agentAreas.js";
 import type * as lib_authz from "../lib/authz.js";
 import type * as lib_blueprint from "../lib/blueprint.js";
+import type * as lib_chatScope from "../lib/chatScope.js";
 import type * as lib_companyDisplayName from "../lib/companyDisplayName.js";
 import type * as lib_data from "../lib/data.js";
 import type * as lib_dataTypes from "../lib/dataTypes.js";
@@ -84,6 +85,7 @@ declare const fullApi: ApiFromModules<{
   "lib/agentAreas": typeof lib_agentAreas;
   "lib/authz": typeof lib_authz;
   "lib/blueprint": typeof lib_blueprint;
+  "lib/chatScope": typeof lib_chatScope;
   "lib/companyDisplayName": typeof lib_companyDisplayName;
   "lib/data": typeof lib_data;
   "lib/dataTypes": typeof lib_dataTypes;

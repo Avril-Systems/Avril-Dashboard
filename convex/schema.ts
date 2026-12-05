@@ -439,6 +439,12 @@ export default defineSchema({
     /** Solo en kind='agent': sesión de orquestación y agentKey dueños de esta conversación. */
     orchestrationSessionId: v.optional(v.id('orchestrationSessions')),
     agentKey: v.optional(v.string()),
+    /**
+     * P3.2 — Chat operativo de UNA delegación (run del especialista).
+     * Si está presente, la fila NO es una conversación humana: el worker la
+     * resuelve por delegationId y no aparece en listados de chat del operador.
+     */
+    runOfDelegationId: v.optional(v.string()),
     summary: v.optional(v.string()),
     summaryUpdatedAt: v.optional(v.string()),
     /** Último mensaje cubierto por el resumen acumulativo (cursor de compactación). */
@@ -451,7 +457,8 @@ export default defineSchema({
     .index('by_org', ['organizationId'])
     .index('by_updatedAt', ['updatedAt'])
     .index('by_agent', ['agentId'])
-    .index('by_session_agent', ['orchestrationSessionId', 'agentKey']),
+    .index('by_session_agent', ['orchestrationSessionId', 'agentKey'])
+    .index('by_run_delegation', ['runOfDelegationId']),
   messages: defineTable({
     chatId: v.id('chats'),
     authorType: v.union(v.literal('human'), v.literal('agent')),

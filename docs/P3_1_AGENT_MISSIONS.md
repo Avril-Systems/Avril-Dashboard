@@ -153,6 +153,8 @@ qualified:       10
 
 El chat del especialista es compartido entre delegaciones. En runs consecutivos, Prospección reutilizó el último `data_upsert_record` (mismo candidato) aunque la cápsula indicara otro. El ledger y la misión funcionaron, pero la **calidad de aislamiento de memoria** del run hijo necesita una fase posterior. No se modificó la arquitectura de memoria en P3.1.
 
+**Actualización P3.2 (S1):** resuelto. Cada delegación tiene un chat operativo propio (`chats.runOfDelegationId`) y el worker resuelve el contexto por `delegationId`; el chat humano del especialista no recibe mensajes del run. Ver `docs/P3_2_RUN_ISOLATION.md` y `npm run chat:isolation:check`.
+
 ## 10. Pruebas
 
 - `npx tsc --noEmit` OK.

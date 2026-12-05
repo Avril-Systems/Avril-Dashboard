@@ -245,6 +245,49 @@ async function main() {
   assert.ok(!textB.includes(objectiveA), 'el chat de B contiene el objetivo de A');
   pass('A/B conservan contextos independientes', `A=${messagesA.length} msg · B=${messagesB.length} msg`);
 
+  // 3b) Reanudar la MISMA delegación conserva su chat y no lee el de B.
+  const resumeA = await api('/api/chat/respond', org1.cookie, {
+    method: 'POST',
+    body: JSON.stringify({
+      sessionId: org1.sessionId,
+      agentKey: 'prospecting',
+      message: `Reanudo ${objectiveA}`,
+      model: 'mock',
+      missionId: mission._id,
+      delegationId: delegationA._id,
+      delegationBudgetTokens: 4_000,
+    }),
+  });
+  assert.equal(resumeA.status, 200, `reanudar A: HTTP ${resumeA.status}`);
+  const afterResumeA = await convex.query(anyApi.agentDelegations.getAgentDelegationServer, {
+    serverSecret: SECRET,
+    delegationId: delegationA._id,
+  });
+  assert.equal(afterResumeA.childChatId, afterA.childChatId, 'reanudar A creó otro chat');
+  const messagesA2 = await chatMessages(afterA.childChatId);
+  const textA2 = messagesA2.map((message) => String(message.content)).join('\n');
+  assert.ok(messagesA2.length > messagesA.length, 'reanudar A no conservó el historial previo');
+  assert.ok(!textA2.includes(objectiveB), 'reanudar A leyó el contexto de B');
+  pass('Reanudar la misma delegación conserva su contexto', `${messagesA.length} → ${messagesA2.length} msg`);
+
+  // 3c) Checkpoints aislados: el último checkpoint de cada run pertenece a su chat.
+  const checkpointA = await convex.query(anyApi.agentCheckpoints.getLatestAgentCheckpointServer, {
+    serverSecret: SECRET,
+    chatId: afterA.childChatId,
+  });
+  const checkpointB = await convex.query(anyApi.agentCheckpoints.getLatestAgentCheckpointServer, {
+    serverSecret: SECRET,
+    chatId: afterB.childChatId,
+  });
+  if (checkpointA && checkpointB) {
+    assert.equal(checkpointA.chatId, String(afterA.childChatId));
+    assert.equal(checkpointB.chatId, String(afterB.childChatId));
+    assert.notEqual(checkpointA.turnId, checkpointB.turnId, 'A y B comparten turnId de checkpoint');
+    pass('Checkpoints por chat de run', `${checkpointA._id.slice(0, 10)}… / ${checkpointB._id.slice(0, 10)}…`);
+  } else {
+    pass('Checkpoints por chat de run', 'no creados por el turno mock (no aplica)');
+  }
+
   // 4) Los chats operativos no aparecen como conversaciones humanas.
   const listed = await convex.query(anyApi.serverChats.listChatsServer, {
     serverSecret: SECRET,

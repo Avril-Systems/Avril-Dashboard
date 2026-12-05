@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAgentTool, isDirectWrite, isToolAllowedForAgent, toolsForAgent } from '../src/modules/agents/toolCatalog.ts';
 import { selectAgentTools } from '../src/modules/agents/toolSelection.ts';
+import { isChatOfDelegation, isHumanAgentChat, isRunChat } from '../convex/lib/chatScope.ts';
 
 test('delegate_to_agent existe solo para el orquestador', () => {
   assert.ok(getAgentTool('delegate_to_agent'));
@@ -30,4 +31,25 @@ test('el hijo no puede delegar ni cancelar su propio run', () => {
   assert.equal(childTools.includes('delegate_to_agent'), false);
   assert.equal(childTools.includes('cancel_delegation'), false);
   assert.equal(childTools.includes('get_delegation_result'), false);
+});
+
+test('un chat operativo nunca se confunde con la conversación humana', () => {
+  const human = { kind: 'agent', orchestrationSessionId: 's1', agentKey: 'prospecting' };
+  const runA = { ...human, runOfDelegationId: 'delegation_a' };
+  const runB = { ...human, runOfDelegationId: 'delegation_b' };
+
+  assert.equal(isHumanAgentChat(human), true);
+  assert.equal(isRunChat(human), false);
+  assert.equal(isHumanAgentChat(runA), false);
+  assert.equal(isRunChat(runA), true);
+  assert.equal(isChatOfDelegation(runA, 'delegation_a'), true);
+  assert.equal(isChatOfDelegation(runA, 'delegation_b'), false);
+  assert.equal(isChatOfDelegation(human, 'delegation_a'), false);
+  assert.equal(isChatOfDelegation(runB, 'delegation_a'), false);
+});
+
+test('un chat de arquitecto no es un chat operativo ni humano de agente', () => {
+  const architect = { kind: 'architect' };
+  assert.equal(isHumanAgentChat(architect), false);
+  assert.equal(isRunChat(architect), false);
 });

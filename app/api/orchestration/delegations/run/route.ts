@@ -10,7 +10,7 @@ import {
 } from '@/src/lib/delegationServer';
 import { getAgentMission, settleAgentMissionDelegation } from '@/src/lib/missionServer';
 import { getLatestAgentCheckpoint } from '@/src/lib/checkpointServer';
-import { getAgentChat, updateOrchestrationAgentStatus } from '@/src/lib/convexServer';
+import { getOrCreateDelegationChat, updateOrchestrationAgentStatus } from '@/src/lib/convexServer';
 
 export const maxDuration = 600;
 
@@ -110,10 +110,24 @@ export async function POST(req: Request) {
   const delegation = await getAgentDelegationForRunner(delegationId);
   if (!delegation) return NextResponse.json({ ok: false, error: 'delegation_not_found' }, { status: 404 });
   if (delegation.status === 'cancelled' || delegation.cancelRequestedAt) {
+    if (delegation.status !== 'cancelled') {
+      await completeAgentDelegation({ delegationId, status: 'cancelled', error: 'cancel_requested' }).catch(() => {});
+    }
+    if (delegation.missionId) {
+      await settleAgentMissionDelegation({ delegationId }).catch(() => {});
+    }
     return NextResponse.json({ ok: true, status: 'cancelled' });
   }
 
-  await markAgentDelegationRunning({ delegationId });
+  // P3.2: el contexto del run es propio de la delegación (no el chat humano).
+  // Se crea/recupera ANTES del turno para que childChatId quede observable
+  // aunque el turno falle o el proceso se interrumpa.
+  const runChat = await getOrCreateDelegationChat({
+    sessionId: delegation.sessionId,
+    agentKey: delegation.childAgentKey,
+    delegationId,
+  });
+  await markAgentDelegationRunning({ delegationId, childChatId: runChat.chatId });
   await updateOrchestrationAgentStatus({
     sessionId: delegation.sessionId,
     agentKey: delegation.childAgentKey,
@@ -146,11 +160,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, status: 'cancelled' });
     }
 
-    const childChat = await getAgentChat({
-      sessionId: delegation.sessionId,
-      agentKey: delegation.childAgentKey,
-    }).catch(() => null);
-    const childChatId = childChat?.chatId ?? null;
+    const childChatId = current?.childChatId ?? runChat.chatId;
     const checkpoint = childChatId
       ? await getLatestAgentCheckpoint({ chatId: childChatId }).catch(() => null)
       : null;

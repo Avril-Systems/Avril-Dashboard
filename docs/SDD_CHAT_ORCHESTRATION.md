@@ -109,7 +109,7 @@ No requerir aprobación humana para decisiones reversibles dentro del SDD. Sí d
 | Slice | Estado | Evidencia / pruebas | Commit |
 |---|---|---|---|
 | S0 | PASS | baseline + test de aislamiento en rojo (6 msgs operativos en chat humano) · `docs/S0_BASELINE_CHAT_ORCHESTRATION.md` | (este commit) |
-| S1 | Pendiente | — | — |
+| S1 | PASS | `chat:isolation:check` 8/8 · `harness:delegation:check` 5/5 · `docs/P3_2_RUN_ISOLATION.md` | (este commit) |
 | S2 | Pendiente | — | — |
 | S3 | Pendiente | — | — |
 | S4 | Pendiente | — | — |

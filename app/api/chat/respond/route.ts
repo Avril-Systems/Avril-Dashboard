@@ -10,6 +10,7 @@ import {
   getAgentChat,
   getDefaultOrganizationId,
   getOrCreateAgentChat,
+  getOrCreateDelegationChat,
   getMetacognitionLessons,
   getOrchestrationSession,
   getSessionIntentions,
@@ -1037,17 +1038,37 @@ export async function POST(req: Request) {
     let latestCheckpoint: AgentCheckpoint | null = null;
 
     if (agentTarget) {
-      let resolved: Awaited<ReturnType<typeof getOrCreateAgentChat>>;
+      /**
+       * P3.2 — Dos identidades de contexto distintas:
+       *   - turno humano: chat 1:1 (sessionId + agentKey);
+       *   - turno de un run delegado: chat operativo por delegationId.
+       * El cliente humano no manda delegationId; solo el runner interno lo hace.
+       */
+      const delegationTarget = body.delegationId?.trim();
+      let resolved:
+        | Awaited<ReturnType<typeof getOrCreateAgentChat>>
+        | Awaited<ReturnType<typeof getOrCreateDelegationChat>>;
       try {
-        resolved = await getOrCreateAgentChat(agentTarget);
+        resolved = delegationTarget
+          ? await getOrCreateDelegationChat({
+              sessionId: agentTarget.sessionId,
+              agentKey: agentTarget.agentKey,
+              delegationId: delegationTarget,
+            })
+          : await getOrCreateAgentChat(agentTarget);
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
-        const notFound = /unknown agent/i.test(detail);
+        const notFound = /unknown agent|not found/i.test(detail);
+        const mismatch = /delegation_(session|agent|org|chat)_mismatch/i.test(detail);
         return errorResponse(
-          notFound ? 404 : 502,
-          notFound ? 'AGENT_NOT_FOUND' : 'AGENT_CHAT_FAILED',
-          notFound ? 'Unknown agent for this session.' : 'Failed to resolve the agent conversation.',
-          { retryable: !notFound, details: detail }
+          mismatch ? 403 : notFound ? 404 : 502,
+          mismatch ? 'AGENT_NOT_AUTHORIZED' : notFound ? 'AGENT_NOT_FOUND' : 'AGENT_CHAT_FAILED',
+          mismatch
+            ? 'La delegación no pertenece a esta sesión/agente.'
+            : notFound
+              ? 'Unknown agent or delegation for this session.'
+              : 'Failed to resolve the agent conversation.',
+          { retryable: !notFound && !mismatch, details: detail }
         );
       }
 

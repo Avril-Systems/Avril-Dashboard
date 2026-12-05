@@ -2,6 +2,7 @@ import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
 import { ensureWebFetchCapability } from './lib/onboarding';
+import { isHumanAgentChat, isRunChat } from './lib/chatScope';
 
 /**
  * Conversaciones por agente (S01).
@@ -53,6 +54,17 @@ const chatMemorySnapshot = (chat: any) => ({
   summaryTokens: chat.summaryTokens ?? 0,
 });
 
+/** Chat humano 1:1 del agente (ignora chats operativos de runs). */
+async function findHumanAgentChat(ctx: any, sessionId: any, agentKey: string) {
+  const rows = await ctx.db
+    .query('chats')
+    .withIndex('by_session_agent', (q: any) =>
+      q.eq('orchestrationSessionId', sessionId).eq('agentKey', agentKey)
+    )
+    .collect();
+  return rows.find((chat: any) => isHumanAgentChat(chat)) ?? null;
+}
+
 /** Chat existente del agente (o null). Devuelve también la identidad canónica del agente. */
 export const getAgentChatServer = query({
   args: {
@@ -71,12 +83,7 @@ export const getAgentChatServer = query({
       .first();
     if (!agent) return null;
 
-    const chat = await ctx.db
-      .query('chats')
-      .withIndex('by_session_agent', (q) =>
-        q.eq('orchestrationSessionId', args.sessionId).eq('agentKey', args.agentKey),
-      )
-      .first();
+    const chat = await findHumanAgentChat(ctx, args.sessionId, args.agentKey);
 
     return {
       chatId: chat?._id ?? null,
@@ -87,9 +94,11 @@ export const getAgentChatServer = query({
 });
 
 /**
- * Devuelve el chat del agente, creándolo la primera vez.
- * Un chat por (sessionId, agentKey): la conversación sobrevive a recargas y
- * reconexiones porque vive en Convex, no en el estado del componente.
+ * Devuelve el chat HUMANO del agente (creándolo la primera vez).
+ *
+ * P3.2: los chats operativos (`runOfDelegationId`) comparten índice
+ * `by_session_agent`, así que NUNCA se usa `.first()` a ciegas. Se busca
+ * explícitamente la fila humana.
  */
 export const getOrCreateAgentChatServer = mutation({
   args: {
@@ -121,12 +130,7 @@ export const getOrCreateAgentChatServer = mutation({
       );
     }
 
-    const existing = await ctx.db
-      .query('chats')
-      .withIndex('by_session_agent', (q) =>
-        q.eq('orchestrationSessionId', args.sessionId).eq('agentKey', args.agentKey),
-      )
-      .first();
+    const existing = await findHumanAgentChat(ctx, args.sessionId, args.agentKey);
     if (existing) {
       return { chatId: existing._id, agent: agentSnapshot(agent), ...chatMemorySnapshot(existing) };
     }
@@ -144,6 +148,124 @@ export const getOrCreateAgentChatServer = mutation({
     });
 
     return { chatId, agent: agentSnapshot(agent), ...chatMemorySnapshot({}) };
+  },
+});
+
+/**
+ * P3.2 — Chat OPERATIVO de una delegación.
+ *
+ * El worker resuelve el contexto del run por `delegationId`, no por el binomio
+ * humano `(sessionId, agentKey)`. La fila vive en `chats` (mismo almacenamiento,
+ * mismos mensajes/checkpoints) pero se marca con `runOfDelegationId` y queda
+ * fuera de las conversaciones humanas.
+ *
+ * Idempotente: repetir el turno de la misma delegación recupera el mismo chat.
+ */
+export const getOrCreateDelegationChatServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    delegationId: v.id('agentDelegations'),
+    agentKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeKey(args.agentKey, 'agentKey');
+
+    const delegation = requireEntity(await ctx.db.get(args.delegationId), 'Delegation');
+    if (delegation.sessionId !== args.sessionId) throw new Error('delegation_session_mismatch');
+    if (delegation.childAgentKey !== args.agentKey) throw new Error('delegation_agent_mismatch');
+
+    const session = requireEntity(await ctx.db.get(args.sessionId), 'Orchestration session');
+    if (String(session.organizationId) !== String(delegation.organizationId)) {
+      throw new Error('delegation_org_mismatch');
+    }
+
+    const agent = await ctx.db
+      .query('orchestrationAgents')
+      .withIndex('by_session_agentKey', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', args.agentKey))
+      .first();
+    if (!agent) throw new Error('Unknown agent for this session.');
+
+    const existing = await ctx.db
+      .query('chats')
+      .withIndex('by_run_delegation', (q) => q.eq('runOfDelegationId', args.delegationId))
+      .first();
+
+    if (existing) {
+      // Defensa: un chat operativo nunca se reutiliza para otra sesión/agente/org.
+      if (
+        existing.kind !== 'agent' ||
+        existing.orchestrationSessionId !== args.sessionId ||
+        String(existing.organizationId ?? '') !== String(delegation.organizationId) ||
+        existing.agentKey !== args.agentKey
+      ) {
+        throw new Error('delegation_chat_mismatch');
+      }
+      if (!delegation.childChatId) {
+        await ctx.db.patch(delegation._id, {
+          childChatId: existing._id,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return {
+        chatId: existing._id,
+        agent: agentSnapshot(agent),
+        delegationId: delegation._id,
+        ...chatMemorySnapshot(existing),
+      };
+    }
+
+    const now = new Date().toISOString();
+    const suffix = String(args.delegationId).slice(-8);
+    const title = `${agent.name}${agent.role ? ` · ${agent.role}` : ''} · run ${suffix}`.slice(0, 120);
+    const chatId = await ctx.db.insert('chats', {
+      organizationId: delegation.organizationId,
+      title: title || `run ${suffix}`,
+      kind: 'agent',
+      orchestrationSessionId: args.sessionId,
+      agentKey: agent.agentKey,
+      runOfDelegationId: args.delegationId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // El vínculo canónico delegación → chat se escribe ANTES del turno, para que
+    // Office y el resultado puedan referenciarlo aunque el run falle.
+    await ctx.db.patch(delegation._id, { childChatId: chatId, updatedAt: now });
+
+    return {
+      chatId,
+      agent: agentSnapshot(agent),
+      delegationId: delegation._id,
+      ...chatMemorySnapshot({}),
+    };
+  },
+});
+
+/** Chat operativo existente de una delegación (observabilidad; no crea nada). */
+export const getDelegationChatServer = query({
+  args: {
+    serverSecret: v.string(),
+    delegationId: v.id('agentDelegations'),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const delegation = requireEntity(await ctx.db.get(args.delegationId), 'Delegation');
+    const chat = await ctx.db
+      .query('chats')
+      .withIndex('by_run_delegation', (q) => q.eq('runOfDelegationId', args.delegationId))
+      .first();
+    if (!chat) return null;
+    if (!isRunChat(chat)) throw new Error('delegation_chat_mismatch');
+    return {
+      chatId: chat._id,
+      delegationId: delegation._id,
+      sessionId: delegation.sessionId,
+      agentKey: delegation.childAgentKey,
+      status: delegation.status,
+      ...chatMemorySnapshot(chat),
+    };
   },
 });
 

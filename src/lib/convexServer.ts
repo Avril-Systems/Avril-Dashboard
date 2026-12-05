@@ -505,6 +505,43 @@ export async function getOrCreateAgentChat(args: {
   });
 }
 
+/**
+ * P3.2 — Chat operativo del run delegado. Identidad: delegationId.
+ * Nunca devuelve el chat humano del binomio (sessionId, agentKey).
+ */
+export async function getOrCreateDelegationChat(args: {
+  sessionId: string;
+  agentKey: string;
+  delegationId: string;
+}): Promise<
+  { chatId: string; agent: AgentChatAgent; delegationId: string } & ChatMemorySnapshot
+> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('serverAgentChats:getOrCreateDelegationChatServer', {
+    sessionId: args.sessionId,
+    agentKey: args.agentKey,
+    delegationId: args.delegationId,
+    serverSecret,
+  });
+}
+
+/** Chat operativo existente de una delegación (sin crear). */
+export async function getDelegationChat(args: {
+  delegationId: string;
+}): Promise<
+  | ({ chatId: string; delegationId: string; sessionId: string; agentKey: string; status: string } &
+      ChatMemorySnapshot)
+  | null
+> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).query('serverAgentChats:getDelegationChatServer', {
+    delegationId: args.delegationId,
+    serverSecret,
+  });
+}
+
 /** Traza persistida de tools del orquestador (S03). */
 export type AgentToolCallRow = {
   _id: string;
