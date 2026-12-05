@@ -1,5 +1,6 @@
 /** Registro único de actividades -> ejecutor real. Originales + adicionales. */
 import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/mcpClient.ts';
+import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import {
@@ -22,6 +23,7 @@ export const ACTIVITY_ADAPTERS = {
   incident_triage: runSupport,
   // Actividad del sistema: invocación de una capacidad asignada (P3).
   extension_invoke: runExtensionInvocation,
+  agent_delegate_turn: runAgentDelegation,
 };
 
 const EXTENSION_MAX_ITEMS = 5;
@@ -31,6 +33,47 @@ const EXTENSION_MAX_ITEMS = 5;
  * transporte. Revalida la autorización en ejecución: si la asignación fue
  * revocada o la extensión deshabilitada, no se llama al servidor externo.
  */
+/**
+ * Lanza un turno de agente independiente en un proceso aparte.
+ *
+ * El worker queda libre para atender las actividades MCP/actividades que el
+ * hijo encola durante su turno. El proceso hijo usa el endpoint de chat
+ * existente (Agent Harness completo) y actualiza `agentDelegations`.
+ */
+async function runAgentDelegation(input, ctx) {
+  const delegationId = String(input?.delegationId ?? '');
+  if (!delegationId) throw new Error('agent_delegate_turn: falta delegationId.');
+  const delegation = await ctx.convex.query(ctx.anyApi.agentDelegations.getAgentDelegationServer, {
+    serverSecret: ctx.serverSecret,
+    delegationId,
+  });
+  if (!delegation) throw new Error('agent_delegate_turn: delegación inexistente.');
+  if (delegation.status === 'cancelled') {
+    return { summary: { delegationId, status: 'cancelled' }, items: [], text: null };
+  }
+
+  ctx.log(`delegación ${delegationId} → ${delegation.childAgentKey} (proceso aislado)`);
+  const child = spawn(
+    process.execPath,
+    ['script/delegation-runner.mjs', `--delegation-id=${delegationId}`],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env },
+      detached: true,
+      stdio: 'ignore',
+    },
+  );
+  child.on('error', (error) => {
+    ctx.log(`delegación ${delegationId}: spawn falló: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  child.unref();
+  return {
+    summary: { delegationId, status: 'running', childAgentKey: delegation.childAgentKey },
+    items: [],
+    text: null,
+  };
+}
+
 async function runExtensionInvocation(input, ctx) {
   const extensionId = String(input?.extensionId ?? '');
   const toolId = String(input?.toolId ?? '');

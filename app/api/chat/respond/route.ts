@@ -144,6 +144,8 @@ type RequestBody = {
   cancelProposalId?: string;
   /** Menciones estructuradas (I05): identidad real, no solo texto. */
   mentions?: Array<{ agentKey?: string; name?: string }>;
+  /** P3.0: tope de entrada del run hijo; no lo usa el usuario final. */
+  delegationBudgetTokens?: number;
 };
 
 type PromptMode = 'architect' | 'agent';
@@ -1446,7 +1448,16 @@ export async function POST(req: Request) {
       });
     }
 
-    const memoryConfig = readMemoryConfig();
+    const baseMemoryConfig = readMemoryConfig();
+    const delegatedBudget = Number(body.delegationBudgetTokens);
+    const memoryConfig =
+      Number.isFinite(delegatedBudget) && delegatedBudget > 0
+        ? {
+            ...baseMemoryConfig,
+            turnInputBudgetTokens: Math.min(baseMemoryConfig.turnInputBudgetTokens, Math.max(4_000, Math.trunc(delegatedBudget))),
+            maxInferenceTokens: Math.min(baseMemoryConfig.maxInferenceTokens, 20_000),
+          }
+        : baseMemoryConfig;
     const turnId = crypto.randomUUID();
     const turnStartedAt = Date.now();
     const turnBudget = new TurnBudget(memoryConfig);
@@ -2502,6 +2513,7 @@ export async function POST(req: Request) {
             harnessType: harnessScope,
             agentKey: agentAuthorId ?? 'agent',
             actorRole: org.role,
+            ...(actorAddress ? { actorAddress } : {}),
           });
           directWriteCount += 1;
           const writeData = outcome.ok ? (outcome.data as any) : undefined;
@@ -2957,3 +2969,4 @@ export async function POST(req: Request) {
     return errorResponse(500, 'INTERNAL_ERROR', message, { retryable: true });
   }
 }
+

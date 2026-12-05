@@ -36,6 +36,9 @@ export type AgentToolName =
   | 'send_agent_message'
   | 'list_agent_messages'
   | 'request_delegation'
+  | 'delegate_to_agent'
+  | 'get_delegation_result'
+  | 'cancel_delegation'
   | 'get_operating_state'
   | 'propose_plan'
   | 'create_task'
@@ -257,6 +260,43 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'reason', type: 'string', description: 'Por qué se delega y qué se espera.' },
       { name: 'threadId', type: 'string', description: 'Hilo existente.' },
     ],
+  },
+  {
+    name: 'delegate_to_agent',
+    kind: 'write',
+    direct: true,
+    description:
+      'Inicia un run independiente de un especialista activo (marketing, prospecting, b2b, support). El hijo usa su propia memoria, intención, tools, presupuesto y checkpoint. Devuelve delegationId; usa get_delegation_result para recuperar el resultado. No es recursivo: el hijo no puede delegar.',
+    args: [
+      { name: 'agentKey', type: 'string', required: true, description: 'Especialista activo: marketing | prospecting | b2b | support.' },
+      { name: 'objective', type: 'string', required: true, description: 'Objetivo concreto y medible del run hijo.' },
+      {
+        name: 'context',
+        type: 'object',
+        description: 'Cápsula explícita: hechos, restricciones, URLs, activityIds y criterios. No incluye el historial privado del padre.',
+      },
+      { name: 'globalBudgetTokens', type: 'number', description: 'Tope agregado de trabajo para esta delegación (default 96k).' },
+      { name: 'childBudgetTokens', type: 'number', description: 'Tope de entrada del hijo (máx. 48k).' },
+      { name: 'forceNew', type: 'string', description: '"true" para crear otra ejecución aunque exista una equivalente.' },
+    ],
+  },
+  {
+    name: 'get_delegation_result',
+    kind: 'read',
+    description:
+      'Lee el estado y resultado de una delegación: queued/running/completed/failed/cancelled, resumen, tool calls, checkpoint y artefactos. waitMs permite esperar sin polling continuo.',
+    args: [
+      { name: 'delegationId', type: 'string', required: true, description: 'Id devuelto por delegate_to_agent.' },
+      { name: 'waitMs', type: 'number', description: 'Espera acotada (0–10000 ms).' },
+    ],
+  },
+  {
+    name: 'cancel_delegation',
+    kind: 'write',
+    direct: true,
+    description:
+      'Solicita cancelar una delegación. Si sigue en cola, la cancela; si está corriendo, marca cancelRequestedAt y el runner dejará de resumir al padre.',
+    args: [{ name: 'delegationId', type: 'string', required: true, description: 'Id de la delegación.' }],
   },
   {
     name: 'get_operating_state',

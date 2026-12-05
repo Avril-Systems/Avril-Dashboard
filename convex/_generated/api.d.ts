@@ -9,6 +9,7 @@
  */
 
 import type * as agentCheckpoints from "../agentCheckpoints.js";
+import type * as agentDelegations from "../agentDelegations.js";
 import type * as agentMessages from "../agentMessages.js";
 import type * as artifacts from "../artifacts.js";
 import type * as authNonce from "../authNonce.js";
@@ -63,6 +64,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   agentCheckpoints: typeof agentCheckpoints;
+  agentDelegations: typeof agentDelegations;
   agentMessages: typeof agentMessages;
   artifacts: typeof artifacts;
   authNonce: typeof authNonce;

@@ -720,6 +720,56 @@ export default defineSchema({
     .index('by_chat_createdAt', ['chatId', 'createdAt'])
     .index('by_turn', ['turnId']),
   /**
+   * P3.0 — Delegación agéntica de un salto.
+   *
+   * El run del hijo reutiliza el Agent Harness (chat/route), su memoria,
+   * herramientas, presupuesto y checkpoint. Esta fila es el contrato entre el
+   * padre y el worker: estado, límites, resultado y referencias.
+   */
+  agentDelegations: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    parentAgentKey: v.string(),
+    childAgentKey: v.string(),
+    childChatId: v.optional(v.string()),
+    status: v.union(
+      v.literal('queued'),
+      v.literal('running'),
+      v.literal('completed'),
+      v.literal('failed'),
+      v.literal('cancelled'),
+      v.literal('blocked'),
+    ),
+    objective: v.string(),
+    capsule: v.any(),
+    depth: v.number(),
+    idempotencyKey: v.string(),
+    actorAddress: v.string(),
+    globalBudgetTokens: v.number(),
+    childBudgetTokens: v.number(),
+    inputTokens: v.optional(v.number()),
+    outputTokens: v.optional(v.number()),
+    costUsd: v.optional(v.number()),
+    calls: v.optional(v.number()),
+    activityId: v.optional(v.string()),
+    runId: v.optional(v.string()),
+    checkpointId: v.optional(v.string()),
+    result: v.optional(v.any()),
+    error: v.optional(v.string()),
+    cancelRequestedAt: v.optional(v.string()),
+    parentResumedAt: v.optional(v.string()),
+    startedAt: v.optional(v.string()),
+    finishedAt: v.optional(v.string()),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_session_createdAt', ['sessionId', 'createdAt'])
+    .index('by_parent_createdAt', ['parentAgentKey', 'createdAt'])
+    .index('by_idempotency', ['idempotencyKey'])
+    .index('by_activity', ['activityId'])
+    .index('by_status', ['status']),
+
+  /**
    * Telemetría de inferencia (I02): UNA fila por llamada al modelo, con los
    * tokens reales que reporta el proveedor. No es memoria: es medición.
    * `turnId` agrupa todas las llamadas de un mismo turno (incluye el loop).
@@ -882,7 +932,10 @@ export default defineSchema({
       // Recuperación de una actividad legada a un carril de ejecución válido.
       v.literal("activity.recovered"),
       // Resultado real del arnés de prospección (reutiliza el trabajo previo).
-      v.literal("prospecto.verificado")
+      v.literal("prospecto.verificado"),
+      v.literal("delegation.created"),
+      v.literal("delegation.completed"),
+      v.literal("delegation.resumed")
     ),
 
     payload: v.any(),

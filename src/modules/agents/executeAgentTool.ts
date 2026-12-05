@@ -22,6 +22,12 @@ import { isHarnessKey } from '@/convex/lib/harnessContracts';
 import type { OrchestratorRequirement } from '@/src/modules/harness/readiness';
 import { consultAgent } from '@/src/modules/communication/consult';
 import {
+  cancelAgentDelegation,
+  createAgentDelegation,
+  getAgentDelegation,
+  type AgentDelegation,
+} from '@/src/lib/delegationServer';
+import {
   appendCommunicationEvent,
   createAgentMessage,
   listAgentMessages,
@@ -588,6 +594,19 @@ export async function executeAgentTool(
           ok: true,
           data: await getActivityResult(call.args, context.harnessType ?? null),
         };
+      case 'get_delegation_result': {
+        const delegationId = asString(call.args.delegationId, 80);
+        if (!delegationId) throw new Error('Falta delegationId.');
+        const waitMs = Math.min(Math.max(asNumber(call.args.waitMs) ?? 0, 0), 10_000);
+        const deadline = Date.now() + waitMs;
+        let delegation: AgentDelegation | null = await getAgentDelegation(delegationId);
+        while (delegation && !['completed', 'failed', 'cancelled', 'blocked'].includes(delegation.status) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          delegation = await getAgentDelegation(delegationId);
+        }
+        if (!delegation) return { tool: call.tool, ok: false, error: 'Delegación no encontrada.' };
+        return { tool: call.tool, ok: true, data: delegation };
+      }
       case 'read_artifact': {
         if (!context.chatId) throw new Error('No hay chat al que pertenezca el artefacto.');
         const ref = asString(call.args.ref, 128);
@@ -1262,6 +1281,7 @@ export async function executeConfirmedAgentTool(
     agentKey?: string;
     organizationId?: string | null;
     actorRole?: string;
+    actorAddress?: string;
   }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
@@ -1376,7 +1396,7 @@ export async function executeConfirmedAgentTool(
           data: { message, note: 'Entregado al inbox del destinatario; no se ejecutó nada.' },
         };
       }
-      case 'request_delegation': {
+    case 'request_delegation': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         const toAgentKey = asString(call.args.toAgentKey, 80)?.toLowerCase();
         const activity = asString(call.args.activity, 80);
@@ -1685,6 +1705,50 @@ export async function executeConfirmedAgentTool(
               sessionId: context.sessionId,
             }),
           },
+        };
+      }
+      case 'delegate_to_agent': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        if (context.harnessType) throw new Error('Solo el orquestador puede delegar a un especialista.');
+        const agentKey = asString(call.args.agentKey, 80)?.toLowerCase();
+        const objective = asString(call.args.objective, 2_000);
+        if (!agentKey || !objective) throw new Error('Faltan agentKey y objective.');
+        if (!isHarnessType(agentKey)) throw new Error('El destinatario debe ser un especialista nativo.');
+        const contextCapsule =
+          call.args.context && typeof call.args.context === 'object' && !Array.isArray(call.args.context)
+            ? (call.args.context as Record<string, unknown>)
+            : {};
+        const delegation = await createAgentDelegation({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          parentAgentKey: context.agentKey ?? 'orchestrator',
+          childAgentKey: agentKey,
+          objective,
+          capsule: contextCapsule,
+          actorAddress: context.actorAddress ?? 'system',
+          globalBudgetTokens: asNumber(call.args.globalBudgetTokens),
+          childBudgetTokens: asNumber(call.args.childBudgetTokens),
+          forceNew: String(call.args.forceNew ?? '') === 'true',
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            ...delegation,
+            note: delegation.idempotent
+              ? 'Se reutilizó una delegación equivalente.'
+              : 'Delegación encolada. El especialista ejecuta de forma independiente; recupera el resultado con get_delegation_result.',
+          },
+        };
+      }
+      case 'cancel_delegation': {
+        const delegationId = asString(call.args.delegationId, 80);
+        if (!delegationId) throw new Error('Falta delegationId.');
+        const delegation = await cancelAgentDelegation(delegationId);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: { ...delegation, note: 'Cancelación solicitada; el runner no resumirá al padre si estaba corriendo.' },
         };
       }
       case 'assign_task': {
@@ -2224,6 +2288,29 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
         `messageId ${message._id ?? '?'} · threadId ${message.threadId ?? '?'}.`,
         'Queda en su inbox; no se ejecutó nada.',
       ].join(' ');
+    }
+    case 'delegate_to_agent': {
+      const delegation = data as AgentDelegation & { note?: string };
+      return [
+        `Delegación ${delegation._id} a @${delegation.childAgentKey}: ${delegation.status}.`,
+        `Objetivo: ${delegation.objective.slice(0, 300)}.`,
+        delegation.note ?? 'El resultado se consulta con get_delegation_result.',
+      ].join(' ');
+    }
+    case 'get_delegation_result': {
+      const delegation = data as AgentDelegation;
+      const result = delegation.result ?? {};
+      return [
+        `Delegación ${delegation._id} a @${delegation.childAgentKey}: ${delegation.status}.`,
+        delegation.inputTokens != null ? `Entrada ${delegation.inputTokens} tok · salida ${delegation.outputTokens ?? 0} · ${delegation.calls ?? 0} llamadas.` : '',
+        delegation.checkpointId ? `Checkpoint ${delegation.checkpointId}.` : '',
+        delegation.error ? `Error: ${delegation.error}` : '',
+        `Resultado: ${String((result as any).summary ?? (result as any).text ?? '—').slice(0, 1_800)}`,
+      ].filter(Boolean).join(' ');
+    }
+    case 'cancel_delegation': {
+      const delegation = data as AgentDelegation;
+      return `Cancelación de ${delegation._id}: ${delegation.status}${delegation.cancelRequestedAt ? ' (solicitada)' : ''}.`;
     }
     case 'request_delegation': {
       const message = data.message ?? {};
