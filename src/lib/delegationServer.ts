@@ -30,6 +30,9 @@ export type AgentDelegation = {
   objective: string;
   capsule: Record<string, unknown> | null;
   depth: number;
+  missionId: string | null;
+  reservedTokens: number;
+  settledAt: string | null;
   globalBudgetTokens: number;
   childBudgetTokens: number;
   inputTokens: number | null;
@@ -69,6 +72,7 @@ export async function createAgentDelegation(input: {
   actorAddress: string;
   globalBudgetTokens?: number;
   childBudgetTokens?: number;
+  missionId?: string;
   forceNew?: boolean;
 }): Promise<AgentDelegation & { idempotent: boolean }> {
   if (!TENANT_ID || !WORKSPACE_ID) throw new Error('Missing SWARMY_TENANT_ID/SWARMY_WORKSPACE_ID.');
@@ -86,6 +90,7 @@ export async function createAgentDelegation(input: {
     idempotencyKey: delegationKey(input),
     ...(input.globalBudgetTokens !== undefined ? { globalBudgetTokens: input.globalBudgetTokens } : {}),
     ...(input.childBudgetTokens !== undefined ? { childBudgetTokens: input.childBudgetTokens } : {}),
+    ...(input.missionId ? { missionId: input.missionId } : {}),
     ...(input.forceNew ? { forceNew: true } : {}),
   })) as AgentDelegation & { idempotent: boolean };
 }

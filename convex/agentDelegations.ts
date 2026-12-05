@@ -24,6 +24,9 @@ function publicDelegation(row: any) {
     objective: row.objective,
     capsule: row.capsule ?? null,
     depth: row.depth,
+    missionId: row.missionId ?? null,
+    reservedTokens: row.reservedTokens ?? 0,
+    settledAt: row.settledAt ?? null,
     globalBudgetTokens: row.globalBudgetTokens,
     childBudgetTokens: row.childBudgetTokens,
     inputTokens: row.inputTokens ?? null,
@@ -59,6 +62,7 @@ export const createAgentDelegationServer = mutation({
     idempotencyKey: v.string(),
     globalBudgetTokens: v.optional(v.number()),
     childBudgetTokens: v.optional(v.number()),
+    missionId: v.optional(v.id('agentMissions')),
     forceNew: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
@@ -89,17 +93,37 @@ export const createAgentDelegationServer = mutation({
       return { ...publicDelegation(existing), idempotent: true };
     }
 
-    const globalBudgetTokens = Math.max(1, Math.min(Math.trunc(args.globalBudgetTokens ?? DEFAULT_GLOBAL_BUDGET), 400_000));
+    const mission = args.missionId
+      ? await ctx.db.get(args.missionId)
+      : (await ctx.db
+          .query('agentMissions')
+          .withIndex('by_session_status', (q) => q.eq('sessionId', args.sessionId).eq('status', 'active'))
+          .order('desc')
+          .take(1))[0];
+    if (!mission) throw new Error('mission_required');
+    if (String(mission.organizationId) !== String(args.organizationId)) throw new Error('mission_org_mismatch');
+    if (String(mission.sessionId) !== String(args.sessionId)) throw new Error('mission_session_mismatch');
+    if (mission.status !== 'active') throw new Error(`mission_not_active:${mission.status}`);
+
+    const available =
+      mission.authorizedBudgetTokens -
+      mission.consumedInputTokens -
+      mission.consumedOutputTokens -
+      mission.reservedTokens;
     const childBudgetTokens = Math.max(1, Math.min(Math.trunc(args.childBudgetTokens ?? DEFAULT_CHILD_BUDGET), 48_000));
-    if (childBudgetTokens > globalBudgetTokens) throw new Error('invalid_budget');
-    const sessionRows = await ctx.db
-      .query('agentDelegations')
-      .withIndex('by_session_createdAt', (q) => q.eq('sessionId', args.sessionId))
-      .collect();
-    const spent = sessionRows.reduce((sum, row) => sum + (row.inputTokens ?? 0) + (row.outputTokens ?? 0), 0);
-    if (spent + childBudgetTokens > globalBudgetTokens) {
-      throw new Error('delegation_budget_exceeded');
+    if (childBudgetTokens > available) {
+      throw new Error(
+        `delegation_budget_exceeded:${JSON.stringify({
+          missionId: mission._id,
+          total: mission.authorizedBudgetTokens,
+          consumed: mission.consumedInputTokens + mission.consumedOutputTokens,
+          reserved: mission.reservedTokens,
+          available: Math.max(0, available),
+          requested: childBudgetTokens,
+        })}`,
+      );
     }
+    const globalBudgetTokens = mission.authorizedBudgetTokens;
 
     const now = new Date();
     const nowIso = now.toISOString();
@@ -117,11 +141,18 @@ export const createAgentDelegationServer = mutation({
       depth: MAX_DELEGATION_DEPTH,
       idempotencyKey: args.idempotencyKey,
       actorAddress: args.actorAddress.toLowerCase(),
+      missionId: mission._id,
+      reservedTokens: childBudgetTokens,
       globalBudgetTokens,
       childBudgetTokens,
       activityId,
       runId,
       createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    await ctx.db.patch(mission._id, {
+      reservedTokens: mission.reservedTokens + childBudgetTokens,
       updatedAt: nowIso,
     });
 
@@ -289,7 +320,24 @@ export const cancelAgentDelegationServer = mutation({
     }
     const now = new Date().toISOString();
     if (row.status === 'queued') {
-      await ctx.db.patch(args.delegationId, { status: 'cancelled', finishedAt: now, updatedAt: now });
+      let settledAt: string | undefined;
+      if (row.missionId && !row.settledAt) {
+        const mission = await ctx.db.get(row.missionId);
+        if (mission) {
+          await ctx.db.patch(mission._id, {
+            reservedTokens: Math.max(0, mission.reservedTokens - (row.reservedTokens ?? row.childBudgetTokens ?? 0)),
+            updatedAt: now,
+          });
+        }
+        settledAt = now;
+      }
+      await ctx.db.patch(args.delegationId, {
+        status: 'cancelled',
+        finishedAt: now,
+        updatedAt: now,
+        reservedTokens: 0,
+        ...(settledAt ? { settledAt, settledInputTokens: 0, settledOutputTokens: 0 } : {}),
+      });
       if (row.activityId) {
         const activities = await ctx.db
           .query('harnessActivities')

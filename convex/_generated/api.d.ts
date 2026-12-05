@@ -11,6 +11,7 @@
 import type * as agentCheckpoints from "../agentCheckpoints.js";
 import type * as agentDelegations from "../agentDelegations.js";
 import type * as agentMessages from "../agentMessages.js";
+import type * as agentMissions from "../agentMissions.js";
 import type * as artifacts from "../artifacts.js";
 import type * as authNonce from "../authNonce.js";
 import type * as bootstrap from "../bootstrap.js";
@@ -66,6 +67,7 @@ declare const fullApi: ApiFromModules<{
   agentCheckpoints: typeof agentCheckpoints;
   agentDelegations: typeof agentDelegations;
   agentMessages: typeof agentMessages;
+  agentMissions: typeof agentMissions;
   artifacts: typeof artifacts;
   authNonce: typeof authNonce;
   bootstrap: typeof bootstrap;

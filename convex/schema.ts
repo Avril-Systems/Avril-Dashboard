@@ -663,6 +663,63 @@ export default defineSchema({
     .index('by_chat_createdAt', ['chatId', 'createdAt'])
     .index('by_session', ['sessionId']),
   /**
+   * P3.1 — Misión operativa autorizada por un operador.
+   * Agrupa delegaciones, reanudaciones y consumo de inferencia bajo un solo
+   * presupuesto. El modelo nunca modifica `authorizedBudgetTokens`.
+   */
+  agentMissions: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    parentAgentKey: v.string(),
+    planId: v.optional(v.id('plans')),
+    objectiveId: v.optional(v.id('objectives')),
+    title: v.string(),
+    objective: v.string(),
+    successCriteria: v.array(v.string()),
+    authorizations: v.array(v.string()),
+    restrictions: v.array(v.string()),
+    status: v.union(
+      v.literal('active'),
+      v.literal('paused'),
+      v.literal('completed'),
+      v.literal('cancelled'),
+      v.literal('exhausted'),
+    ),
+    authorizedBudgetTokens: v.number(),
+    consumedInputTokens: v.number(),
+    consumedOutputTokens: v.number(),
+    reservedTokens: v.number(),
+    createdBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+    pausedAt: v.optional(v.string()),
+    resumedAt: v.optional(v.string()),
+    completedAt: v.optional(v.string()),
+    cancelReason: v.optional(v.string()),
+    lastCheckpointId: v.optional(v.string()),
+  })
+    .index('by_session_createdAt', ['sessionId', 'createdAt'])
+    .index('by_session_status', ['sessionId', 'status'])
+    .index('by_status', ['status']),
+
+  agentMissionUsage: defineTable({
+    missionId: v.id('agentMissions'),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    turnId: v.string(),
+    delegationId: v.optional(v.id('agentDelegations')),
+    agentKey: v.string(),
+    kind: v.string(),
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    costUsd: v.number(),
+    createdAt: v.string(),
+  })
+    .index('by_mission_createdAt', ['missionId', 'createdAt'])
+    .index('by_mission_turn', ['missionId', 'turnId'])
+    .index('by_delegation', ['delegationId']),
+
+  /**
    * Checkpoint operativo por paso del turno.
    *
    * `runtime` es estado VERIFICABLE (referencias a agentToolCalls/activities/
@@ -745,6 +802,11 @@ export default defineSchema({
     depth: v.number(),
     idempotencyKey: v.string(),
     actorAddress: v.string(),
+    missionId: v.optional(v.id('agentMissions')),
+    reservedTokens: v.optional(v.number()),
+    settledAt: v.optional(v.string()),
+    settledInputTokens: v.optional(v.number()),
+    settledOutputTokens: v.optional(v.number()),
     globalBudgetTokens: v.number(),
     childBudgetTokens: v.number(),
     inputTokens: v.optional(v.number()),
@@ -766,6 +828,7 @@ export default defineSchema({
     .index('by_session_createdAt', ['sessionId', 'createdAt'])
     .index('by_parent_createdAt', ['parentAgentKey', 'createdAt'])
     .index('by_idempotency', ['idempotencyKey'])
+    .index('by_mission_createdAt', ['missionId', 'createdAt'])
     .index('by_activity', ['activityId'])
     .index('by_status', ['status']),
 

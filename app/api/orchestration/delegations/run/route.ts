@@ -8,6 +8,7 @@ import {
   markAgentDelegationRunning,
   markParentResumed,
 } from '@/src/lib/delegationServer';
+import { getAgentMission, settleAgentMissionDelegation } from '@/src/lib/missionServer';
 import { getLatestAgentCheckpoint } from '@/src/lib/checkpointServer';
 import { getAgentChat, updateOrchestrationAgentStatus } from '@/src/lib/convexServer';
 
@@ -22,6 +23,7 @@ function childMessage(objective: string, capsule: unknown): string {
   return [
     '[Sistema · delegación agéntica P3.0]',
     'El orquestador te delegó un run independiente. Tenés tu propia memoria, tools, presupuesto y checkpoint.',
+    'Este es un run NUEVO: ignorá tool calls y candidatos de delegaciones anteriores; usá exclusivamente el objetivo y la cápsula de este run.',
     '',
     `Objetivo: ${objective}`,
     '',
@@ -63,6 +65,8 @@ async function internalTurn(args: {
   actorAddress: string;
   organizationId: string;
   delegationBudgetTokens?: number;
+  missionId?: string;
+  delegationId?: string;
 }): Promise<{ status: number; body: any }> {
   const token = createSessionToken(args.actorAddress, {
     organizationId: args.organizationId,
@@ -80,7 +84,9 @@ async function internalTurn(args: {
       sessionId: args.sessionId,
       agentKey: args.agentKey,
       message: args.message,
-      delegationBudgetTokens: args.delegationBudgetTokens,
+      ...(args.delegationBudgetTokens ? { delegationBudgetTokens: args.delegationBudgetTokens } : {}),
+      ...(args.missionId ? { missionId: args.missionId } : {}),
+      ...(args.delegationId ? { delegationId: args.delegationId } : {}),
     }),
   });
   const res = await runAgentTurn(req);
@@ -122,6 +128,8 @@ export async function POST(req: Request) {
       actorAddress: delegation.actorAddress,
       organizationId: delegation.organizationId,
       delegationBudgetTokens: delegation.childBudgetTokens,
+      ...(delegation.missionId ? { missionId: delegation.missionId } : {}),
+      delegationId: delegationId,
     });
 
     await updateOrchestrationAgentStatus({
@@ -132,6 +140,9 @@ export async function POST(req: Request) {
     const current = await getAgentDelegation(delegationId);
     if (current?.cancelRequestedAt) {
       await completeAgentDelegation({ delegationId, status: 'cancelled', error: 'cancel_requested' });
+      if (delegation.missionId) {
+        await settleAgentMissionDelegation({ delegationId }).catch(() => {});
+      }
       return NextResponse.json({ ok: true, status: 'cancelled' });
     }
 
@@ -171,10 +182,24 @@ export async function POST(req: Request) {
       calls: Number(budget.calls ?? 0),
     });
 
+    // Libera la reserva y liquida el consumo real una sola vez.
+    if (delegation.missionId) {
+      await settleAgentMissionDelegation({
+        delegationId,
+        fallbackInputTokens: Number(budget.inputTokens ?? 0),
+        fallbackOutputTokens: Number(budget.outputTokens ?? 0),
+        fallbackCostUsd: Number(budget.costUsd ?? 0),
+      }).catch((error) => {
+        console.warn(`[delegation] settle mission failed for ${delegationId}:`, error instanceof Error ? error.message : String(error));
+      });
+    }
+
     // Reanudación reactiva: el padre sintetiza el resultado sin polling humano.
+    const currentMission = delegation.missionId ? await getAgentMission(delegation.missionId).catch(() => null) : null;
+    const missionAllowsResume = !currentMission || currentMission.status === 'active';
     let parent: { status: number; body: any } | null = null;
     let parentError: string | null = null;
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+    for (let attempt = 1; missionAllowsResume && attempt <= 2; attempt += 1) {
       try {
         parent = await internalTurn({
           sessionId: delegation.sessionId,
@@ -188,6 +213,7 @@ export async function POST(req: Request) {
           }),
           actorAddress: delegation.actorAddress,
           organizationId: delegation.organizationId,
+          ...(delegation.missionId ? { missionId: delegation.missionId } : {}),
         });
         if (parent.status === 200) break;
         parentError = `parent_turn_${parent.status}:${String(parent.body?.error?.message ?? '').slice(0, 200)}`;
@@ -207,6 +233,9 @@ export async function POST(req: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await completeAgentDelegation({ delegationId, status: 'failed', error: message.slice(0, 2_000) }).catch(() => {});
+    if (delegation.missionId) {
+      await settleAgentMissionDelegation({ delegationId }).catch(() => {});
+    }
     return NextResponse.json({ ok: false, error: message.slice(0, 300) }, { status: 500 });
   }
 }

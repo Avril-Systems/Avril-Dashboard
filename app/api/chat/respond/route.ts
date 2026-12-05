@@ -74,6 +74,7 @@ import {
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
 import { budgetClosingText, isPendingCapabilityOutcome, pendingCapabilityClosingText } from '@/src/modules/agents/turnClosing';
+import { getActiveAgentMission, getAgentMission, recordAgentMissionUsage } from '@/src/lib/missionServer';
 import {
   createAgentCheckpoint,
   getLatestAgentCheckpoint,
@@ -146,6 +147,9 @@ type RequestBody = {
   mentions?: Array<{ agentKey?: string; name?: string }>;
   /** P3.0: tope de entrada del run hijo; no lo usa el usuario final. */
   delegationBudgetTokens?: number;
+  /** P3.1: misión y delegación que financian este turno. */
+  missionId?: string;
+  delegationId?: string;
 };
 
 type PromptMode = 'architect' | 'agent';
@@ -978,7 +982,12 @@ export async function POST(req: Request) {
     if (message.length > MAX_AGENT_BRIEF_CHARS) {
       return errorResponse(400, 'BAD_REQUEST', `Message too long (max ${MAX_AGENT_BRIEF_CHARS} chars).`);
     }
-    if (message.length > MAX_CHAT_MESSAGE_CHARS && !isFolderAgentBriefMessage(message)) {
+    if (
+      message.length > MAX_CHAT_MESSAGE_CHARS &&
+      !isFolderAgentBriefMessage(message) &&
+      !body.delegationId &&
+      !body.missionId
+    ) {
       return errorResponse(
         400,
         'BAD_REQUEST',
@@ -1448,13 +1457,38 @@ export async function POST(req: Request) {
       });
     }
 
+    let mission = null as Awaited<ReturnType<typeof getAgentMission>> | null;
+    if (agentTarget) {
+      try {
+        mission = body.missionId
+          ? await getAgentMission(body.missionId)
+          : await getActiveAgentMission(agentSessionId);
+        if (
+          mission &&
+          (String(mission.organizationId) !== String(org.organizationId) ||
+            String(mission.sessionId) !== String(agentSessionId))
+        ) {
+          mission = null;
+        }
+      } catch {
+        mission = null;
+      }
+    }
     const baseMemoryConfig = readMemoryConfig();
     const delegatedBudget = Number(body.delegationBudgetTokens);
-    const memoryConfig =
+    const missionBudgetCap = mission && !body.delegationId ? mission.availableTokens : undefined;
+    const effectiveBudget =
       Number.isFinite(delegatedBudget) && delegatedBudget > 0
+        ? delegatedBudget
+        : missionBudgetCap;
+    const memoryConfig =
+      Number.isFinite(effectiveBudget) && Number(effectiveBudget) > 0
         ? {
             ...baseMemoryConfig,
-            turnInputBudgetTokens: Math.min(baseMemoryConfig.turnInputBudgetTokens, Math.max(4_000, Math.trunc(delegatedBudget))),
+            turnInputBudgetTokens: Math.min(
+              baseMemoryConfig.turnInputBudgetTokens,
+              Math.max(4_000, Math.trunc(Number(effectiveBudget))),
+            ),
             maxInferenceTokens: Math.min(baseMemoryConfig.maxInferenceTokens, 20_000),
           }
         : baseMemoryConfig;
@@ -2804,11 +2838,27 @@ export async function POST(req: Request) {
       ];
     }
     turnBudget.setElapsed(Date.now() - turnStartedAt);
+    const budgetSummary = turnBudget.summary();
+    if (mode === 'agent' && mission && agentIdentity) {
+      try {
+        await recordAgentMissionUsage({
+          missionId: mission._id,
+          turnId,
+          ...(body.delegationId ? { delegationId: body.delegationId } : {}),
+          agentKey: agentIdentity.agentKey,
+          kind: body.delegationId ? 'specialist_turn' : 'orchestrator_turn',
+          inputTokens: budgetSummary.inputTokens,
+          outputTokens: budgetSummary.outputTokens,
+          costUsd: budgetSummary.costUsd,
+        });
+      } catch (err) {
+        console.warn('[mission] no se pudo registrar el consumo:', err instanceof Error ? err.message : String(err));
+      }
+    }
     if (mode === 'agent' && checkpointId) {
       await persistCheckpoint(turnStopReason === 'final' ? 'completed' : 'paused');
     }
 
-    const budgetSummary = turnBudget.summary();
     const turnMetaBase =
       mode === 'agent'
         ? buildTurnMeta({

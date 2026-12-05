@@ -1726,8 +1726,8 @@ export async function executeConfirmedAgentTool(
           objective,
           capsule: contextCapsule,
           actorAddress: context.actorAddress ?? 'system',
-          globalBudgetTokens: asNumber(call.args.globalBudgetTokens),
           childBudgetTokens: asNumber(call.args.childBudgetTokens),
+          missionId: asString(call.args.missionId, 80),
           forceNew: String(call.args.forceNew ?? '') === 'true',
         });
         return {
