@@ -3,7 +3,7 @@
 Fecha: 2026-12-04 (America/Mexico_City)
 Alcance: prompt del orquestador, activación de equipo desde el chat (`team_picker`), atribución de `extension_invoke`, cierre cuando una actividad queda en cola y cierre por presupuesto.
 
-**No hubo deploy a producción. El presupuesto de 48k no cambió. No se integró RootRouter. El lobby se limita al selector y a la activación por el endpoint existente de Team.**
+**Publicado en producción el 2026-12-05. El presupuesto de 48k no cambió. No se integró RootRouter. El lobby se limita al selector y a la activación por el endpoint existente de Team.**
 
 ## 1. Optimización de contexto
 
@@ -139,3 +139,13 @@ No se ejecutaron suites completas ni un deploy de producción. Se sincronizó el
 - El cierre por presupuesto es determinista; no intenta una última inferencia “barata”.
 - El Blueprint sigue siendo el bloque dinámico más grande; otra compactación requeriría medir calidad de nuevo.
 - El worker debe estar activo para que una actividad `queued` avance; el turno ya no finge lo contrario.
+
+
+## 6. Publicación
+
+- Commit: `04a9501` — `feat(agent-office): lobby team_picker y contexto operativo compacto`.
+- Rama: `feat/progressive-onboarding`, empujada a `origin`.
+- Build de producción: `npm run build` en verde tras detener el dev server y limpiar `.next`.
+- Vercel Production: https://app.avril.life (deployment `avril-dashboard-qgfueqd6z-avril-systems-projects.vercel.app`), HTTP 200 verificado.
+- Convex Production: `outstanding-swordfish-684`, funciones e índices desplegados con `npx convex deploy -y`.
+- El alias de producción responde; no se cambió el presupuesto de 48k.
