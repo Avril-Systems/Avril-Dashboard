@@ -13,6 +13,18 @@ type WaapGlobal = Eip1193Provider & {
   logout?: () => Promise<unknown>;
 };
 
+let waapUnavailable = false;
+
+/** Marca WaaP como no disponible tras un timeout/error de su iframe. */
+export function markWaapUnavailable(): void {
+  waapUnavailable = true;
+}
+
+/** Solo tests o un reconnect explícito. */
+export function resetWaapAvailability(): void {
+  waapUnavailable = false;
+}
+
 function getWaap(): WaapGlobal | null {
   if (typeof window === 'undefined') return null;
   const waap = (window as unknown as { waap?: WaapGlobal }).waap;
@@ -22,11 +34,17 @@ function getWaap(): WaapGlobal | null {
 export const waapSigner: WalletSigner = {
   id: 'waap',
   label: 'human.tech',
-  isAvailable: () => getWaap() !== null,
+  isAvailable: () => !waapUnavailable && getWaap() !== null,
   getAddress: async () => {
     const waap = getWaap();
     if (!waap) throw new Error('WaaP no está disponible en este navegador.');
-    const accounts = await waap.request({ method: 'eth_requestAccounts' });
+    let accounts: unknown;
+    try {
+      accounts = await waap.request({ method: 'eth_requestAccounts' });
+    } catch (error) {
+      markWaapUnavailable();
+      throw error;
+    }
     const address = Array.isArray(accounts) ? String(accounts[0] ?? '') : '';
     if (!address) throw new Error('WaaP no devolvió una dirección.');
     return address.toLowerCase();
@@ -34,7 +52,13 @@ export const waapSigner: WalletSigner = {
   signMessage: async (address, message) => {
     const waap = getWaap();
     if (!waap) throw new Error('WaaP no está disponible en este navegador.');
-    const signature = await waap.request({ method: 'personal_sign', params: [message, address] });
+    let signature: unknown;
+    try {
+      signature = await waap.request({ method: 'personal_sign', params: [message, address] });
+    } catch (error) {
+      markWaapUnavailable();
+      throw error;
+    }
     if (typeof signature !== 'string' || !signature) {
       throw new Error('WaaP no devolvió una firma.');
     }

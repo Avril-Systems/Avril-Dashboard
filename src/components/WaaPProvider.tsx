@@ -6,6 +6,7 @@ import {
   fetchWalletSession,
   type WalletSession,
 } from '@/src/lib/establishWalletSession';
+import { markWaapUnavailable } from '@/src/lib/wallet/waapSigner';
 
 type WaaPContextType = {
   address: string | null;
@@ -107,23 +108,82 @@ export default function WaaPProvider({ children }: { children: React.ReactNode }
       isAuthenticated,
       refreshWalletSession,
       login: async () => {
-        try {
-          await window.waap?.login?.();
+        const injected = (window as Window & {
+          ethereum?: { request: (args: { method: string }) => Promise<unknown> };
+        }).ethereum;
+        let waapError: unknown = null;
 
-          let accounts: unknown;
+        // En local, WaaP suele quedar bloqueado por el iframe cross-origin.
+        // Si hay una wallet inyectada, es la vía más confiable para desarrollo.
+        if (process.env.NODE_ENV !== 'production' && injected?.request) {
           try {
-            accounts = await window.waap?.request?.({ method: 'eth_requestAccounts' });
+            const accounts = await injected.request({ method: 'eth_requestAccounts' });
+            const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
+            if (addr) {
+              markWaapUnavailable();
+              setAddress(addr);
+              return;
+            }
           } catch {
-            accounts = await (window as Window & { ethereum?: { request: (args: { method: string }) => Promise<unknown> } }).ethereum?.request?.({
-              method: 'eth_requestAccounts',
-            });
+            // Se intenta WaaP como respaldo.
           }
-
-          const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
-          if (addr) setAddress(addr);
-        } catch {
-          setAddress(null);
         }
+
+        const withTimeout = <T,>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          return Promise.race([
+            promise,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error(message)), ms);
+            }),
+          ]).finally(() => {
+            if (timer) clearTimeout(timer);
+          }) as Promise<T>;
+        };
+
+        if (window.waap?.login) {
+          try {
+            await withTimeout(Promise.resolve(window.waap.login()), 12_000, 'WaaP no respondió a tiempo.');
+            const accounts = await withTimeout(
+              Promise.resolve(window.waap.request?.({ method: 'eth_requestAccounts' })),
+              8_000,
+              'WaaP no devolvió cuentas a tiempo.',
+            );
+            const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
+            if (addr) {
+              setAddress(addr);
+              return;
+            }
+            waapError = new Error('WaaP no devolvió una dirección.');
+            markWaapUnavailable();
+          } catch (error) {
+            waapError = error;
+            markWaapUnavailable();
+          }
+        }
+
+        // Fallback local: si WaaP no responde, usar la wallet inyectada.
+        if (injected?.request) {
+          try {
+            const accounts = await injected.request({ method: 'eth_requestAccounts' });
+            const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
+            if (addr) {
+              setAddress(addr);
+              return;
+            }
+            throw new Error('La wallet inyectada no devolvió una dirección.');
+          } catch (injectedError) {
+            setAddress(null);
+            const reason = injectedError instanceof Error ? injectedError.message : String(injectedError);
+            throw new Error(`No se pudo conectar la wallet: ${reason}`);
+          }
+        }
+
+        setAddress(null);
+        const reason = waapError instanceof Error ? waapError.message : String(waapError ?? 'WaaP no respondió');
+        throw new Error(
+          `WaaP no respondió (${reason}) y no hay wallet inyectada. Instalá MetaMask o recargá la página e intentá de nuevo.`,
+        );
       },
       logout: async () => {
         await clearWalletSession();

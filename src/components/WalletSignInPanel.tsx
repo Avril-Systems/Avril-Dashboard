@@ -23,7 +23,7 @@ export function WalletSignInPanel() {
       await refreshWalletSession();
       router.replace(resolvePostLoginTarget());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed');
+      setError(err instanceof Error ? err.message : String(err || 'Sign-in failed'));
     } finally {
       setBusy(false);
     }
