@@ -67,7 +67,8 @@ import { activeAgentKeysFromAgents, activeHarnessKeysFromAgents, partitionHarnes
 import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } from './toolErrors.ts';
 import { summarizeStrategyChange } from './intentionResults.ts';
 import { formatHarnessContracts } from './harnessContractSummary.ts';
-import { getAgentTool } from './toolCatalog';
+import { getAgentTool, toolsForAgent } from './toolCatalog';
+import { toolInputSchema } from './toolSchema';
 import { readToolArtifact } from '../memory/toolArtifacts.ts';
 import type { ToolCall } from './toolProtocol';
 
@@ -866,7 +867,36 @@ export async function executeAgentTool(
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };
       }
-      case 'data_list_collections': {
+      case 'load_tools': {
+        const raw = call.args.tools;
+        const names = Array.isArray(raw)
+          ? raw.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim())
+          : [];
+        if (!names.length) throw new Error('Falta tools con al menos un nombre.');
+        const allowed = new Set(
+          toolsForAgent(context.harnessType ?? null, { orchestrator: !context.harnessType }).map((tool) => tool.name),
+        );
+        const unique = Array.from(new Set(names)).slice(0, 12);
+        const loaded = unique
+          .filter((name) => allowed.has(name as any))
+          .map((name) => getAgentTool(name))
+          .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            tools: loaded.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              args: tool.args,
+              inputSchema: toolInputSchema(tool),
+            })),
+            missing: unique.filter((name) => !loaded.some((tool) => tool.name === name)),
+            note: 'Esquemas cargados. En la siguiente inferencia estarán disponibles con sus argumentos exactos.',
+          },
+        };
+      }
+    case 'data_list_collections': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         const collections = (await listCollections(context.organizationId)).filter(
           (collection) => collection.agentAccess !== 'none',
@@ -1145,6 +1175,20 @@ export function summarizeToolOutcome(
       const agents = Array.isArray(data.agents) ? data.agents : [];
       const lines = agents.slice(0, 10).map((a: any) => `- ${a.name} (${a.agentKey}) · ${a.status}`);
       return [`Agentes en la sesión: ${data.count}.`, ...lines].join('\n');
+    }
+    case 'load_tools': {
+      const rows = Array.isArray(data.tools) ? data.tools : [];
+      return [
+        `Tools cargadas (${rows.length}): ${rows.map((tool: any) => tool.name).join(', ') || 'ninguna'}.`,
+        ...(Array.isArray(data.missing) && data.missing.length ? [`No disponibles: ${data.missing.join(', ')}.`] : []),
+      ].join(' ');
+    }
+    case 'load_tools': {
+      const rows = Array.isArray(data.tools) ? data.tools : [];
+      return [
+        `Tools cargadas (${rows.length}): ${rows.map((tool: any) => tool.name).join(', ') || 'ninguna'}.`,
+        ...(Array.isArray(data.missing) && data.missing.length ? [`No disponibles: ${data.missing.join(', ')}.`] : []),
+      ].join(' ');
     }
     case 'data_list_collections': {
       const rows = Array.isArray(data.collections) ? data.collections : [];

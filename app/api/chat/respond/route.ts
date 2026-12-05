@@ -26,6 +26,7 @@ import {
 import { formatBridgeFetchError, resolveOpenClawBridgeUrl } from '@/src/lib/openclawBridgeEnv';
 import {
   callOpenAICompatible,
+  extractToolCalls,
   extractUsage,
   hasInferenceConfig,
   hasVeniceConfig,
@@ -63,6 +64,8 @@ import { buildTurnMeta } from '@/src/modules/agents/turnMeta';
 import { selectRelevantLessons } from '@/src/modules/metacognition/lessons';
 import type { AgentToolDef } from '@/src/modules/agents/toolCatalog';
 import { describeToolProposal, parseToolCall, stripToolBlocks } from '@/src/modules/agents/toolProtocol';
+import { selectAgentTools } from '@/src/modules/agents/toolSelection';
+import { nativeToolDefinition, toolValidationMessage, validateToolArgs } from '@/src/modules/agents/toolSchema';
 import {
   executeAgentTool,
   executeConfirmedAgentTool,
@@ -212,7 +215,7 @@ type BridgeInput = {
 };
 
 type VeniceResult =
-  | { ok: true; text: string; usage?: InferenceUsage }
+  | { ok: true; text: string; toolCalls?: ReturnType<typeof extractToolCalls>; usage?: InferenceUsage }
   | { ok: false; code: 'VENICE_TIMEOUT' | 'VENICE_ERROR'; message: string; retryable: boolean };
 
 function augmentForMode(mode: PromptMode | undefined, message: string): string {
@@ -288,7 +291,10 @@ function buildChatMessages(input: BridgeInput): Array<{ role: 'system' | 'user' 
   ];
 }
 
-async function callVeniceInference(input: BridgeInput): Promise<VeniceResult> {
+async function callVeniceInference(
+  input: BridgeInput,
+  options: { tools?: unknown[]; parallelToolCalls?: boolean } = {}
+): Promise<VeniceResult> {
   const veniceRaw = process.env.VENICE_INFERENCE_KEY ?? process.env.VENICE_ADMIN_KEY;
   const veniceUrl = process.env.VENICE_INFERENCE_URL || 'https://api.venice.ai/api/v1/chat/completions';
   const veniceModel = resolveVeniceModel();
@@ -327,6 +333,10 @@ async function callVeniceInference(input: BridgeInput): Promise<VeniceResult> {
           model: veniceModel,
           messages: buildChatMessages(input),
           temperature: 0.45,
+          ...(options.tools?.length ? { tools: options.tools, tool_choice: 'auto' } : {}),
+          ...(options.tools?.length && options.parallelToolCalls !== undefined
+            ? { parallel_tool_calls: options.parallelToolCalls }
+            : {}),
         }),
         cache: 'no-store',
         signal: controller.signal,
@@ -368,8 +378,14 @@ async function callVeniceInference(input: BridgeInput): Promise<VeniceResult> {
       data?.message ??
       '';
 
-    if (typeof text === 'string' && text.trim().length > 0) {
-      return { ok: true, text: text.trim(), usage: extractUsage(data) };
+    const toolCalls = extractToolCalls(data);
+    if ((typeof text === 'string' && text.trim().length > 0) || toolCalls.length) {
+      return {
+        ok: true,
+        text: typeof text === 'string' ? text.trim() : '',
+        ...(toolCalls.length ? { toolCalls } : {}),
+        usage: extractUsage(data),
+      };
     }
 
     return {
@@ -926,6 +942,8 @@ export async function POST(req: Request) {
     let externalDisconnected = false;
     let externalEpoch: number | null = null;
     let agentTools: AgentToolDef[] = [];
+    let allowedAgentTools: AgentToolDef[] = [];
+    const loadedToolNames = new Set<string>();
     let agentCapabilities: AgentPromptCapability[] | undefined;
     let recentToolCalls: AgentPromptToolCall[] | undefined;
     let companyBlueprint: WorkspaceBlueprint | null | undefined;
@@ -1031,11 +1049,19 @@ export async function POST(req: Request) {
       }
 
       // Punto 3: el orquestador ve todas las tools; cada arnés solo las suyas.
-      agentTools = externalSeatRef
+      allowedAgentTools = externalSeatRef
         ? []
         : toolsForAgent(identity.persona.harnessType, {
             authorized: identity.persona.authorized,
             orchestrator: identity.persona.kind === 'orchestrator',
+          });
+      agentTools = externalSeatRef
+        ? []
+        : selectAgentTools({
+            allTools: allowedAgentTools,
+            harnessType: identity.persona.harnessType,
+            orchestrator: identity.persona.kind === 'orchestrator',
+            loaded: loadedToolNames,
           });
 
       // Capacidades asignadas al agente (MCP y nativas). Si la consulta falla,
@@ -1175,6 +1201,16 @@ export async function POST(req: Request) {
       }
       intentionReminder = buildIntentionReminder(identity, sessionIntentions) ?? undefined;
       agentIdentity = identity;
+
+      if (!externalSeatRef) {
+        agentTools = selectAgentTools({
+          allTools: allowedAgentTools,
+          harnessType: identity.persona.harnessType,
+          orchestrator: identity.persona.kind === 'orchestrator',
+          loaded: loadedToolNames,
+          recent: (recentToolCalls ?? []).map((call) => call.tool),
+        });
+      }
     } else {
       const requestedChatId = chatIdFromBody as string;
 
@@ -1588,6 +1624,13 @@ export async function POST(req: Request) {
       return errorResponse(400, 'BAD_REQUEST', 'El modelo mock está deshabilitado en producción.');
     }
 
+    const nativeToolsEnabled =
+      (provider === 'venice' || provider === 'openai') &&
+      process.env.INFERENCE_NATIVE_TOOLS !== 'off' &&
+      agentTools.length > 0;
+    const nativeToolDefinitions = () =>
+      nativeToolsEnabled ? agentTools.map(nativeToolDefinition) : undefined;
+
     const providerLabel =
       provider === 'venice'
         ? 'venice'
@@ -1634,7 +1677,13 @@ export async function POST(req: Request) {
 
       const startedAt = Date.now();
       let res:
-        | { ok: true; text: string; usage?: InferenceUsage; attempts?: number }
+        | {
+            ok: true;
+            text: string;
+            toolCalls?: ReturnType<typeof extractToolCalls>;
+            usage?: InferenceUsage;
+            attempts?: number;
+          }
         | { ok: false; code: string; message: string; retryable: boolean; attempts?: number };
 
       if (provider === 'mock') {
@@ -1656,10 +1705,15 @@ export async function POST(req: Request) {
             config: config.config,
             messages: buildChatMessages(modelInput),
             temperature: inferenceTemperature(),
+            tools: nativeToolDefinitions(),
+            parallelToolCalls: false,
           });
         }
       } else if (provider === 'venice') {
-        res = await callVeniceInference(modelInput);
+        res = await callVeniceInference(modelInput, {
+          tools: nativeToolDefinitions(),
+          parallelToolCalls: false,
+        });
       } else {
         res = await callOpenClawBridge({
           ...modelInput,
@@ -1748,7 +1802,39 @@ export async function POST(req: Request) {
 
       while (true) {
         step += 1;
-        const parsedCall = parseToolCall(currentResult.text);
+        const nativeCalls = Array.isArray((currentResult as { toolCalls?: unknown }).toolCalls)
+          ? ((currentResult as { toolCalls: ReturnType<typeof extractToolCalls> }).toolCalls ?? [])
+          : [];
+        let parsedCall: ReturnType<typeof parseToolCall>;
+        if (nativeCalls.length) {
+          const nativeCall = nativeCalls[0];
+          const nativeDef = getAgentTool(nativeCall.name);
+          if (!nativeDef) {
+            agentFinalText = `El proveedor pidió una tool desconocida: ${nativeCall.name}.`;
+            turnStopReason = 'error';
+            turnBudget.stop('error');
+            break;
+          }
+          const validation = validateToolArgs(nativeDef, nativeCall.args);
+          if (!validation.ok) {
+            agentFinalText = [
+              toolValidationMessage(nativeDef, validation),
+              'No se ejecutó nada. Corrige los argumentos y vuelve a intentarlo.',
+            ].join('\n');
+            turnStopReason = 'error';
+            turnBudget.stop('error');
+            break;
+          }
+          parsedCall = {
+            kind: 'call',
+            call: {
+              tool: nativeDef.name,
+              args: nativeCall.args as Record<string, unknown>,
+            },
+          };
+        } else {
+          parsedCall = parseToolCall(currentResult.text);
+        }
 
         if (parsedCall.kind === 'none') {
           agentFinalText = stripToolBlocks(currentResult.text);
@@ -1789,6 +1875,19 @@ export async function POST(req: Request) {
             organizationId: org.organizationId,
           });
           readCount += 1;
+          if (outcome.ok && call.tool === 'load_tools') {
+            const loaded = Array.isArray((outcome.data as any)?.tools) ? (outcome.data as any).tools : [];
+            for (const tool of loaded) {
+              if (typeof tool?.name === 'string') loadedToolNames.add(tool.name);
+            }
+            agentTools = selectAgentTools({
+              allTools: allowedAgentTools,
+              harnessType: harnessScope,
+              orchestrator: agentIdentity?.persona.kind === 'orchestrator',
+              loaded: loadedToolNames,
+              recent: (recentToolCalls ?? []).map((call) => call.tool),
+            });
+          }
           const readData = outcome.ok ? (outcome.data as any) : undefined;
           toolCalls.push({
             tool: outcome.tool,
@@ -1941,7 +2040,10 @@ export async function POST(req: Request) {
             break;
           }
 
-          loopMessages.push({ role: 'assistant', content: currentResult.text.trim() });
+          loopMessages.push({
+            role: 'assistant',
+            content: currentResult.text.trim() || `[tool:${call.tool}]`,
+          });
           loopMessages.push({ role: 'user', content: observation });
           const next = await callModel({ ...input, loopMessages: [...loopMessages] }, { kind: 'tool_followup', step });
           if (!next.ok) {
@@ -2057,7 +2159,10 @@ export async function POST(req: Request) {
             const canRecover =
               loopEnabled && step < maxSteps && toolErrorCount <= AGENT_LOOP_MAX_TOOL_ERRORS;
             if (canRecover) {
-              loopMessages.push({ role: 'assistant', content: currentResult.text.trim() });
+              loopMessages.push({
+            role: 'assistant',
+            content: currentResult.text.trim() || `[tool:${call.tool}]`,
+          });
               loopMessages.push({
                 role: 'user',
                 content: observation,
@@ -2091,7 +2196,10 @@ export async function POST(req: Request) {
             break;
           }
 
-          loopMessages.push({ role: 'assistant', content: currentResult.text.trim() });
+          loopMessages.push({
+            role: 'assistant',
+            content: currentResult.text.trim() || `[tool:${call.tool}]`,
+          });
           loopMessages.push({ role: 'user', content: observation });
           const next = await callModel({ ...input, loopMessages: [...loopMessages] }, { kind: 'tool_followup', step });
           if (!next.ok) {

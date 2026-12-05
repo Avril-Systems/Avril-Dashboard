@@ -47,8 +47,24 @@ export type ResolvedInferenceConfig =
   | { ok: true; provider: InferenceProviderKey; config: InferenceConfig; label: string }
   | { ok: false; missing: string[] };
 
+export type NativeToolCall = {
+  id: string;
+  name: string;
+  /** Argumentos ya parseados; si el JSON fue inválido, queda `{ __raw: string }`. */
+  args: unknown;
+};
+
+export type NativeToolDefinition = {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+};
+
 export type InferenceResult =
-  | { ok: true; text: string; usage?: InferenceUsage }
+  | { ok: true; text: string; toolCalls?: NativeToolCall[]; usage?: InferenceUsage }
   | {
       ok: false;
       code: 'INFERENCE_TIMEOUT' | 'INFERENCE_ERROR';
@@ -177,6 +193,41 @@ export function extractUsage(data: unknown): InferenceUsage | undefined {
   };
 }
 
+export function extractToolCalls(data: unknown): NativeToolCall[] {
+  if (!data || typeof data !== 'object') return [];
+  const record = data as Record<string, unknown>;
+  const choices = record.choices;
+  if (!Array.isArray(choices) || !choices.length) return [];
+  const message = (choices[0] as Record<string, unknown>)?.message as Record<string, unknown> | undefined;
+  const rawCalls = message?.tool_calls;
+  if (!Array.isArray(rawCalls)) return [];
+  const calls: NativeToolCall[] = [];
+  for (const raw of rawCalls) {
+    if (!raw || typeof raw !== 'object') continue;
+    const call = raw as Record<string, unknown>;
+    const fn = call.function as Record<string, unknown> | undefined;
+    const name = typeof fn?.name === 'string' ? fn.name.trim() : '';
+    if (!name) continue;
+    const rawArgs = fn?.arguments;
+    let args: unknown = {};
+    if (typeof rawArgs === 'string' && rawArgs.trim()) {
+      try {
+        args = JSON.parse(rawArgs);
+      } catch {
+        args = { __raw: rawArgs };
+      }
+    } else if (rawArgs && typeof rawArgs === 'object') {
+      args = rawArgs;
+    }
+    calls.push({
+      id: typeof call.id === 'string' && call.id ? call.id : `call_${calls.length + 1}`,
+      name,
+      args,
+    });
+  }
+  return calls;
+}
+
 function extractText(data: unknown): string {
   if (!data || typeof data !== 'object') return '';
   const record = data as Record<string, unknown>;
@@ -210,6 +261,8 @@ export async function callOpenAICompatible(input: {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  tools?: NativeToolDefinition[];
+  parallelToolCalls?: boolean;
 }): Promise<InferenceResult> {
   const timeoutMs = Math.min(180000, Math.max(1000, input.timeoutMs ?? inferenceTimeoutMs()));
   const controller = new AbortController();
@@ -227,6 +280,10 @@ export async function callOpenAICompatible(input: {
         messages: input.messages,
         temperature: input.temperature ?? inferenceTemperature(),
         ...(input.maxTokens && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
+        ...(input.tools?.length ? { tools: input.tools, tool_choice: 'auto' } : {}),
+        ...(input.tools?.length && input.parallelToolCalls !== undefined
+          ? { parallel_tool_calls: input.parallelToolCalls }
+          : {}),
       }),
       cache: 'no-store',
       signal: controller.signal,
@@ -255,7 +312,10 @@ export async function callOpenAICompatible(input: {
     }
 
     const text = extractText(data);
-    if (text) return { ok: true, text, usage: extractUsage(data) };
+    const toolCalls = extractToolCalls(data);
+    if (text || toolCalls.length) {
+      return { ok: true, text, ...(toolCalls.length ? { toolCalls } : {}), usage: extractUsage(data) };
+    }
 
     return {
       ok: false,

@@ -149,6 +149,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
     'list_agent_messages',
     'list_extension_tools',
     'list_extensions',
+    'load_tools',
     'move_task',
     'propose_plan',
     'read_artifact',

@@ -54,7 +54,8 @@ export type AgentToolName =
   | 'data_upsert_record'
   | 'data_update_record'
   | 'data_create_collection'
-  | 'data_measure_objective';
+  | 'data_measure_objective'
+  | 'load_tools';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -404,6 +405,21 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   // P1 — Avril Data. Tools compactas: descubrir esquema bajo demanda y operar
   // con filtros deterministas. La estructura se propone; los humanos la aprueban.
   {
+    name: 'load_tools',
+    kind: 'read',
+    description:
+      'Carga bajo demanda los esquemas exactos de otras tools del agente. Úsala cuando necesites una tool que no está en tu set inicial; no inventes nombres ni argumentos.',
+    args: [
+      {
+        name: 'tools',
+        type: 'object',
+        required: true,
+        description: 'Array de nombres exactos del catálogo que necesitas cargar (máx. 12).',
+      },
+      { name: 'reason', type: 'string', description: 'Por qué la necesitas.' },
+    ],
+  },
+  {
     name: 'data_list_collections',
     kind: 'read',
     description:
@@ -703,6 +719,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'data_upsert_record',
   'data_update_record',
   'data_create_collection',
+  'load_tools',
   'update_objective_metric',
 ];
 
