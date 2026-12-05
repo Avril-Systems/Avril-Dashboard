@@ -1,9 +1,36 @@
 # Evolución del Avril Agent Harness
 
-**Estado:** propuesta de diseño. **No implementado.**
-**Fecha:** 2026-12-05 · **Rama:** `feat/dashboard-consolidation`
+**Estado:** aprobado e implementado por fases (dev; sin producción).
+**Fecha:** 2026-12-05 · **Rama:** `feat/progressive-onboarding`
 **Alcance:** function calling nativo, multi-tool, Context Engine, checkpoints, presupuestos separados y validación estructurada.
 **Fuera de alcance:** sandbox de ejecución programática, aumento del presupuesto de 48k, RootRouter, nuevos servidores MCP, cambios de proveedor.
+
+---
+
+## 0. Estado de implementación
+
+Implementado en el working tree y en Convex dev, sin deploy a producción y sin cambiar el presupuesto de 48k.
+
+| Fase | Commit | Entregado |
+|---|---|---|
+| 1 | `949b8f2` | Function calling nativo en Venice/DeepSeek y OpenAI-compatible; selección mínima de 9 tools; `load_tools`; JSON Schema exacto; validación estructurada; fallback textual |
+| 2 | `265b59a` | Multi-tool de lecturas independientes; permisos por call; escrituras siguen secuenciales/propuestas |
+| 3-4 | `2b7a1e0` | `contextBreakdown`, estimación calibrada, reserva de síntesis de 8k, contexto compacto de síntesis, tabla `agentCheckpoints`, reanudación y referencias a `agentToolCalls`/activities/artefactos |
+| 4 | este checkpoint | Verificación viva, regresión MotusDAO, ejecución empresarial real y documentación |
+
+### Verificación ejecutada
+
+- **Proveedores:** Venice `deepseek-v4-1-flash-1017` y `qwen3-235b-a22b-instruct-2507` devolvieron `tool_calls`; ambos devolvieron 2 calls paralelas.
+- **Selección:** 9 tools base; JSON Schema nativo ≈1.518 tokens frente a ≈6.204 de las 40 tools completas.
+- **Contexto real:** `contextBreakdown` de un turno MotusDAO: system 3.373, tools 1.518, summary 506, history 9.397, message 29, overhead 700; prompt real 17.549, estimado 15.858, ratio 1.11.
+- **Presupuesto:** 48k sin cambios; reserva 8k; `calibrationRatio` 1.10–1.27; `elapsedMs` y `costUsd` separados en telemetría.
+- **Regresión MotusDAO A:** turno de Blueprint sin `Sección desconocida`, sin cierre por presupuesto; 1 llamada, ~20k.
+- **Regresión MotusDAO B:** “continuar” cargó el checkpoint y no repitió `get_company_blueprint`, `invoke_extension` ni `data_upsert_record`; 1 llamada.
+- **Ejecución empresarial real:** `data_upsert_record` en `contacts` + `data_query_records`; registro `s17647atmkm0hyxrycvmz3zhn58kgr96` verificado en Convex, con respuesta sintetizada tras 40.640 tokens y 3 llamadas.
+- **Checkpoint:** `runtime` con `agentToolCallId`/`activityId`/`runId` y `modelState` separado; sin resultados completos duplicados.
+- **Pruebas:** `agents:check` 58/58; `memory:check` 16/16; `memory:hardening` 8/8; `harness:native:check` 4/4; `harness:budget:check` 3/3; `harness:checkpoint:check`; `tsc` y `npm run build` en verde.
+
+> Los detalles de las secciones siguientes son el diseño aprobado; el estado real es el de esta sección.
 
 ---
 
