@@ -57,7 +57,8 @@
     "harness:checkpoint:check": "node script/harness-checkpoint-check.mjs",
     "mcp:security:check": "node --test script/mcp-security-check.mjs",
     "exa:mcp:check": "node script/exa-mcp-live-check.mjs",
-    "harness:delegation:check": "node --test script/delegation-check.mjs"
+    "harness:delegation:check": "node --test script/delegation-check.mjs",
+    "chat:isolation:check": "node script/run-isolation-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",
