@@ -70,6 +70,7 @@ import {
   summarizeToolOutcome,
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
+import { budgetClosingText, isPendingCapabilityOutcome, pendingCapabilityClosingText } from '@/src/modules/agents/turnClosing';
 import { readMemoryConfig } from '@/src/modules/memory/config';
 import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
 import {
@@ -541,7 +542,7 @@ function onboardingContextNote(
     return [
       'Onboarding de empresa (Company Blueprint vacío):',
       'El usuario ya dio una URL pública. Úsala para investigar con las capacidades disponibles (web-fetch/You.com) antes de pedir más datos.',
-      'Usa invoke_extension con cada URL; espera el resultado real. Si queda en cola, consulta su activityId con get_activity_result en este mismo turno. No pidas permiso para reintentar una lectura.',
+      'Usa invoke_extension con cada URL; espera el resultado real. Si queda en cola (queued/running), no la presentes como completada ni consultes en el mismo turno: informa el activityId y deja que el worker la ejecute.',
       'Guarda solo hallazgos verificables en el Company Blueprint con save_company_blueprint (status researched, fuente URL/tool/activity).',
       'Después devuelve un resumen breve de lo encontrado y lo que queda desconocido; no propongas equipo ni ejecutes actividades todavía.',
       'No pidas al usuario que explique toda la empresa ni datos que ya estén en el Blueprint.',
@@ -1860,6 +1861,14 @@ export async function POST(req: Request) {
             // La traza no debe romper la respuesta.
           }
 
+          // Una capacidad en cola no se presenta como completada ni se sigue
+          // consultando en el mismo turno: se cierra con un estado honesto.
+          if (outcome.ok && isPendingCapabilityOutcome(outcome.tool, outcome.data)) {
+            turnStopReason = 'final';
+            agentFinalText = pendingCapabilityClosingText(outcome.data as any);
+            break;
+          }
+
           const observation = duplicateOf
             ? renderObservationDataBlock({
                 tool: outcome.tool,
@@ -1910,7 +1919,7 @@ export async function POST(req: Request) {
                 if ('budgetStop' in followUp && followUp.budgetStop) {
                   turnStopReason = followUp.budgetStop;
                   turnBudget.stop(followUp.budgetStop);
-                  agentFinalText = [summaryObservation, '', turnBudget.closingNote(followUp.budgetStop)].join('\n');
+                  agentFinalText = budgetClosingText(summaryObservation, followUp.budgetStop);
                 } else {
                   agentFinalText = `${summaryObservation}\n\n(No pude interpretar el resultado con el modelo: ${followUp.message})`;
                 }
@@ -1927,7 +1936,7 @@ export async function POST(req: Request) {
             const reason: TurnStopReason = step >= maxSteps ? 'max_steps' : 'timeout';
             turnStopReason = reason;
             turnBudget.stop(reason);
-            agentFinalText = [summaryObservation, '', turnBudget.closingNote(reason)].join('\n');
+            agentFinalText = budgetClosingText(summaryObservation, reason);
             break;
           }
 
@@ -1938,7 +1947,7 @@ export async function POST(req: Request) {
             if ('budgetStop' in next && next.budgetStop) {
               turnStopReason = next.budgetStop;
               turnBudget.stop(next.budgetStop);
-              agentFinalText = [summaryObservation, '', turnBudget.closingNote(next.budgetStop)].join('\n');
+              agentFinalText = budgetClosingText(summaryObservation, next.budgetStop);
             } else {
               agentFinalText = `${summaryObservation}\n\nNo pude continuar el loop: ${next.message}`;
             }
@@ -2056,7 +2065,7 @@ export async function POST(req: Request) {
                 if ('budgetStop' in next && next.budgetStop) {
                   turnStopReason = next.budgetStop;
                   turnBudget.stop(next.budgetStop);
-                  agentFinalText = [fullObservation, '', turnBudget.closingNote(next.budgetStop)].join('\n');
+                  agentFinalText = budgetClosingText(fullObservation, next.budgetStop);
                 } else {
                   agentFinalText = fullObservation;
                 }
@@ -2076,7 +2085,7 @@ export async function POST(req: Request) {
             const reason: TurnStopReason = step >= maxSteps ? 'max_steps' : 'timeout';
             turnStopReason = reason;
             turnBudget.stop(reason);
-            agentFinalText = [fullObservation, '', turnBudget.closingNote(reason)].join('\n');
+            agentFinalText = budgetClosingText(fullObservation, reason);
             break;
           }
 
@@ -2087,7 +2096,7 @@ export async function POST(req: Request) {
             if ('budgetStop' in next && next.budgetStop) {
               turnStopReason = next.budgetStop;
               turnBudget.stop(next.budgetStop);
-              agentFinalText = [fullObservation, '', turnBudget.closingNote(next.budgetStop)].join('\n');
+              agentFinalText = budgetClosingText(fullObservation, next.budgetStop);
             } else {
               agentFinalText = `${fullObservation}\n\nNo pude continuar el loop: ${next.message}`;
             }

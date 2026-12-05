@@ -76,6 +76,35 @@ test('extrae un documento válido y separa texto de componentes', () => {
   assert.ok(visible.includes('Después del bloque.'));
 });
 
+test('team_picker valida claves de Team y no ejecuta nada por sí solo', () => {
+  const text = wrap({
+    v: 1,
+    blocks: [
+      {
+        id: 'equipo',
+        type: 'team_picker',
+        props: {
+          title: 'Equipo recomendado',
+          options: [
+            { key: 'marketing', name: 'Marketing', recommended: true },
+            { key: 'prospecting', name: 'Prospección' },
+          ],
+        },
+      },
+    ],
+  });
+  const { blocks, rejected } = extractGenUi(text);
+  assert.equal(rejected, 0);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].type, 'team_picker');
+
+  const invalid = wrap({
+    v: 1,
+    blocks: [{ id: 'equipo', type: 'team_picker', props: { title: 'Equipo', options: [{ key: 'crm', name: 'CRM' }] } }],
+  });
+  assert.equal(extractGenUi(invalid).blocks.length, 0);
+});
+
 test('rechaza tipos fuera del catálogo sin romper el resto', () => {
   const text = wrap({
     v: 1,

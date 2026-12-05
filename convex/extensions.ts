@@ -12,7 +12,7 @@
 import { mutation, query } from './_generated/server';
 import { ConvexError, v } from 'convex/values';
 import { requireOrgRole } from './lib/extensionAccess';
-import { isHarnessType } from './lib/harnessActivities';
+import { resolveExtensionHarnessType } from './lib/extensionAttribution';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
@@ -507,7 +507,7 @@ export const enqueueExtensionInvocationServer = mutation({
       throw new ConvexError({ code: 'input_too_large', message: 'El input de la invocación es demasiado grande.' });
     }
 
-    const harnessType = isHarnessType(args.harnessType) ? args.harnessType : 'support';
+    const harnessType = resolveExtensionHarnessType(args.harnessType, agent?.role);
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
     const suffix = Math.random().toString(36).slice(2, 8);

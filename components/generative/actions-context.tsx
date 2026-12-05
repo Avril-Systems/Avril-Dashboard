@@ -8,6 +8,12 @@ export type GenUiActions = {
   busyProposalId: string | null;
   onConfirmProposal: (proposalId: string) => void;
   onCancelProposal: (proposalId: string) => void;
+  /** Sesión activa para acciones acotadas, como activar el equipo desde el chat. */
+  sessionId: string | null;
+  /** Agentes ya activos, para no ofrecer duplicados en `team_picker`. */
+  activeAgentKeys: string[];
+  /** Tras activar, el chat continúa con intenciones y planificación. */
+  onTeamActivated: (keys: string[]) => void;
 };
 
 const GenUiActionsContext = createContext<GenUiActions | null>(null);

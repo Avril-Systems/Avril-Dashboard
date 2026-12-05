@@ -705,7 +705,7 @@ export async function executeAgentTool(
               toolId,
               status,
               waitedMs,
-              note: 'En cola: la ejecuta el worker. Consulta el resultado con get_activity_result usando este activityId.',
+              note: 'En cola: la ejecuta el worker. No la presentes como completada.',
             },
           };
       }

@@ -122,9 +122,23 @@ const approvalBlock = {
     destructive: false,
   },
 };
+const teamPickerBlock = {
+  id: 'equipo',
+  type: 'team_picker',
+  props: {
+    title: 'Equipo recomendado',
+    subtitle: 'Elige los arneses que quieres activar.',
+    options: [
+      { key: 'marketing', name: 'Marketing', reason: 'Mensaje y campañas', recommended: true },
+      { key: 'prospecting', name: 'Prospección', reason: 'Primeras oportunidades', recommended: true },
+    ],
+  },
+};
 
 let proposalPending = true;
 let confirmBody = null;
+let activationBody = null;
+let continuationBody = null;
 let agentChatRequests = 0;
 
 const results = [];
@@ -159,6 +173,15 @@ await context.route('**/api/orchestration/session**', async (route) => {
   });
 });
 
+await context.route('**/api/orchestration/agents/native', async (route) => {
+  activationBody = route.request().postDataJSON();
+  return route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, agentKey: activationBody?.kind ?? 'prospecting', created: true }),
+  });
+});
+
 await context.route('**/api/orchestration/agent-chat**', (route) => {
   agentChatRequests += 1;
   return route.fulfill({
@@ -185,6 +208,21 @@ await context.route('**/api/orchestration/agent-chat**', (route) => {
             genui: { v: 1, blocks: [...genui.blocks, approvalBlock] },
           },
         },
+        {
+          _id: 'msg_team_picker',
+          authorType: 'agent',
+          authorId: AGENT_KEY,
+          content: 'Puedes constituir el equipo desde aquí.',
+          createdAt: now,
+          meta: {
+            confidence: 'high',
+            sources: [],
+            tools: [],
+            unknowns: [],
+            generatedAt: now,
+            genui: { v: 1, blocks: [teamPickerBlock] },
+          },
+        },
       ],
       toolCalls: [],
       proposals: proposalPending
@@ -206,6 +244,7 @@ await context.route('**/api/orchestration/agent-chat**', (route) => {
 
 await context.route('**/api/chat/respond', async (route) => {
   const body = route.request().postDataJSON();
+  if (typeof body?.message === 'string' && body.message.startsWith('Equipo activo:')) continuationBody = body;
   if (body?.confirmProposalId) {
     confirmBody = body;
     proposalPending = false;
@@ -228,13 +267,13 @@ const page = await context.newPage();
 await page.goto(`${BASE}/agents/office?sessionId=${SESSION}`, { waitUntil: 'domcontentloaded' });
 await page.getByRole('button', { name: 'Chat', exact: true }).click();
 await page.locator('#office-agent-chat').waitFor({ timeout: 30_000 });
-await page.locator('[data-genui="1"]').waitFor({ timeout: 30_000 });
+await page.locator('[data-genui="1"]').first().waitFor({ timeout: 30_000 });
 
 const genuiRoot = page.locator('[data-genui="1"]').first();
 
 await check('El texto y los componentes conviven en el mismo mensaje', async () => {
   await page.getByText('Aquí tienes el estado de la waitlist').waitFor({ timeout: 10_000 });
-  assert.ok((await page.locator('[data-genui="1"]').count()) === 1, 'debe haber un contenedor generativo');
+  assert.ok((await page.locator('[data-genui="1"]').count()) >= 1, 'debe haber un contenedor generativo');
 });
 
 await check('El poll de la sesión no reinicia el hilo', async () => {
@@ -313,6 +352,19 @@ await check('Confirmar envía el proposalId real y la tarjeta queda resuelta', a
   assert.ok(confirmBody, 'no se envió la confirmación');
   assert.equal(confirmBody.confirmProposalId, 'prop_genui_1');
   await genuiRoot.getByText('Resuelta o sin acciones pendientes').waitFor({ timeout: 10_000 });
+});
+
+await check('team_picker activa por el endpoint de Team y continúa a intenciones/plan', async () => {
+  const picker = page.locator('[data-genui="1"]').nth(1);
+  await picker.getByText('Equipo recomendado').waitFor();
+  const boxes = picker.getByRole('checkbox');
+  assert.equal(await boxes.nth(0).isDisabled(), true, 'marketing ya está activo');
+  await boxes.nth(1).check();
+  await picker.getByRole('button', { name: 'Activar y continuar' }).click();
+  for (let index = 0; index < 60 && !continuationBody; index += 1) await page.waitForTimeout(100);
+  assert.equal(activationBody?.kind, 'prospecting');
+  assert.match(String(continuationBody?.message ?? ''), /Equipo activo: prospecting/);
+  assert.match(String(continuationBody?.message ?? ''), /plan de trabajo/);
 });
 
 await mkdir('.harness-runs', { recursive: true });

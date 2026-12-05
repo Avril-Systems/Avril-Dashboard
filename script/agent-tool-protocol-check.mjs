@@ -58,6 +58,14 @@ test('buildToolInstructions lista todas las tools y el formato exacto', () => {
   assert.ok(prompt.toLowerCase().includes('no inventes'));
 });
 
+test('parseToolCall tolera <tool> como compatibilidad y lo oculta', () => {
+  const raw = '<tool>\n{"tool":"list_agents","arguments":{}}\n</tool>';
+  const parsed = parseToolCall(raw);
+  assert.equal(parsed.kind, 'call');
+  if (parsed.kind === 'call') assert.equal(parsed.call.tool, 'list_agents');
+  assert.equal(stripToolBlocks(raw), '');
+});
+
 test('parseToolCall acepta assign_activity con input', () => {
   const parsed = parseToolCall(
     '```tool\n{"tool":"assign_activity","arguments":{"harnessType":"support","activity":"incident_triage","input":{"lookbackHours":24}}}\n```'
@@ -136,6 +144,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
     'list_extensions',
     'move_task',
     'propose_plan',
+    'read_artifact',
     'record_task_evidence',
     'request_delegation',
     'request_task_review',

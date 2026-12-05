@@ -30,41 +30,33 @@ export function buildCompanyBlueprintPromptBlock(
   options: { canSave?: boolean } = {}
 ): string {
   const canSave = options.canSave !== false;
-  const header =
-    'Company Blueprint del workspace (memoria empresarial; prevalece sobre el historial):';
-  const rules = [
-    'Reglas: lo desconocido sigue desconocido y no se inventa. Lo confirmado no se contradice.',
-    ...(canSave
-      ? [
-          'Puedes investigar con tus capacidades y guardar hallazgos con `save_company_blueprint` como researched/hypothesis (pendiente de revisión); nunca confirmado.',
-          'Si no tienes una capacidad de lectura asignada, dilo y pide que asignen `web-fetch`; no inventes la investigación.',
-        ]
-      : [
-          'No puedes modificar el Blueprint: úsalo como contexto y, si falta algo, dilo al operador.',
-        ]),
-  ];
+  const header = 'Company Blueprint (memoria empresarial; prevalece sobre el historial):';
+  const rule = canSave
+    ? 'Reglas: no inventes; lo confirmado prevalece; guarda hallazgos como researched/hypothesis, nunca confirmado.'
+    : 'Reglas: no inventes; lo confirmado prevalece; no puedes modificarlo.';
 
   if (!blueprint) {
     return [
       header,
-      '- Sin completar todavía. Pide la URL y los datos básicos, o investiga con tus capacidades.',
-      '- Faltan las 8 secciones: identidad, sitio web, propuesta de valor, cliente ideal, productos/servicios, modelo de negocio, canales y recursos.',
-      ...rules,
+      '- Sin completar. Faltan las 8 secciones: identidad, sitio web, propuesta de valor, cliente ideal, productos/servicios, modelo de negocio, canales y recursos.',
+      rule,
     ].join('\n');
   }
 
   const gaps = computeBlueprintGaps(blueprint.sections);
   const lines: string[] = [header];
-  let used = estimateTokens(header);
+  let used = estimateTokens(header) + estimateTokens(rule);
 
   for (const def of BLUEPRINT_SECTIONS) {
     const section = blueprint.sections.find((entry) => entry.key === def.key);
     if (!section || section.status === 'unknown' || section.values.length === 0) continue;
 
-    const line = `- ${def.label} [${STATUS_LABELS[section.status]}]${sourceLabel(section.sources[0])}: ${section.values.join(' · ')}`;
+    const values = section.values.join(' · ');
+    const clipped = values.length > 260 ? `${values.slice(0, 257)}…` : values;
+    const line = `- ${def.label} [${STATUS_LABELS[section.status]}]: ${clipped}`;
     const cost = estimateTokens(line);
     if (used + cost > maxTokens) {
-      lines.push('- … (hay más secciones; se omiten por presupuesto)');
+      lines.push('- … (más secciones omitidas por presupuesto; usa `get_company_blueprint`).');
       break;
     }
     lines.push(line);
@@ -74,8 +66,8 @@ export function buildCompanyBlueprintPromptBlock(
   const missing = gaps.missing.map((key) => getSectionDef(key).short);
   const pending = gaps.pendingReview.map((key) => getSectionDef(key).short);
   lines.push(`- Desconocido explícito: ${missing.length ? missing.join(', ') : '—'}.`);
-  if (pending.length) lines.push(`- Pendiente de revisión del usuario: ${pending.join(', ')}.`);
-  lines.push(...rules);
+  if (pending.length) lines.push(`- Pendiente de revisión: ${pending.join(', ')}.`);
+  lines.push(rule);
 
   return lines.join('\n');
 }

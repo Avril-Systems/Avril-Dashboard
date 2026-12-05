@@ -190,6 +190,35 @@ export const stepsBlockSchema = z.object({
 });
 
 /**
+ * Selección de equipo: la tarjeta NO ejecuta nada por sí sola.
+ * El usuario selecciona y confirma; el cliente llama al mismo endpoint de Team.
+ */
+export const TEAM_HARNESS_KEYS = ['support', 'b2b', 'prospecting', 'marketing'] as const;
+export const teamHarnessKeySchema = z.enum(TEAM_HARNESS_KEYS);
+
+export const teamPickerPropsSchema = z.object({
+  title: shortTextSchema,
+  subtitle: bodyTextSchema.optional(),
+  options: z
+    .array(
+      z.object({
+        key: teamHarnessKeySchema,
+        name: shortTextSchema,
+        reason: z.string().trim().max(300).optional(),
+        recommended: z.boolean().optional(),
+      })
+    )
+    .min(1)
+    .max(TEAM_HARNESS_KEYS.length),
+});
+
+export const teamPickerBlockSchema = z.object({
+  ...blockBase,
+  type: z.literal('team_picker'),
+  props: teamPickerPropsSchema,
+});
+
+/**
  * Aprobación: SOLO la genera el servidor a partir de una propuesta real
  * (`agentToolProposals`). El modelo no la puede emitir: el catálogo que ve
  * excluye este tipo.
@@ -216,6 +245,7 @@ export const genUiModelBlockSchema = z.discriminatedUnion('type', [
   tableBlockSchema,
   chartBlockSchema,
   stepsBlockSchema,
+  teamPickerBlockSchema,
 ]);
 
 /** Documento completo que el cliente puede renderizar (con `approval`). */
@@ -225,6 +255,7 @@ export const genUiBlockSchema = z.discriminatedUnion('type', [
   tableBlockSchema,
   chartBlockSchema,
   stepsBlockSchema,
+  teamPickerBlockSchema,
   approvalBlockSchema,
 ]);
 
@@ -256,6 +287,7 @@ export type MetricGridBlock = z.infer<typeof metricGridBlockSchema>;
 export type TableBlock = z.infer<typeof tableBlockSchema>;
 export type ChartBlock = z.infer<typeof chartBlockSchema>;
 export type StepsBlock = z.infer<typeof stepsBlockSchema>;
+export type TeamPickerBlock = z.infer<typeof teamPickerBlockSchema>;
 export type ApprovalBlock = z.infer<typeof approvalBlockSchema>;
 
 export const GENUI_MODEL_BLOCK_TYPES = [
@@ -264,6 +296,7 @@ export const GENUI_MODEL_BLOCK_TYPES = [
   'table',
   'chart',
   'steps',
+  'team_picker',
 ] as const satisfies ReadonlyArray<GenUiModelBlock['type']>;
 
 export function genUiByteLength(value: unknown): number {

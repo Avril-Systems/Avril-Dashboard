@@ -18,6 +18,7 @@ import { ArrowDown, AtSign, Check, Copy, FileText, Image as ImageIcon, Mic, Pape
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { GeneratedBlocks } from '@/components/generative/generated-blocks';
 import { GenUiActionsProvider } from '@/components/generative/actions-context';
+import { buildTeamContinuationMessage } from '@/src/lib/activateNativeAgents';
 import { cn } from '@/lib/utils';
 import type { GenUiDocument } from '@/src/modules/generativeUi/schema';
 import ReactMarkdown from 'react-markdown';
@@ -679,6 +680,135 @@ export default function OfficeAgentChat({
     setListening(true);
   }
 
+  const sendText = useCallback(
+    async (text: string, mentions: Array<{ agentKey: string; name: string }> = []) => {
+      const clean = text.trim();
+      if (!clean || !activeAgent || !sessionId || sendingRef.current) return;
+      sendingRef.current = true;
+      consumeStarter();
+      const startedAt = Date.now();
+      setInput('');
+      setSelectedMentions([]);
+      setSending(true);
+      setError(null);
+      setToolNote(null);
+      setProposal(null);
+      setPending({ content: clean, at: startedAt });
+      setAttachments([]);
+      setComposerNotice('');
+      if (currentDraftKey) writeDraft(currentDraftKey, '');
+
+      try {
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const res = await fetch('/api/chat/respond', {
+          method: 'POST',
+          credentials: 'include',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({
+            sessionId,
+            agentKey: activeAgent.agentKey,
+            message: clean,
+            model,
+            ...(mentions.length ? { mentions } : {}),
+          }),
+        });
+        abortRef.current = null;
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok || data?.ok === false) {
+          // ¿Se guardó el mensaje aunque fallara la respuesta? Evita reenviar y duplicar.
+          const rows = await load();
+          const persisted = rows.some(
+            (message) =>
+              message.authorType === 'human' &&
+              message.content.trim() === clean &&
+              Date.parse(message.createdAt) >= startedAt - 5000
+          );
+          if (persisted) {
+            setError('El mensaje se guardó, pero la respuesta falló. Revisa el hilo antes de reenviar.');
+          } else {
+            setInput((current) => {
+              if (current.trim()) return current;
+              if (currentDraftKey) writeDraft(currentDraftKey, clean);
+              return clean;
+            });
+            setError(
+              res.status >= 500
+                ? 'No se pudo confirmar el envío. Tu texto sigue aquí para reintentar.'
+                : data?.error?.message ?? `No se pudo enviar (HTTP ${res.status}). Tu texto sigue aquí.`
+            );
+          }
+          setPending(null);
+          return;
+        }
+
+        if (typeof data.chatId === 'string') setChatId(data.chatId);
+        if (typeof data.model === 'string') setModelUsed(data.model);
+
+        const rawProposal = data?.proposal;
+        if (
+          data?.requiresConfirmation === true &&
+          rawProposal &&
+          typeof rawProposal.id === 'string' &&
+          typeof rawProposal.tool === 'string'
+        ) {
+          setProposal({
+            id: rawProposal.id,
+            tool: rawProposal.tool,
+            arguments: (rawProposal.arguments ?? {}) as Record<string, unknown>,
+            summary: typeof rawProposal.summary === 'string' ? rawProposal.summary : '',
+            ...(typeof rawProposal.expiresAt === 'number' ? { expiresAt: rawProposal.expiresAt } : {}),
+          });
+        }
+
+        const calls = Array.isArray(data?.toolCalls)
+          ? (data.toolCalls as Array<{ tool?: string; ok?: boolean }>)
+          : [];
+        if (calls.length) {
+          setToolNote(
+            `Herramienta${calls.length > 1 ? 's' : ''}: ${calls
+              .map((call) => `${call.tool ?? '?'}${call.ok === false ? ' (error)' : ''}`)
+              .join(', ')}`
+          );
+        }
+      } catch (caught) {
+        if (caught instanceof DOMException && caught.name === 'AbortError') {
+          // Dejamos de esperar: el agente puede seguir procesando en el servidor.
+          setPending(null);
+          setComposerNotice('Dejaste de esperar la respuesta. El agente puede continuar procesando.');
+          return;
+        }
+        // Red caída: puede haberse persistido o no. Se comprueba antes de restaurar.
+        const rows = await load().catch(() => [] as ServerMessage[]);
+        const persisted = rows.some(
+          (message) =>
+            message.authorType === 'human' &&
+            message.content.trim() === clean &&
+            Date.parse(message.createdAt) >= startedAt - 5000
+        );
+        if (!persisted) {
+          setInput((current) => {
+            if (current.trim()) return current;
+            if (currentDraftKey) writeDraft(currentDraftKey, clean);
+            return clean;
+          });
+          setError('Error de conexión: el mensaje no se envió. Tu texto sigue aquí para reintentar.');
+        } else {
+          setError('El mensaje se guardó, pero la conexión falló antes de la respuesta.');
+        }
+        setPending(null);
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+        void load();
+        inputRef.current?.focus();
+      }
+    },
+    [activeAgent, sessionId, authHeaders, load, model, currentDraftKey, consumeStarter]
+  );
+
   const sendMessage = useCallback(async () => {
     if (attachments.some((attachment) => attachment.kind === 'image')) {
       setComposerNotice('Las imágenes requieren soporte multimodal del proveedor; todavía no se envían.');
@@ -691,123 +821,9 @@ export default function OfficeAgentChat({
     ]
       .join('')
       .trim();
-    const text = composed;
-    if (!text || !activeAgent || !sessionId || sendingRef.current) return;
-    sendingRef.current = true;
-    consumeStarter();
-    const startedAt = Date.now();
-    setInput('');
-    setSelectedMentions([]);
-    setSending(true);
-    setError(null);
-    setToolNote(null);
-    setProposal(null);
-    setPending({ content: text, at: startedAt });
-    setAttachments([]);
-    setComposerNotice('');
-    if (currentDraftKey) writeDraft(currentDraftKey, '');
-
-    try {
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const res = await fetch('/api/chat/respond', {
-        method: 'POST',
-        credentials: 'include',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({
-          sessionId,
-          agentKey: activeAgent.agentKey,
-          message: text,
-          model,
-          ...(selectedMentions.length ? { mentions: selectedMentions } : {}),
-        }),
-      });
-      abortRef.current = null;
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok || data?.ok === false) {
-        // ¿Se guardó el mensaje aunque fallara la respuesta? Evita reenviar y duplicar.
-        const rows = await load();
-        const persisted = rows.some(
-          (message) =>
-            message.authorType === 'human' &&
-            message.content.trim() === text &&
-            Date.parse(message.createdAt) >= startedAt - 5000
-        );
-        if (persisted) {
-          setError('El mensaje se guardó, pero la respuesta falló. Revisa el hilo antes de reenviar.');
-        } else {
-          setInput((current) => {
-            if (current.trim()) return current;
-            if (currentDraftKey) writeDraft(currentDraftKey, text);
-            return text;
-          });
-          setError(
-            res.status >= 500
-              ? 'No se pudo confirmar el envío. Tu texto sigue aquí para reintentar.'
-              : data?.error?.message ?? `No se pudo enviar (HTTP ${res.status}). Tu texto sigue aquí.`
-          );
-        }
-        setPending(null);
-        return;
-      }
-
-      if (typeof data.chatId === 'string') setChatId(data.chatId);
-      if (typeof data.model === 'string') setModelUsed(data.model);
-
-      const rawProposal = data?.proposal;
-      if (data?.requiresConfirmation === true && rawProposal && typeof rawProposal.id === 'string' && typeof rawProposal.tool === 'string') {
-        setProposal({
-          id: rawProposal.id,
-          tool: rawProposal.tool,
-          arguments: (rawProposal.arguments ?? {}) as Record<string, unknown>,
-          summary: typeof rawProposal.summary === 'string' ? rawProposal.summary : '',
-          ...(typeof rawProposal.expiresAt === 'number' ? { expiresAt: rawProposal.expiresAt } : {}),
-        });
-      }
-
-      const calls = Array.isArray(data?.toolCalls) ? (data.toolCalls as Array<{ tool?: string; ok?: boolean }>) : [];
-      if (calls.length) {
-        setToolNote(
-          `Herramienta${calls.length > 1 ? 's' : ''}: ${calls
-            .map((call) => `${call.tool ?? '?'}${call.ok === false ? ' (error)' : ''}`)
-            .join(', ')}`
-        );
-      }
-    } catch (caught) {
-      if (caught instanceof DOMException && caught.name === 'AbortError') {
-        // Dejamos de esperar: el agente puede seguir procesando en el servidor.
-        setPending(null);
-        setComposerNotice('Dejaste de esperar la respuesta. El agente puede continuar procesando.');
-        return;
-      }
-      // Red caída: puede haberse persistido o no. Se comprueba antes de restaurar.
-      const rows = await load().catch(() => [] as ServerMessage[]);
-      const persisted = rows.some(
-        (message) =>
-          message.authorType === 'human' &&
-          message.content.trim() === text &&
-          Date.parse(message.createdAt) >= startedAt - 5000
-      );
-      if (!persisted) {
-        setInput((current) => {
-          if (current.trim()) return current;
-          if (currentDraftKey) writeDraft(currentDraftKey, text);
-          return text;
-        });
-        setError('Error de conexión: el mensaje no se envió. Tu texto sigue aquí para reintentar.');
-      } else {
-        setError('El mensaje se guardó, pero la conexión falló antes de la respuesta.');
-      }
-      setPending(null);
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-      void load();
-      inputRef.current?.focus();
-    }
-  }, [input, attachments, activeAgent, sessionId, authHeaders, load, model, currentDraftKey, selectedMentions, consumeStarter]);
+    if (!composed) return;
+    await sendText(composed, selectedMentions);
+  }, [attachments, input, selectedMentions, sendText]);
 
   /** Confirmación por id: la usan tanto el banner como las tarjetas del mensaje. */
   const confirmProposalById = useCallback(
@@ -1080,6 +1096,11 @@ export default function OfficeAgentChat({
               busyProposalId,
               onConfirmProposal: (proposalId) => void confirmProposalById(proposalId),
               onCancelProposal: (proposalId) => void cancelProposalById(proposalId),
+              sessionId,
+              activeAgentKeys: agents.map((agent) => agent.agentKey),
+              onTeamActivated: (keys) => {
+                void sendText(buildTeamContinuationMessage(keys));
+              },
             }}
           >
           <div className="mx-auto w-full max-w-3xl space-y-4">

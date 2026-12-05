@@ -39,6 +39,7 @@ El siguiente paso es auditar la landing.
 | `table` | `title?`, `columns[{key,label,align?,format?}]`, `rows[]`, `caption?` | Tablas (máx. 8×50) |
 | `chart` | `line`/`bars` (`labels`, `series`) o `progress` (`value 0–100`) | Gráficas SVG |
 | `steps` | `title?`, `items[{label,detail?,status?}]` | Estrategia/secuencia |
+| `team_picker` | `title`, `subtitle?`, `options[{key,name,reason?,recommended?}]` | Selección de arneses desde el chat; el usuario confirma y se usa el endpoint de Team |
 | `approval` | **solo servidor**: `proposalId`, `tool`, `title`, `summary`, `expiresAt?`, `destructive?` | Aprobación de una propuesta real |
 
 Límites: 6 bloques, 8 KB, 60 puntos por serie, strings de 2 000 caracteres.

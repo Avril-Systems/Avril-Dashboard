@@ -6,6 +6,7 @@ import { GlassPanel } from '@/components/patterns/glass-panel';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
 import { recommendHarnesses } from '@/src/modules/team/recommendation';
+import { activateNativeAgents, type TeamActivationKind } from '@/src/lib/activateNativeAgents';
 
 type Agent = { agentKey: string; name: string; role: string; status: string };
 
@@ -34,30 +35,27 @@ export default function TeamSetupCard({
   const active = new Set(agents.map((agent) => agent.agentKey));
   const recommendations = useMemo(() => recommendHarnesses(intention), [intention]);
   // Las recomendaciones se muestran, pero no se preseleccionan: el usuario decide.
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<TeamActivationKind[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeSpecialists = agents.filter((agent) => agent.role !== 'orchestrator' && agent.agentKey !== 'swarm-strategy');
 
-  async function addAgents(keys: string[]) {
+  async function addAgents(keys: TeamActivationKind[]) {
     if (!keys.length) return;
     setBusy(true);
     setError(null);
     try {
-      for (const kind of keys) {
-        const res = await fetch('/api/orchestration/agents/native', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ sessionId, kind }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok) throw new Error(data?.error?.message ?? `No se pudo activar ${kind}.`);
+      const outcome = await activateNativeAgents(sessionId, keys);
+      if (outcome.activated.length || outcome.alreadyActive.length) {
+        setSelected([]);
+        onChanged();
       }
-      setSelected([]);
-      onChanged();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo activar el equipo.');
+      if (outcome.failed.length) {
+        setError(
+          outcome.failed.map((failure) => `${failure.key}: ${failure.error}`).join(' · ') ||
+            'No se pudo activar el equipo completo.'
+        );
+      }
     } finally {
       setBusy(false);
     }
