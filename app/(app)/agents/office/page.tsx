@@ -9,6 +9,7 @@ import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
 import TasksBoard from '@/src/components/office/TasksBoard';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
+import AgentDelegationsPanel from '@/src/components/office/AgentDelegationsPanel';
 import BlueprintSidebar from '@/src/components/office/BlueprintSidebar';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
 import TeamSetupCard from '@/src/components/office/TeamSetupCard';
@@ -1450,6 +1451,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               {selectedAgent && (
                 <AgentExtensionsPanel sessionId={sessionId} agentKey={selectedAgent.agentKey} />
               )}
+              <AgentDelegationsPanel sessionId={sessionId} />
             </div>
 
             <div className="space-y-4">
