@@ -245,6 +245,7 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 | **Aislamiento de borradores por usuario** | Se aísla por workspace+sesión+agente; el endpoint de sesión no expone la wallet. |
 | **Detener espera** | Aborta la petición HTTP; no cancela al agente. El aviso lo dice explícitamente. |
 | **Safari iOS** | Probado con viewport móvil; no en dispositivo físico con teclado virtual. |
+| **Metacognición del worker (regresión)** | Desde F4, el worker llama a `/api/orchestration/metacognition/run` sin sesión de organización y recibe `409 ORGANIZATION_REQUIRED` (cada hora, los 5 agentes). La metacognición no corre desde 2026-12-03 21:14. Arreglo pendiente: resolver la organización desde la sesión/agente o aceptar el token de operador en esa ruta. |
 | **Enterprise / MCP** | Persiste el bloqueo de readiness del gateway (ver `HANDOFF` previo en git): el conector puede dejar un seat `connected` sin tools `mcp__avril__*`. |
 | **DNS `mcp.app.avril.life`** | Pendiente; se usa `mcp.enterprise.avril.life`. |
 | **Lab / Kanban / Tasks** | `Tasks` es placeholder; Lab no está integrado. |
@@ -273,3 +274,12 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 ---
 
 **Cierre:** este documento refleja el estado al 2026-12-04. Los Puntos 1–6 quedan implementados y verificados (`tools:check` 9/9, `memory:check` 16/16, `blueprint:check` 15/15, `contracts:check` 8/8, `comms:check` 6/6, `tasks:check` 10/10). El siguiente paso es la revisión de la experiencia en localhost y decidir el PR a `main`. Sigue pendiente el despliegue a producción.
+
+
+## Onboarding progresivo (local, pendiente de revisar)
+
+- La intención estratégica sigue siendo **por sesión**.
+- El Company Blueprint I03 es la tarjeta empresarial persistente del workspace.
+- Al crear una sesión se crea el orquestador nativo; los especialistas se recomiendan y se activan por selección.
+- Office muestra Intención → Empresa → Equipo → Estrategia/Kanban → operación.
+- Auto usa `deepseek-v4-1-flash-1017` vía Venice; identificador verificado y modelo visible.
