@@ -118,7 +118,19 @@ export const createAgentDelegationServer = mutation({
       mission.consumedInputTokens -
       mission.consumedOutputTokens -
       mission.reservedTokens;
-    const requestedChildBudget = Math.trunc(args.childBudgetTokens ?? DEFAULT_CHILD_BUDGET);
+    const requestedChildBudget = Math.trunc(
+      args.childBudgetTokens ?? Math.min(DEFAULT_CHILD_BUDGET, Math.max(0, available)),
+    );
+    if (args.childBudgetTokens === undefined && requestedChildBudget < MIN_CHILD_BUDGET) {
+      throw new Error(
+        `delegation_budget_exceeded:${JSON.stringify({
+          missionId: mission._id,
+          available: Math.max(0, available),
+          minimum: MIN_CHILD_BUDGET,
+          requested: requestedChildBudget,
+        })}`,
+      );
+    }
     if (requestedChildBudget < MIN_CHILD_BUDGET) {
       throw new Error(
         `delegation_budget_too_small:${JSON.stringify({

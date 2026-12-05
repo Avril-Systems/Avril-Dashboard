@@ -60,6 +60,8 @@ function resumeMessage(args: {
     `Tool calls: ${JSON.stringify(args.toolCalls ?? []).slice(0, 4_000)}`,
     '',
     'Sintetizá el resultado para el usuario. Si falta algo, decilo con claridad. No inventes datos ni repitas lecturas que ya estén referenciadas.',
+    'Verificá los criterios de la misión: si queda trabajo autorizado y hay saldo, podés delegar el siguiente paso con `delegate_to_agent`; si se cumplió, sintetizá y detenete. Si falta permiso o presupuesto, reportalo; no lo inventes.',
+    'La delegación ya está cerrada: no la reabras ni repitas el mismo run sin un objetivo nuevo.',
   ].join('\n');
 }
 

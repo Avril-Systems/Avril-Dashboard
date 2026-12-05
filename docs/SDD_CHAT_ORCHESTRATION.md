@@ -111,7 +111,7 @@ No requerir aprobación humana para decisiones reversibles dentro del SDD. Sí d
 | S0 | PASS | baseline + test de aislamiento en rojo (6 msgs operativos en chat humano) · `docs/S0_BASELINE_CHAT_ORCHESTRATION.md` | (este commit) |
 | S1 | PASS | `chat:isolation:check` 8/8 · `harness:delegation:check` 5/5 · `docs/P3_2_RUN_ISOLATION.md` | (este commit) |
 | S2 | PASS | `delegation:integrity:check` 9/9 · `delegation:live:check` OK (5.146 tok/8.000) · `docs/P3_2_EXECUTION_INTEGRITY.md` | (este commit) |
-| S3 | Pendiente | — | — |
+| S3 | PASS | `orchestrator:delegation:check` S3 OK · `orchestrator:check` 12/12 · `docs/P3_3_COORDINATION.md` | (este commit) |
 | S4 | Pendiente | — | — |
 
 ## 7. Handoff final

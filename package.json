@@ -60,7 +60,9 @@
     "harness:delegation:check": "node --test script/delegation-check.mjs",
     "chat:isolation:check": "node script/run-isolation-check.mjs",
     "delegation:integrity:check": "node script/delegation-integrity-check.mjs",
-    "delegation:live:check": "node script/delegation-live-check.mjs"
+    "delegation:live:check": "node script/delegation-live-check.mjs",
+    "turn:closing:check": "node --test script/turn-closing-check.mjs",
+    "orchestrator:delegation:check": "node script/orchestrator-delegation-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",

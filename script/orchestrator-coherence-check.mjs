@@ -165,3 +165,38 @@ test('Las tools de escritura declaran sus precondiciones', () => {
   assert.ok(activity?.preconditions?.some((entry) => /agente activo/i.test(entry)));
   assert.ok(activity?.preconditions?.some((entry) => /confirmación/i.test(entry)));
 });
+
+test('P3.3 — el orquestador conoce el protocolo de delegación y la misión autorizada', () => {
+  const identity = resolveAgentIdentity({
+    agentKey: 'swarm-strategy',
+    name: 'Orquestador',
+    role: 'orchestrator',
+    meta: { orchestrator: true },
+  });
+  const prompt = buildAgentSystemPrompt(identity, {
+    sessionId: 'ses_test',
+    tools: toolsForAgent(null, { authorized: true, orchestrator: true }),
+    activeAgents: MOTUSDAO_AGENTS,
+    mission: {
+      title: 'Cerrar 3 prospectos',
+      objective: 'Conseguir tres prospectos válidos',
+      status: 'active',
+      successCriteria: ['3 registros únicos'],
+      authorizations: ['prospección'],
+      restrictions: ['sin publicar'],
+      authorizedBudgetTokens: 80_000,
+      consumedTokens: 5_000,
+      reservedTokens: 8_000,
+      availableTokens: 67_000,
+    },
+  });
+
+  assert.match(prompt, /Protocolo de coordinación/);
+  assert.match(prompt, /Una tarea de Kanban, un mensaje de inbox o decir .* NO crean un run/s);
+  assert.match(prompt, /Cápsula mínima: objetivo concreto/);
+  assert.match(prompt, /Si falta trabajo autorizado, delega el siguiente paso/);
+  assert.match(prompt, /Misión que gobierna este trabajo/);
+  assert.match(prompt, /3 registros únicos/);
+  assert.match(prompt, /disponible 67000\/80000/);
+  assert.match(prompt, /no amplíes el presupuesto/i);
+});

@@ -1040,6 +1040,7 @@ export async function POST(req: Request) {
     let delegationStatus: string | undefined;
     let delegationMissionId: string | undefined;
     let delegationBudgetFromRecord: number | undefined;
+    let mission = null as Awaited<ReturnType<typeof getAgentMission>> | null;
 
     if (agentTarget) {
       /**
@@ -1303,6 +1304,24 @@ export async function POST(req: Request) {
         metacognitionLessons = [];
       }
 
+      // Misión que financia el turno. Se carga ANTES del prompt para que el
+      // agente conozca objetivo, criterios y saldo antes de delegar/decidir.
+      try {
+        const missionIdForTurn = body.missionId ?? delegationMissionId;
+        mission = missionIdForTurn
+          ? await getAgentMission(missionIdForTurn)
+          : await getActiveAgentMission(agentSessionId);
+        if (
+          mission &&
+          (String(mission.organizationId) !== String(org.organizationId) ||
+            String(mission.sessionId) !== String(agentSessionId))
+        ) {
+          mission = null;
+        }
+      } catch {
+        mission = null;
+      }
+
       if (externalSeatRef) {
         // Agente externo: su fuente de verdad es el MCP, no el prompt nativo.
         systemPrompt = buildExternalAgentSystemPrompt(identity, {
@@ -1321,6 +1340,7 @@ export async function POST(req: Request) {
           blueprintMaxTokens: readMemoryConfig().blueprintMaxTokens,
           intentions: sessionIntentions,
           metacognitionLessons,
+          ...(mission ? { mission } : {}),
         });
       }
       intentionReminder = buildIntentionReminder(identity, sessionIntentions) ?? undefined;
@@ -1503,24 +1523,6 @@ export async function POST(req: Request) {
       });
     }
 
-    let mission = null as Awaited<ReturnType<typeof getAgentMission>> | null;
-    if (agentTarget) {
-      try {
-        const missionIdForTurn = body.missionId ?? delegationMissionId;
-        mission = missionIdForTurn
-          ? await getAgentMission(missionIdForTurn)
-          : await getActiveAgentMission(agentSessionId);
-        if (
-          mission &&
-          (String(mission.organizationId) !== String(org.organizationId) ||
-            String(mission.sessionId) !== String(agentSessionId))
-        ) {
-          mission = null;
-        }
-      } catch {
-        mission = null;
-      }
-    }
     const baseMemoryConfig = readMemoryConfig();
     const delegatedBudget = Number(body.delegationBudgetTokens);
     const missionBudgetCap =
@@ -2268,7 +2270,7 @@ export async function POST(req: Request) {
               summary: summary.slice(0, 500),
             });
             if (outcome.ok && isPendingCapabilityOutcome(outcome.tool, outcome.data)) {
-              pendingText = pendingCapabilityClosingText(outcome.data as any);
+              pendingText = pendingCapabilityClosingText(outcome.tool, outcome.data as any);
               observations.push(summary);
               break;
             }
@@ -2501,7 +2503,7 @@ export async function POST(req: Request) {
           // consultando en el mismo turno: se cierra con un estado honesto.
           if (outcome.ok && isPendingCapabilityOutcome(outcome.tool, outcome.data)) {
             turnStopReason = 'final';
-            agentFinalText = pendingCapabilityClosingText(outcome.data as any);
+            agentFinalText = pendingCapabilityClosingText(outcome.tool, outcome.data as any);
             break;
           }
 

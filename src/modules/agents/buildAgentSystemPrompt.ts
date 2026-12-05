@@ -70,6 +70,22 @@ export type AgentPromptContext = {
   } | null;
   /** Lecciones de metacognición relevantes (opcionales, no instrucciones). */
   metacognitionLessons?: string[];
+  /**
+   * P3.3 — Misión que financia el turno. Es contexto autorizado (no historial
+   * privado): el agente conoce objetivo, criterios y saldo antes de delegar.
+   */
+  mission?: {
+    title: string;
+    objective: string;
+    status: string;
+    successCriteria?: string[];
+    authorizations?: string[];
+    restrictions?: string[];
+    authorizedBudgetTokens: number;
+    consumedTokens: number;
+    reservedTokens: number;
+    availableTokens: number;
+  } | null;
   /** Agentes REGISTRADOS en esta sesión (equipo activo), no el catálogo. */
   activeAgents?: Array<{
     agentKey: string;
@@ -204,6 +220,42 @@ function buildOrchestratorTeamBlock(
   ].join('\n');
 }
 
+/**
+ * P3.3 — Protocolo de coordinación del orquestador.
+ *
+ * El orquestador no ejecuta el trabajo especializado: lo delega con una
+ * cápsula verificable, espera la reanudación reactiva y decide si queda trabajo
+ * autorizado o si debe detenerse. Una asignación o un mensaje NO es un run.
+ */
+function buildDelegationProtocolBlock(): string {
+  return [
+    'Protocolo de coordinación (eres el orquestador):',
+    '- El trabajo especializado se ejecuta con `delegate_to_agent`. Tú coordinas; no lo haces tú ni lo simulas.',
+    '- Una tarea de Kanban, un mensaje de inbox o decir “delegué” NO crean un run. Solo `delegate_to_agent` crea una delegación real.',
+    '- Antes de delegar: el especialista debe estar activo en el equipo y debe existir una misión activa con saldo. Sin presupuesto no hay run: dilo y pide ampliación; nunca inventes ni amplíes el presupuesto.',
+    '- Cápsula mínima: objetivo concreto y medible, criterio de éxito verificable, entradas/referencias explícitas (URLs, ids, datos), restricciones y qué NO hacer.',
+    '- Tras delegar, no repitas la delegación ni inventes su resultado. La reanudación llega cuando el especialista termina; si consultas antes, usa `get_delegation_result` con `waitMs` acotado.',
+    '- Al recibir la evidencia: verifica los criterios. Si falta trabajo autorizado, delega el siguiente paso (un salto) con un objetivo nuevo; si se cumple, sintetiza y detente.',
+    '- Si hay bloqueo real (permiso, presupuesto, integración, datos faltantes), repórtalo con el delegationId y qué falta. No declares la misión completada.',
+    '- El chat del especialista es del operador: no lo uses como transcript del run ni mezcles mensajes humanos con el contexto operativo.',
+    '- Profundidad máxima 1: el especialista no delega a otro agente.',
+  ].join('\n');
+}
+
+function buildMissionBlock(mission: NonNullable<AgentPromptContext['mission']>): string {
+  const list = (values: string[] | undefined) =>
+    values && values.length ? values.slice(0, 6).join(' · ') : 'sin declarar';
+  return [
+    'Misión que gobierna este trabajo (autorizada por el operador):',
+    `- ${mission.title}: ${mission.objective}`,
+    `- Estado: ${mission.status} · presupuesto disponible ${mission.availableTokens}/${mission.authorizedBudgetTokens} (consumido ${mission.consumedTokens}, reservado ${mission.reservedTokens}).`,
+    `- Criterios de éxito: ${list(mission.successCriteria)}.`,
+    `- Autorizaciones: ${list(mission.authorizations)}.`,
+    `- Restricciones: ${list(mission.restrictions)}.`,
+    'Regla: no amplíes el presupuesto ni cambies permisos. Si el saldo no alcanza o la misión no está activa, no inicies un run: reportalo y pide intervención.',
+  ].join('\n');
+}
+
 function buildIntentionsBlock(
   persona: ResolvedAgentIdentity['persona'],
   intentions: AgentPromptContext['intentions']
@@ -288,6 +340,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
       : persona.kind === 'orchestrator'
         ? [
             '- Distingue catálogo de equipo activo: si un arnés no tiene agente en esta sesión, no es asignable; recomienda activarlo en Team.',
+            '- Coordinas el trabajo: el trabajo especializado se delega con `delegate_to_agent`; no lo ejecutes ni lo simules tú.',
             '- Si preguntan equipo, CRM o capacidades: usa `list_agents` y `get_harness_contract`; no escribas en ese turno.',
             '- Distingue capacidad asignada (puede leer) de arnés sin agente (no asignable): no digas que nada puede ejecutarse si hay una capacidad de lectura.',
             '- `set_strategy`: Precondición = decisión del usuario y arnés activo. Una pregunta informativa hecha por el usuario NO autoriza cambios; una decisión sí.',
@@ -300,9 +353,10 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
   const dynamicSections: Array<string | null> = [
     sessionLine ? `Sesión: ${sessionLine}` : null,
     ...(persona.kind === 'orchestrator'
-      ? [buildOrchestratorTeamBlock(context, activeHarnessKeys, inactiveHarnesses)]
+      ? [buildOrchestratorTeamBlock(context, activeHarnessKeys, inactiveHarnesses), buildDelegationProtocolBlock()]
       : []),
     buildAssignedCapabilitiesBlock(context.capabilities),
+    ...(context.mission ? [buildMissionBlock(context.mission)] : []),
     buildIntentionsBlock(persona, context.intentions),
     ...(context.companyBlueprint !== undefined
       ? [

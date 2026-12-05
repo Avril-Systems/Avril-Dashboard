@@ -6,17 +6,37 @@ type PendingCapabilityData = {
   runId?: unknown;
   extensionKey?: unknown;
   toolId?: unknown;
+  childAgentKey?: unknown;
+  _id?: unknown;
+  delegationId?: unknown;
 };
 
 /** ¿La observación es una capacidad todavía pendiente (queued/running)? */
 export function isPendingCapabilityOutcome(tool: string, data: unknown): boolean {
-  if (tool !== 'invoke_extension' && tool !== 'get_activity_result') return false;
+  if (tool !== 'invoke_extension' && tool !== 'get_activity_result' && tool !== 'delegate_to_agent') {
+    return false;
+  }
   const status = (data as PendingCapabilityData | null | undefined)?.status;
   return status === 'queued' || status === 'running';
 }
 
 /** Cierre honesto y corto cuando la capacidad aún no terminó. */
-export function pendingCapabilityClosingText(data: PendingCapabilityData): string {
+export function pendingCapabilityClosingText(tool: string, data: PendingCapabilityData): string {
+  if (tool === 'delegate_to_agent') {
+    const status = data.status === 'running' ? 'en curso' : 'en cola (no iniciada)';
+    const delegation =
+      typeof data._id === 'string'
+        ? data._id
+        : typeof data.delegationId === 'string'
+          ? data.delegationId
+          : 'sin delegationId';
+    const child = typeof data.childAgentKey === 'string' ? `@${data.childAgentKey}` : 'el especialista';
+    const activity = typeof data.activityId === 'string' ? data.activityId : 'sin activityId';
+    return [
+      `Delegación ${status} a ${child}. delegationId: ${delegation} · activityId: ${activity}.`,
+      'No la presento como completada. Cuando el especialista termine, retomaré su resultado y te lo sintetizaré; también puedes seguirla en Delegaciones.',
+    ].join('\n');
+  }
   const status = data.status === 'running' ? 'en curso' : 'en cola (no iniciada)';
   const activity = typeof data.activityId === 'string' ? data.activityId : 'sin activityId';
   const run = typeof data.runId === 'string' ? data.runId : 'sin runId';
