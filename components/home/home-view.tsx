@@ -10,11 +10,12 @@ import { ConnectedAgentsPanel } from './connected-agents-panel';
 import { HarnessLibraryPanel } from './harness-library-panel';
 import { OrganizationsPanel } from './organizations-panel';
 import { WorkspaceWelcome } from './workspace-welcome';
+import { BlueprintHomePanel } from './blueprint-home-panel';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 const LANGUAGE_STORAGE_KEY = 'avril.home.language';
 
-const TABS = ['organizations', 'agents', 'harnesses'] as const;
+const TABS = ['organizations', 'agents', 'harnesses', 'blueprint'] as const;
 type HomeTab = (typeof TABS)[number];
 
 const tabId = (value: HomeTab) => `home-tab-${value}`;
@@ -235,6 +236,15 @@ export function HomeView() {
         hidden={tab !== 'harnesses'}
       >
         <HarnessLibraryPanel t={t} />
+      </div>
+
+      <div
+        role="tabpanel"
+        id={panelId('blueprint')}
+        aria-labelledby={tabId('blueprint')}
+        hidden={tab !== 'blueprint'}
+      >
+        <BlueprintHomePanel organizationId={activeWorkspaceId} />
       </div>
     </div>
   );

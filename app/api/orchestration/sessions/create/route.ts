@@ -9,7 +9,8 @@ type Body = { name?: string; purpose?: string };
  *
  * - La organización sale de la sesión firmada, nunca del body.
  * - El rol se revalida en Convex contra la membresía (operator+).
- * - No genera blueprints, no aprovisiona agentes, no invoca el launcher.
+ * - Crea el orquestador nativo por defecto; no activa los cuatro arneses.
+ * - No genera blueprints, no aprovisiona infraestructura, no invoca el launcher.
  */
 export async function POST(req: Request) {
   const org = readActiveOrg(req);

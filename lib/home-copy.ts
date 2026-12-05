@@ -16,6 +16,7 @@ export const homeCopy = {
       organizations: 'Sessions',
       agents: 'Agents',
       harnesses: 'Harnesses',
+      blueprint: 'Blueprint',
     },
     common: {
       loading: 'Loading…',
@@ -195,6 +196,7 @@ export const homeCopy = {
       organizations: 'Sesiones',
       agents: 'Agentes',
       harnesses: 'Arneses',
+      blueprint: 'Blueprint',
     },
     common: {
       loading: 'Cargando…',

@@ -2,9 +2,13 @@ import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit } from '@/src/lib/apiSecurity';
 import { orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
 import {
+  createBlueprint,
   getWorkspaceBlueprint,
   importBlueprintFromFounder,
+  listBlueprints,
+  renameBlueprint,
   saveBlueprintSection,
+  setSessionBlueprint,
 } from '@/src/lib/blueprintServer';
 import { isBlueprintSectionKey, isKnowledgeStatus } from '@/convex/lib/blueprint';
 
@@ -24,8 +28,18 @@ export async function GET(req: Request) {
   }
 
   try {
-    const data = await getWorkspaceBlueprint({ organizationId: org.organizationId });
-    return NextResponse.json({ ok: true, ...data, role: org.role });
+    const params = new URL(req.url).searchParams;
+    const sessionId = params.get('sessionId')?.trim() || undefined;
+    const blueprintId = params.get('blueprintId')?.trim() || undefined;
+    const [data, profiles] = await Promise.all([
+      getWorkspaceBlueprint({
+        organizationId: org.organizationId,
+        ...(sessionId ? { sessionId } : {}),
+        ...(blueprintId ? { blueprintId } : {}),
+      }),
+      listBlueprints({ organizationId: org.organizationId }),
+    ]);
+    return NextResponse.json({ ok: true, ...data, ...profiles, role: org.role });
   } catch (error) {
     return NextResponse.json(
       {
@@ -55,11 +69,64 @@ export async function POST(req: Request) {
   }
 
   const action = typeof body.action === 'string' ? body.action : '';
+  const blueprintId = typeof body.blueprintId === 'string' ? body.blueprintId.trim() : undefined;
+  const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : undefined;
+  let sessionBlueprintId = blueprintId;
+  if (!sessionBlueprintId && sessionId) {
+    const sessionBlueprint = await getWorkspaceBlueprint({ organizationId: org.organizationId, sessionId });
+    sessionBlueprintId = sessionBlueprint.blueprint.id;
+  }
+
   try {
+    if (action === 'create') {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (name.length < 2) {
+        return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'Nombre inválido.' } }, { status: 400 });
+      }
+      const copyFromId = typeof body.copyFromId === 'string' ? body.copyFromId.trim() : undefined;
+      const result = await createBlueprint({
+        organizationId: org.organizationId,
+        actorAddress: org.address,
+        name,
+        ...(copyFromId ? { copyFromId } : {}),
+      });
+      return NextResponse.json({ ok: true, blueprint: result });
+    }
+
+    if (action === 'rename') {
+      if (!sessionBlueprintId) {
+        return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'Falta blueprintId.' } }, { status: 400 });
+      }
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (name.length < 2) {
+        return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'Nombre inválido.' } }, { status: 400 });
+      }
+      const blueprint = await renameBlueprint({
+        organizationId: org.organizationId,
+        blueprintId: sessionBlueprintId,
+        actorAddress: org.address,
+        name,
+      });
+      return NextResponse.json({ ok: true, blueprint });
+    }
+
+    if (action === 'selectSession') {
+      if (!sessionId) {
+        return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'Falta sessionId.' } }, { status: 400 });
+      }
+      const result = await setSessionBlueprint({
+        sessionId,
+        ...(blueprintId ? { blueprintId } : {}),
+        actorAddress: org.address,
+      });
+      return NextResponse.json({ ...result, ok: true });
+    }
+
     if (action === 'import') {
       const result = await importBlueprintFromFounder({
         organizationId: org.organizationId,
         actorAddress: org.address,
+        ...(sessionBlueprintId ? { blueprintId: sessionBlueprintId } : {}),
       });
       return NextResponse.json({ ok: true, ...result });
     }
@@ -90,6 +157,7 @@ export async function POST(req: Request) {
       const result = await saveBlueprintSection({
         organizationId: org.organizationId,
         actorAddress: org.address,
+        ...(sessionBlueprintId ? { blueprintId: sessionBlueprintId } : {}),
         key,
         values: action === 'mark_unknown' ? [] : values,
         status,

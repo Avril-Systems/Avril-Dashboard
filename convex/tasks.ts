@@ -379,6 +379,32 @@ export const getBoardServer = query({
   },
 });
 
+/** Resumen mínimo para el gate progresivo de Office. */
+export const getOperatingSummaryServer = query({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    await getSession(ctx, args.organizationId, args.sessionId);
+    const [plans, tasks, objectives] = await Promise.all([
+      ctx.db.query('plans').withIndex('by_session_version', (q) => q.eq('sessionId', args.sessionId)).collect(),
+      ctx.db.query('tasks').withIndex('by_session', (q) => q.eq('sessionId', args.sessionId)).collect(),
+      ctx.db.query('objectives').withIndex('by_session', (q) => q.eq('sessionId', args.sessionId)).collect(),
+    ]);
+    return {
+      plans: plans.length,
+      activePlans: plans.filter((plan) => plan.status === 'active').length,
+      tasks: tasks.length,
+      openTasks: tasks.filter((task) => task.archived !== true && task.columnId !== 'done').length,
+      doneTasks: tasks.filter((task) => task.columnId === 'done').length,
+      objectives: objectives.length,
+    };
+  },
+});
+
 export const getTaskDetailServer = query({
   args: { token: v.string(), taskId: v.id('tasks') },
   handler: async (ctx, args) => {

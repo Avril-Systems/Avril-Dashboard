@@ -1,0 +1,106 @@
+/**
+ * Generative UI · composición del documento de un turno.
+ *
+ * Regla clave: las tarjetas de aprobación NO las escribe el modelo. Cuando el
+ * turno crea una propuesta real (`agentToolProposals`), el servidor inyecta el
+ * bloque `approval` con el `proposalId` verdadero.
+ */
+import {
+  GENUI_MAX_BLOCKS,
+  GENUI_MAX_BYTES,
+  approvalPropsSchema,
+  genUiByteLength,
+  genUiDocumentSchema,
+} from './schema.ts';
+import type { GenUiBlock, GenUiDocument, GenUiModelBlock } from './schema.ts';
+
+export type TurnProposalForUi = {
+  id: string;
+  tool: string;
+  summary: string;
+  expiresAt?: number;
+};
+
+const APPROVAL_TITLES: Record<string, string> = {
+  assign_activity: 'Asignar una actividad',
+  request_control: 'Solicitar control del agente',
+  set_my_intention: 'Cambiar la intención del agente',
+};
+
+export function approvalTitleForTool(tool: string): string {
+  return APPROVAL_TITLES[tool] ?? `Confirmar ${tool}`;
+}
+
+function uniqueApprovalId(blocks: GenUiBlock[]): string {
+  if (!blocks.some((block) => block.id === 'approval')) return 'approval';
+  let index = 1;
+  while (blocks.some((block) => block.id === `approval_${index}`)) index += 1;
+  return `approval_${index}`;
+}
+
+/**
+ * Une los bloques válidos del modelo con la aprobación real (si existe),
+ * respeta los topes y devuelve un documento listo para `messages.meta.genui`.
+ */
+export function buildTurnGenUi(input: {
+  blocks: GenUiModelBlock[];
+  proposal?: TurnProposalForUi | null;
+  rejected?: number;
+}): { doc: GenUiDocument | null; rejected: number } {
+  const blocks: GenUiBlock[] = [...input.blocks];
+  let rejected = input.rejected ?? 0;
+
+  // La aprobación nunca se descarta por el tope: si hay propuesta, ocupa uno de
+  // los 6 huecos y se recortan bloques del modelo antes de inyectarla.
+  const modelLimit = input.proposal ? GENUI_MAX_BLOCKS - 1 : GENUI_MAX_BLOCKS;
+  while (blocks.length > modelLimit) {
+    blocks.pop();
+    rejected += 1;
+  }
+
+  if (input.proposal) {
+    const approval = approvalPropsSchema.safeParse({
+      proposalId: input.proposal.id,
+      tool: input.proposal.tool,
+      title: approvalTitleForTool(input.proposal.tool),
+      summary: input.proposal.summary,
+      ...(typeof input.proposal.expiresAt === 'number' ? { expiresAt: input.proposal.expiresAt } : {}),
+      destructive: input.proposal.tool === 'request_control',
+    });
+    if (approval.success) {
+      blocks.push({ id: uniqueApprovalId(blocks), type: 'approval', props: approval.data });
+    } else {
+      rejected += 1;
+    }
+  }
+
+  const document: { v: 1; blocks: GenUiBlock[] } = { v: 1, blocks };
+  while (blocks.length > 0 && genUiByteLength(document) > GENUI_MAX_BYTES) {
+    // Recorta primero bloques del modelo; la aprobación se conserva.
+    let removeAt = -1;
+    for (let index = blocks.length - 1; index >= 0; index -= 1) {
+      if (blocks[index].type !== 'approval') {
+        removeAt = index;
+        break;
+      }
+    }
+    if (removeAt === -1) break;
+    blocks.splice(removeAt, 1);
+    rejected += 1;
+  }
+
+  if (blocks.length === 0) return { doc: null, rejected };
+
+  const parsed = genUiDocumentSchema.safeParse(document);
+  if (!parsed.success) return { doc: null, rejected: rejected + 1 };
+  return { doc: parsed.data, rejected };
+}
+
+/**
+ * Confirmar/cancelar una propuesta es una mutación: exige `operator` o más.
+ * La comprobación real vive en el route handler; este helper es la misma regla
+ * compartida con los tests.
+ */
+export function canDecideProposals(role: string | null | undefined): boolean {
+  return role === 'owner' || role === 'admin' || role === 'operator';
+}

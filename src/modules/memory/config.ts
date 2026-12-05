@@ -4,11 +4,28 @@
  * Todo es configurable por entorno para poder ajustar el punto de compactación
  * sin tocar código. Los valores son cotas de seguridad, no ventanas rígidas:
  * la selección real la hace `selectRecentMessages` con tokens estimados.
+ *
+ * Desde el endurecimiento de I02 hay DOS presupuestos distintos:
+ *   - `maxContextTokens`: historial que se selecciona para una inferencia.
+ *   - `turnInputBudgetTokens`: suma de entrada de TODAS las inferencias del
+ *     turno (el loop de herramientas reenvía el prompt completo en cada paso).
+ * `maxInferenceTokens` acota cada llamada concreta; si el turno la excede, se
+ * cierra con una nota explícita en vez de truncar en silencio.
  */
 
 export type MemoryConfig = {
-  /** Presupuesto total aproximado del prompt de un turno (sistema + resumen + historial). */
+  /** Presupuesto del historial seleccionado para una inferencia. */
   maxContextTokens: number;
+  /** Tope de entrada de UNA inferencia (incluye sistema + resumen + historial + loop). */
+  maxInferenceTokens: number;
+  /** Tope acumulado de entrada de TODAS las inferencias de un turno. */
+  turnInputBudgetTokens: number;
+  /** Tope de tokens de una observación de herramienta; el resto va a artefacto. */
+  observationMaxTokens: number;
+  /** Umbral a partir del cual el resultado completo se guarda como artefacto. */
+  artifactThresholdTokens: number;
+  /** Caracteres de preview que se muestran cuando hay artefacto. */
+  artifactPreviewChars: number;
   /** Tokens mínimos de historial reciente que se conservan verbatim. */
   recentMinTokens: number;
   /** Backlog mínimo de mensajes sin resumir para justificar una compactación. */
@@ -23,7 +40,7 @@ export type MemoryConfig = {
   recentMessageLimit: number;
   /** Tope de tokens del tramo que se envía al compactador. */
   compactionInputMaxTokens: number;
-  /** Tope de tokens del Company Blueprint inyectado en el prompt. */
+  /** Tope del Company Blueprint inyectado en el prompt. */
   blueprintMaxTokens: number;
 };
 
@@ -40,8 +57,26 @@ function floatFromEnv(env: NodeJS.ProcessEnv, key: string, fallback: number): nu
 }
 
 export function readMemoryConfig(env: NodeJS.ProcessEnv = process.env): MemoryConfig {
+  const maxContextTokens = intFromEnv(env, 'MEMORY_MAX_CONTEXT_TOKENS', 12_000, 2_000, 200_000);
+  // El techo por inferencia debe caber sistema + historial + loop. Si es igual
+  // al presupuesto de historial, el primer paso del loop ya no cabe.
+  const defaultInferenceTokens = Math.max(maxContextTokens + 8_000, 20_000);
+  const turnInputBudgetTokens = intFromEnv(env, 'MEMORY_TURN_INPUT_BUDGET', 48_000, 4_000, 400_000);
+  const maxInferenceTokens = intFromEnv(
+    env,
+    'MEMORY_MAX_INFERENCE_TOKENS',
+    defaultInferenceTokens,
+    2_000,
+    200_000
+  );
+
   return {
-    maxContextTokens: intFromEnv(env, 'MEMORY_MAX_CONTEXT_TOKENS', 12_000, 2_000, 200_000),
+    maxContextTokens,
+    maxInferenceTokens,
+    turnInputBudgetTokens: Math.max(turnInputBudgetTokens, maxInferenceTokens),
+    observationMaxTokens: intFromEnv(env, 'MEMORY_OBSERVATION_MAX_TOKENS', 1_500, 300, 20_000),
+    artifactThresholdTokens: intFromEnv(env, 'MEMORY_ARTIFACT_THRESHOLD_TOKENS', 2_000, 400, 50_000),
+    artifactPreviewChars: intFromEnv(env, 'MEMORY_ARTIFACT_PREVIEW_CHARS', 600, 200, 4_000),
     recentMinTokens: intFromEnv(env, 'MEMORY_RECENT_MIN_TOKENS', 2_000, 400, 100_000),
     minCompactTokens: intFromEnv(env, 'MEMORY_MIN_COMPACT_TOKENS', 800, 100, 50_000),
     summaryMaxTokens: intFromEnv(env, 'MEMORY_SUMMARY_MAX_TOKENS', 900, 200, 8_000),

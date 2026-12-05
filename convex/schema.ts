@@ -56,6 +56,8 @@ export default defineSchema({
     chatId: v.id('chats'),
     /** Human-facing company label for Agent Office switcher. */
     companyName: v.optional(v.string()),
+    /** Blueprint elegido para esta sesión; null/undefined = Blueprint por defecto del workspace. */
+    blueprintId: v.optional(v.id('workspaceBlueprints')),
     /** Agente activo como orquestador (null/undefined = orquestador nativo OOTB). */
     orchestratorAgentKey: v.optional(v.string()),
     /** Propósito declarado al crear la sesión desde cero (opcional). */
@@ -470,6 +472,8 @@ export default defineSchema({
    */
   workspaceBlueprints: defineTable({
     organizationId: v.id('organizations'),
+    /** Nombre visible del perfil (varios Blueprints por workspace). */
+    name: v.optional(v.string()),
     version: v.number(),
     sections: v.array(
       v.object({
@@ -517,7 +521,8 @@ export default defineSchema({
       v.literal('created'),
       v.literal('user_save'),
       v.literal('agent_research'),
-      v.literal('import')
+      v.literal('import'),
+      v.literal('rename')
     ),
     actor: v.string(),
     snapshot: v.any(),
@@ -643,11 +648,48 @@ export default defineSchema({
     error: v.optional(v.string()),
     runId: v.optional(v.string()),
     activityId: v.optional(v.string()),
+    /**
+     * Resultado completo cuando excede el presupuesto de contexto (I02).
+     * El original vive en `_storage` de Convex; el contexto recibe preview + ref.
+     */
+    resultStorageId: v.optional(v.string()),
+    resultSha256: v.optional(v.string()),
+    resultBytes: v.optional(v.number()),
+    resultPreview: v.optional(v.string()),
     createdAt: v.string(),
   })
     .index('by_chat', ['chatId'])
     .index('by_chat_createdAt', ['chatId', 'createdAt'])
     .index('by_session', ['sessionId']),
+  /**
+   * Telemetría de inferencia (I02): UNA fila por llamada al modelo, con los
+   * tokens reales que reporta el proveedor. No es memoria: es medición.
+   * `turnId` agrupa todas las llamadas de un mismo turno (incluye el loop).
+   */
+  inferenceUsage: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.optional(v.id('orchestrationSessions')),
+    chatId: v.optional(v.id('chats')),
+    agentKey: v.optional(v.string()),
+    turnId: v.string(),
+    step: v.number(),
+    kind: v.string(),
+    provider: v.string(),
+    model: v.string(),
+    promptTokens: v.number(),
+    completionTokens: v.number(),
+    totalTokens: v.number(),
+    cachedTokens: v.optional(v.number()),
+    estimatedPromptTokens: v.number(),
+    latencyMs: v.number(),
+    ok: v.boolean(),
+    errorCode: v.optional(v.string()),
+    createdAt: v.string(),
+  })
+    .index('by_org_time', ['organizationId', 'createdAt'])
+    .index('by_session_time', ['sessionId', 'createdAt'])
+    .index('by_chat_time', ['chatId', 'createdAt'])
+    .index('by_turn', ['turnId']),
   /**
    * Intención estratégica (una por sesión) y particulares por arnés.
    * Texto breve, persistente, editable por conversación; no es una orden de ejecución.

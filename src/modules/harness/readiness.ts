@@ -104,6 +104,10 @@ export type HarnessReadinessStatus = 'ready' | 'partial' | 'blocked' | 'not_trig
 
 export type HarnessReadiness = {
   harnessType: HarnessKey;
+  /** ¿Hay un agente de este arnés en la sesión? Lo completa la composición server. */
+  active?: boolean;
+  /** Estado del agente de arnés, si está activo. */
+  agentStatus?: string | null;
   label: string;
   contractVersion: number;
   mission: string;

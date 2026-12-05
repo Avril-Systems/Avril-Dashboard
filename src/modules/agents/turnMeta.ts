@@ -10,6 +10,8 @@
  * Lógica PURA y segura para cliente (no importa Convex ni servidor).
  */
 
+import { sanitizeToolError } from './toolErrors.ts';
+
 export type TurnConfidence = 'high' | 'medium' | 'low';
 
 export type TurnTool = {
@@ -23,13 +25,25 @@ export type TurnTool = {
 
 export type TurnIntent = { kind: string; tool?: string; reason?: string };
 
+export type TurnBudgetMeta = {
+  inputTokens: number;
+  outputTokens: number;
+  calls: number;
+  limit: number;
+  stopReason: string;
+};
+
 export type TurnMeta = {
   confidence: TurnConfidence;
   sources: string[];
   tools: TurnTool[];
   intent?: TurnIntent;
   unknowns: string[];
+  /** Coste real del turno (suma de todas las inferencias, loop incluido). */
+  budget?: TurnBudgetMeta;
   generatedAt: string;
+  /** Generative UI (v1): documento renderizable por el catálogo del chat. */
+  genui?: import('../generativeUi/schema.ts').GenUiDocument;
 };
 
 export type BuildTurnMetaInput = {
@@ -41,6 +55,7 @@ export type BuildTurnMetaInput = {
   proposal?: boolean;
   /** respuesta simulada (mock dev). */
   mock?: boolean;
+  budget?: TurnBudgetMeta;
   extraUnknowns?: string[];
   now?: string;
 };
@@ -51,6 +66,7 @@ const SOURCES: Record<string, string> = {
   harness_health: 'Swarmy · orchestratorConnections (heartbeats)',
   list_agents: 'Convex · orchestrationAgents',
   get_activity_result: 'Swarmy · harnessActivities.result',
+  read_artifact: 'Convex · _storage (artefacto de herramienta)',
   assign_activity: 'Swarmy · harnessActivities (cola durable)',
   request_control: 'Swarmy · orchestratorEvents (agent.command.sent)',
   list_extensions: 'Convex · agentExtensionAssignments',
@@ -100,7 +116,9 @@ export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {
   }
 
   for (const tool of tools) {
-    if (!tool.ok) pushUnknown(`La herramienta ${tool.tool} falló: ${tool.error ?? 'error desconocido'}`);
+    if (!tool.ok) {
+      pushUnknown(`La herramienta ${tool.tool} falló: ${sanitizeToolError(tool.error ?? 'error desconocido')}`);
+    }
   }
 
   for (const extra of input.extraUnknowns ?? []) pushUnknown(extra);
@@ -116,6 +134,7 @@ export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {
     sources,
     tools,
     ...(input.intent ? { intent: input.intent } : {}),
+    ...(input.budget ? { budget: input.budget } : {}),
     unknowns,
     generatedAt: input.now ?? new Date().toISOString(),
   };

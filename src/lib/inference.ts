@@ -9,9 +9,13 @@
  *   INFERENCE_TEMPERATURE opcional (default 0.45)
  *   INFERENCE_TIMEOUT_MS  opcional (default 60000)
  *
- * Venice y OpenClaw/bridge son opcionales: se usan solo si el caller los pide
- * explícitamente o si no hay proveedor genérico configurado.
+ * `resolveAutoInferenceConfig()` es la ÚNICA fuente de verdad para "Auto":
+ * Venice/DeepSeek primero (proveedor por defecto de Avril) y el proveedor
+ * genérico OpenAI-compatible después. La compactación de I02 usa la misma
+ * resolución, para que un despliegue DeepSeek/NIM no dependa de Venice.
  */
+
+import { resolveVeniceModel } from './veniceModel.ts';
 
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant';
@@ -28,8 +32,23 @@ export type InferenceConfigResult =
   | { ok: true; config: InferenceConfig }
   | { ok: false; missing: string[] };
 
+/** Tokens reales reportados por el proveedor (`usage`). */
+export type InferenceUsage = {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** Tokens de prompt servidos desde caché, cuando el proveedor lo informa. */
+  cachedTokens?: number;
+};
+
+export type InferenceProviderKey = 'venice' | 'generic';
+
+export type ResolvedInferenceConfig =
+  | { ok: true; provider: InferenceProviderKey; config: InferenceConfig; label: string }
+  | { ok: false; missing: string[] };
+
 export type InferenceResult =
-  | { ok: true; text: string }
+  | { ok: true; text: string; usage?: InferenceUsage }
   | {
       ok: false;
       code: 'INFERENCE_TIMEOUT' | 'INFERENCE_ERROR';
@@ -55,6 +74,60 @@ export function hasInferenceConfig(): boolean {
   return readInferenceConfig().ok;
 }
 
+/**
+ * Venice (DeepSeek por defecto). Acepta `VENICE_INFERENCE_KEY` o la admin key
+ * que ya usaba el Dashboard; la URL puede venir con o sin `/chat/completions`.
+ */
+export function readVeniceConfig(): InferenceConfigResult {
+  const apiKey = process.env.VENICE_INFERENCE_KEY?.trim() || process.env.VENICE_ADMIN_KEY?.trim() || '';
+  if (!apiKey) return { ok: false, missing: ['VENICE_INFERENCE_KEY'] };
+
+  return {
+    ok: true,
+    config: {
+      baseUrl: process.env.VENICE_INFERENCE_URL?.trim() || 'https://api.venice.ai/api/v1',
+      apiKey,
+      model: resolveVeniceModel(),
+    },
+  };
+}
+
+export function hasVeniceConfig(): boolean {
+  return readVeniceConfig().ok;
+}
+
+/**
+ * Resolución de "Auto": Venice/DeepSeek es el proveedor predeterminado de Avril;
+ * si no está configurado, se usa el proveedor genérico OpenAI-compatible.
+ * Devuelve los nombres exactos que faltan para que el error sea accionable.
+ */
+export function resolveAutoInferenceConfig(): ResolvedInferenceConfig {
+  const venice = readVeniceConfig();
+  if (venice.ok) {
+    return {
+      ok: true,
+      provider: 'venice',
+      config: venice.config,
+      label: `Venice · ${venice.config.model}`,
+    };
+  }
+
+  const generic = readInferenceConfig();
+  if (generic.ok) {
+    return {
+      ok: true,
+      provider: 'generic',
+      config: generic.config,
+      label: `OpenAI-compatible · ${generic.config.model}`,
+    };
+  }
+
+  return {
+    ok: false,
+    missing: [...new Set([...venice.missing, ...generic.missing])],
+  };
+}
+
 /** Acepta base `https://host/v1` y también la URL completa de chat completions. */
 export function chatCompletionsUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
@@ -72,6 +145,36 @@ function inferenceTimeoutMs(): number {
   const raw = Number(process.env.INFERENCE_TIMEOUT_MS ?? '60000');
   if (!Number.isFinite(raw) || raw < 1000) return 60000;
   return Math.min(180000, Math.trunc(raw));
+}
+
+/** Normaliza el bloque `usage` de proveedores OpenAI-compatible. */
+export function extractUsage(data: unknown): InferenceUsage | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const raw = (data as Record<string, unknown>).usage;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const usage = raw as Record<string, unknown>;
+
+  const read = (value: unknown): number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
+
+  const promptTokens = read(usage.prompt_tokens ?? usage.input_tokens);
+  const completionTokens = read(usage.completion_tokens ?? usage.output_tokens);
+  const totalTokens = read(usage.total_tokens) || promptTokens + completionTokens;
+  if (promptTokens === 0 && completionTokens === 0 && totalTokens === 0) return undefined;
+
+  const details = usage.prompt_tokens_details;
+  const cachedTokens = read(
+    (details && typeof details === 'object'
+      ? (details as Record<string, unknown>).cached_tokens
+      : undefined) ?? usage.cached_tokens
+  );
+
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    ...(cachedTokens > 0 ? { cachedTokens } : {}),
+  };
 }
 
 function extractText(data: unknown): string {
@@ -152,7 +255,7 @@ export async function callOpenAICompatible(input: {
     }
 
     const text = extractText(data);
-    if (text) return { ok: true, text };
+    if (text) return { ok: true, text, usage: extractUsage(data) };
 
     return {
       ok: false,

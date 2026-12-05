@@ -25,7 +25,7 @@ import {
 import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
 import { readMemoryConfig } from '@/src/modules/memory/config';
 import { estimateTokens, selectRecentMessages } from '@/src/modules/memory/context';
-import { callOpenAICompatible, readInferenceConfig } from '@/src/lib/inference';
+import { callOpenAICompatible } from '@/src/lib/inference';
 import type { InferenceConfig } from '@/src/lib/inference';
 import {
   appendCommunicationEvent,
@@ -74,9 +74,7 @@ export type ConsultAgentResult =
   | { ok: false; error: string; message?: AgentMessageRow };
 
 function resolveInference(): { ok: true; config: InferenceConfig } | { ok: false; missing: string[] } {
-  const primary = readInferenceConfig();
-  if (primary.ok) return { ok: true, config: primary.config };
-
+  // Venice/DeepSeek es la ruta efectiva de Auto y de las consultas internas.
   const veniceKey = process.env.VENICE_INFERENCE_KEY?.trim();
   if (veniceKey) {
     return {
@@ -84,11 +82,11 @@ function resolveInference(): { ok: true; config: InferenceConfig } | { ok: false
       config: {
         baseUrl: process.env.VENICE_INFERENCE_URL?.trim() || 'https://api.venice.ai/api/v1',
         apiKey: veniceKey,
-        model: process.env.VENICE_MODEL?.trim() || 'venice-uncensored',
+        model: process.env.VENICE_MODEL?.trim() || 'deepseek-v4-1-flash-1017',
       },
     };
   }
-  return { ok: false, missing: primary.missing };
+  return { ok: false, missing: ['VENICE_INFERENCE_KEY'] };
 }
 
 function isExternalAgent(agent: any): boolean {
@@ -201,7 +199,7 @@ export async function consultAgent(input: ConsultAgentInput): Promise<ConsultAge
     const memoryConfig = readMemoryConfig();
     const [intentions, blueprintResponse, recipientChat] = await Promise.all([
       getSessionIntentions({ sessionId: input.sessionId }).catch(() => null),
-      getWorkspaceBlueprint({ organizationId: input.organizationId }),
+      getWorkspaceBlueprint({ organizationId: input.organizationId, sessionId: input.sessionId }),
       getOrCreateAgentChat({ sessionId: input.sessionId, agentKey: toAgentKey }),
     ]);
 

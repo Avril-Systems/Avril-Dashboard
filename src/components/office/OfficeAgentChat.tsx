@@ -16,7 +16,10 @@ import TextareaAutosize from 'react-textarea-autosize';
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
 import { ArrowDown, AtSign, Check, Copy, FileText, Image as ImageIcon, Mic, Paperclip, Send, Smile, Square, X } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
+import { GeneratedBlocks } from '@/components/generative/generated-blocks';
+import { GenUiActionsProvider } from '@/components/generative/actions-context';
 import { cn } from '@/lib/utils';
+import type { GenUiDocument } from '@/src/modules/generativeUi/schema';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
@@ -35,6 +38,9 @@ type TurnMetaLite = {
   tools: Array<{ tool: string; ok: boolean; error?: string }>;
   unknowns: string[];
   generatedAt: string;
+  /** Generative UI (v1): documento validado que renderiza el catálogo. */
+  genui?: GenUiDocument | null;
+  genuiSummary?: { blocks?: number } | null;
   internalCommunication?: {
     threadId?: string;
     messageId?: string;
@@ -86,6 +92,30 @@ type ServerToolCall = {
 };
 
 type ModelChoice = 'auto' | 'openai' | 'venice' | 'codex' | 'opus' | 'mock';
+
+/**
+ * El hilo es append-only: si el último mensaje no cambió, conservamos el array
+ * y evitamos re-renders (y saltos de scroll) en cada poll de 4 s.
+ */
+function sameMessageRows(current: ServerMessage[], rows: ServerMessage[]): boolean {
+  if (current === rows) return true;
+  if (current.length !== rows.length) return false;
+  if (current.length === 0) return true;
+  const lastCurrent = current[current.length - 1];
+  const lastNext = rows[rows.length - 1];
+  return (
+    lastCurrent._id === lastNext._id &&
+    lastCurrent.content === lastNext.content &&
+    lastCurrent.createdAt === lastNext.createdAt
+  );
+}
+
+function sameToolCallRows(current: ServerToolCall[], rows: ServerToolCall[]): boolean {
+  if (current === rows) return true;
+  if (current.length !== rows.length) return false;
+  if (current.length === 0) return true;
+  return current[current.length - 1]._id === rows[rows.length - 1]._id;
+}
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 const POLL_MS = 4000;
@@ -254,6 +284,8 @@ export default function OfficeAgentChat({
   selectedAgentKey,
   onSelectAgent,
   draft,
+  starterPrompt,
+  onDraftConsumed,
   draftScope = 'default',
 }: {
   agents: AgentOption[];
@@ -261,6 +293,9 @@ export default function OfficeAgentChat({
   selectedAgentKey: string | null;
   onSelectAgent: (key: string) => void;
   draft?: string | null;
+  /** Prompt de onboarding que solo debe aparecer hasta el primer envío. */
+  starterPrompt?: string | null;
+  onDraftConsumed?: () => void;
   /** Aísla borradores por workspace (la página pasa `org:session`). */
   draftScope?: string;
 }) {
@@ -271,9 +306,13 @@ export default function OfficeAgentChat({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [model, setModel] = useState<ModelChoice>('auto');
+  const [modelUsed, setModelUsed] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMessage | null>(null);
   const [selectedMentions, setSelectedMentions] = useState<Array<{ agentKey: string; name: string }>>([]);
   const [proposal, setProposal] = useState<ToolProposal | null>(null);
+  /** Ids de propuestas pendientes según el servidor; null = aún sin cargar. */
+  const [pendingProposalIds, setPendingProposalIds] = useState<Set<string> | null>(null);
+  const [busyProposalId, setBusyProposalId] = useState<string | null>(null);
   const [toolNote, setToolNote] = useState<string | null>(null);
   const [toolCalls, setToolCalls] = useState<ServerToolCall[]>([]);
   const [selectorOpen, setSelectorOpen] = useState(false);
@@ -289,11 +328,27 @@ export default function OfficeAgentChat({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sendingRef = useRef(false);
 
-  const activeAgent = agents.find((agent) => agent.agentKey === selectedAgentKey) ?? agents[0] ?? null;
+  /**
+   * Si el agente seleccionado desaparece un instante del poll de la sesión, NO
+   * cambiamos de hilo ni desmontamos el chat: conservamos la key seleccionada
+   * con una identidad de respaldo hasta que vuelva.
+   */
+  const selectedAgent = selectedAgentKey
+    ? agents.find((agent) => agent.agentKey === selectedAgentKey) ?? null
+    : null;
+  const activeAgent =
+    selectedAgent ??
+    (selectedAgentKey
+      ? { agentKey: selectedAgentKey, name: selectedAgentKey, role: undefined, status: 'idle' }
+      : agents[0] ?? null);
   const activeAgentKey = activeAgent?.agentKey ?? null;
+  const threadKey = sessionId && activeAgentKey ? `${sessionId}::${activeAgentKey}` : null;
   const activeAgentKeyRef = useRef<string | null>(activeAgentKey);
+  const loadedThreadKeyRef = useRef<string | null>(null);
   const currentDraftKey = activeAgentKey ? draftKey(draftScope, activeAgentKey) : null;
-  const starterDraft = activeAgent?.role === 'orchestrator' ? draft ?? null : null;
+  const rawStarterDraft = activeAgent?.role === 'orchestrator' ? starterPrompt ?? null : null;
+  const [starterConsumed, setStarterConsumed] = useState(false);
+  const starterDraft = starterConsumed ? null : rawStarterDraft;
   /** En pantallas táctiles Enter no envía: se usa el botón. */
   const coarsePointer = useRef(false);
 
@@ -302,6 +357,53 @@ export default function OfficeAgentChat({
     if (DASHBOARD_TOKEN) headers['x-dashboard-token'] = DASHBOARD_TOKEN;
     return headers;
   }, []);
+
+  const starterStorageKey = currentDraftKey ? `${currentDraftKey}:starter-consumed` : null;
+
+  /**
+   * La página padre pasa `onDraftConsumed` inline: guardamos la última versión
+   * en un ref para que `consumeStarter` (y `load`) no cambien de identidad en
+   * cada render del padre y el hilo no se reinicie en cada poll de sesión.
+   */
+  const onDraftConsumedRef = useRef(onDraftConsumed);
+  useEffect(() => {
+    onDraftConsumedRef.current = onDraftConsumed;
+  }, [onDraftConsumed]);
+
+  const consumeStarter = useCallback(() => {
+    if (starterStorageKey) {
+      try {
+        window.localStorage.setItem(starterStorageKey, '1');
+      } catch {
+        // private mode
+      }
+    }
+    if (rawStarterDraft) {
+      setInput((current) => (current.trim() === rawStarterDraft.trim() ? '' : current));
+      if (currentDraftKey) writeDraft(currentDraftKey, '');
+    }
+    setStarterConsumed(true);
+    onDraftConsumedRef.current?.();
+  }, [starterStorageKey, rawStarterDraft, currentDraftKey]);
+
+  useEffect(() => {
+    if (!starterStorageKey) {
+      setStarterConsumed(false);
+      return;
+    }
+    try {
+      setStarterConsumed(window.localStorage.getItem(starterStorageKey) === '1');
+    } catch {
+      setStarterConsumed(false);
+    }
+  }, [starterStorageKey]);
+
+  useEffect(() => {
+    if (!starterConsumed || !rawStarterDraft) return;
+    if (input.trim() !== rawStarterDraft.trim()) return;
+    setInput('');
+    if (currentDraftKey) writeDraft(currentDraftKey, '');
+  }, [starterConsumed, rawStarterDraft, currentDraftKey, input]);
 
   useEffect(() => {
     coarsePointer.current =
@@ -333,8 +435,8 @@ export default function OfficeAgentChat({
 
   const load = useCallback(async (): Promise<ServerMessage[]> => {
     if (!sessionId || !activeAgentKey) {
-      setMessages([]);
-      setChatId(null);
+      // No tocamos el historial: un hueco transitorio del poll de agentes no
+      // debe borrar la conversación visible.
       return [];
     }
     const requestedAgentKey = activeAgentKey;
@@ -349,8 +451,10 @@ export default function OfficeAgentChat({
       if (activeAgentKeyRef.current !== requestedAgentKey) return [];
       if (!res.ok || data?.ok === false) {
         if (res.status === 404) {
-          setMessages([]);
+          // Si el hilo aún no existe, el cambio de hilo ya dejó messages=[].
+          // Si es un 404 transitorio, conservamos el historial visible.
           setChatId(null);
+          setPendingProposalIds(new Set());
           setError(null);
           return [];
         }
@@ -360,9 +464,29 @@ export default function OfficeAgentChat({
       setError(null);
       setChatId(typeof data.chatId === 'string' ? data.chatId : null);
       const rows = Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : [];
-      setMessages(rows);
-      setToolCalls(Array.isArray(data.toolCalls) ? (data.toolCalls as ServerToolCall[]) : []);
+      setMessages((current) => {
+        if (sameMessageRows(current, rows)) return current;
+        // El poll puede devolver [] durante una escritura; no vaciamos la vista.
+        if (rows.length === 0 && current.length > 0) return current;
+        return rows;
+      });
+      if (rawStarterDraft && rows.some((message) => message.authorType === 'human')) {
+        consumeStarter();
+      }
+      const nextToolCalls = Array.isArray(data.toolCalls) ? (data.toolCalls as ServerToolCall[]) : [];
+      setToolCalls((current) => (sameToolCallRows(current, nextToolCalls) ? current : nextToolCalls));
       const proposals = Array.isArray(data.proposals) ? (data.proposals as ServerProposal[]) : [];
+      const nextPendingProposalIds = new Set(proposals.map((entry) => entry._id));
+      setPendingProposalIds((current) => {
+        if (
+          current &&
+          current.size === nextPendingProposalIds.size &&
+          [...nextPendingProposalIds].every((id) => current.has(id))
+        ) {
+          return current;
+        }
+        return nextPendingProposalIds;
+      });
       setProposal((current) =>
         current ??
         (proposals[0]
@@ -381,11 +505,43 @@ export default function OfficeAgentChat({
       setError(err instanceof Error ? err.message : 'No se pudo cargar la conversación.');
       return [];
     }
-  }, [sessionId, activeAgentKey, authHeaders]);
+  }, [sessionId, activeAgentKey, authHeaders, consumeStarter, rawStarterDraft]);
 
-  // Cambio de agente = otro hilo y otro borrador.
+  /**
+   * El intervalo de polling no debe depender de la identidad de `load`:
+   * cualquier callback inestable del padre reiniciaría el hilo cada 4 s.
+   */
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+
   useEffect(() => {
     activeAgentKeyRef.current = activeAgentKey;
+  }, [activeAgentKey]);
+
+  // Polling de fondo: un solo intervalo por sesión, independiente del hilo.
+  useEffect(() => {
+    if (!sessionId) return;
+    const id = setInterval(() => {
+      if (!activeAgentKeyRef.current) return;
+      void loadRef.current();
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [sessionId]);
+
+  // Solo un cambio REAL de hilo limpia el historial y enciende "Cargando".
+  // Un `threadKey` null transitorio no borra nada; el mismo hilo se refresca
+  // en segundo plano sin reiniciar loading ni desmontar los bloques.
+  useEffect(() => {
+    if (!threadKey) return;
+
+    if (loadedThreadKeyRef.current === threadKey) {
+      void loadRef.current();
+      return;
+    }
+
+    loadedThreadKeyRef.current = threadKey;
     setMessages([]);
     setChatId(null);
     setError(null);
@@ -393,14 +549,12 @@ export default function OfficeAgentChat({
     setToolNote(null);
     setToolCalls([]);
     setProposal(null);
+    setPendingProposalIds(null);
+    setBusyProposalId(null);
     setSelectorOpen(false);
-    if (!activeAgentKey) return;
-
     setLoading(true);
-    void load().finally(() => setLoading(false));
-    const id = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(id);
-  }, [activeAgentKey, load]);
+    void loadRef.current().finally(() => setLoading(false));
+  }, [threadKey]);
 
   // Borrador: se lee al entrar y se guarda al escribir.
   useEffect(() => {
@@ -409,15 +563,16 @@ export default function OfficeAgentChat({
       return;
     }
     const stored = readDraft(currentDraftKey);
-    setInput(stored ?? starterDraft ?? '');
+    setInput(stored ?? starterDraft ?? draft ?? '');
     // Solo al cambiar de hilo: no pisar lo que el usuario escribe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentDraftKey]);
 
   useEffect(() => {
-    if (!starterDraft) return;
-    setInput((current) => (current.trim() ? current : starterDraft));
-  }, [starterDraft]);
+    const next = draft ?? starterDraft;
+    if (!next) return;
+    setInput((current) => (current.trim() ? current : next));
+  }, [draft, starterDraft]);
 
   useEffect(() => {
     if (!currentDraftKey) return;
@@ -539,6 +694,7 @@ export default function OfficeAgentChat({
     const text = composed;
     if (!text || !activeAgent || !sessionId || sendingRef.current) return;
     sendingRef.current = true;
+    consumeStarter();
     const startedAt = Date.now();
     setInput('');
     setSelectedMentions([]);
@@ -598,6 +754,7 @@ export default function OfficeAgentChat({
       }
 
       if (typeof data.chatId === 'string') setChatId(data.chatId);
+      if (typeof data.model === 'string') setModelUsed(data.model);
 
       const rawProposal = data?.proposal;
       if (data?.requiresConfirmation === true && rawProposal && typeof rawProposal.id === 'string' && typeof rawProposal.tool === 'string') {
@@ -650,65 +807,106 @@ export default function OfficeAgentChat({
       void load();
       inputRef.current?.focus();
     }
-  }, [input, attachments, activeAgent, sessionId, authHeaders, load, model, currentDraftKey, selectedMentions]);
+  }, [input, attachments, activeAgent, sessionId, authHeaders, load, model, currentDraftKey, selectedMentions, consumeStarter]);
+
+  /** Confirmación por id: la usan tanto el banner como las tarjetas del mensaje. */
+  const confirmProposalById = useCallback(
+    async (proposalId: string) => {
+      if (!proposalId || !activeAgent || !sessionId || sending) return;
+      setSending(true);
+      setBusyProposalId(proposalId);
+      setError(null);
+      try {
+        const res = await fetch('/api/chat/respond', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, confirmProposalId: proposalId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data?.ok === false) {
+          setError(data?.error?.message ?? `No se pudo ejecutar la acción (HTTP ${res.status}).`);
+          if (res.status === 404 || res.status === 409) {
+            setProposal((current) => (current?.id === proposalId ? null : current));
+            setPendingProposalIds((current) => {
+              if (!current) return current;
+              const next = new Set(current);
+              next.delete(proposalId);
+              return next;
+            });
+            void load();
+          }
+          return;
+        }
+        setProposal((current) => (current?.id === proposalId ? null : current));
+        setPendingProposalIds((current) => {
+          if (!current) return current;
+          const next = new Set(current);
+          next.delete(proposalId);
+          return next;
+        });
+        setToolNote(
+          data?.proposalStatus === 'failed'
+            ? 'La acción falló; revisa el detalle en el hilo.'
+            : 'Acción ejecutada. Revisa el resultado en el hilo.'
+        );
+        if (typeof data?.warning === 'string' && data.warning) setError(data.warning);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'No se pudo ejecutar la acción.');
+      } finally {
+        setSending(false);
+        setBusyProposalId(null);
+        void load();
+        inputRef.current?.focus();
+      }
+    },
+    [activeAgent, sessionId, sending, authHeaders, load]
+  );
+
+  const cancelProposalById = useCallback(
+    async (proposalId: string) => {
+      if (!proposalId || !activeAgent || !sessionId || sending) return;
+      setSending(true);
+      setBusyProposalId(proposalId);
+      setError(null);
+      try {
+        const res = await fetch('/api/chat/respond', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, cancelProposalId: proposalId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data?.ok === false) {
+          setError(data?.error?.message ?? `No se pudo cancelar la propuesta (HTTP ${res.status}).`);
+          return;
+        }
+        setProposal((current) => (current?.id === proposalId ? null : current));
+        setPendingProposalIds((current) => {
+          if (!current) return current;
+          const next = new Set(current);
+          next.delete(proposalId);
+          return next;
+        });
+        setToolNote(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'No se pudo cancelar la propuesta.');
+      } finally {
+        setSending(false);
+        setBusyProposalId(null);
+        void load();
+      }
+    },
+    [activeAgent, sessionId, sending, authHeaders, load]
+  );
 
   const confirmProposal = useCallback(async () => {
-    if (!proposal || !activeAgent || !sessionId || sending) return;
-    setSending(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/chat/respond', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, confirmProposalId: proposal.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.ok === false) {
-        setError(data?.error?.message ?? `No se pudo ejecutar la acción (HTTP ${res.status}).`);
-        if (res.status === 404 || res.status === 409) {
-          setProposal(null);
-          void load();
-        }
-        return;
-      }
-      setProposal(null);
-      setToolNote(`Acción ejecutada: ${proposal.tool}`);
-      if (typeof data?.warning === 'string' && data.warning) setError(data.warning);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo ejecutar la acción.');
-    } finally {
-      setSending(false);
-      void load();
-      inputRef.current?.focus();
-    }
-  }, [proposal, activeAgent, sessionId, sending, authHeaders, load]);
+    if (proposal) await confirmProposalById(proposal.id);
+  }, [proposal, confirmProposalById]);
 
   const cancelProposal = useCallback(async () => {
-    if (!proposal || !activeAgent || !sessionId) return;
-    setSending(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/chat/respond', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, cancelProposalId: proposal.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.ok === false) {
-        setError(data?.error?.message ?? `No se pudo cancelar la propuesta (HTTP ${res.status}).`);
-        return;
-      }
-      setProposal(null);
-      setToolNote(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cancelar la propuesta.');
-    } finally {
-      setSending(false);
-      void load();
-    }
-  }, [proposal, activeAgent, sessionId, sending, authHeaders, load]);
+    if (proposal) await cancelProposalById(proposal.id);
+  }, [proposal, cancelProposalById]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
@@ -738,6 +936,21 @@ export default function OfficeAgentChat({
       } satisfies ServerMessage,
     ];
   }, [messages, pending]);
+
+  /** Propuestas que ya se muestran como tarjeta dentro de un mensaje. */
+  const blockProposalIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const message of messages) {
+      const blocks = message.meta?.genui?.blocks;
+      if (!Array.isArray(blocks)) continue;
+      for (const block of blocks) {
+        if (block?.type !== 'approval') continue;
+        const proposalId = (block as { props?: { proposalId?: unknown } }).props?.proposalId;
+        if (typeof proposalId === 'string') ids.add(proposalId);
+      }
+    }
+    return ids;
+  }, [messages]);
 
   if (!activeAgent) {
     return (
@@ -771,6 +984,9 @@ export default function OfficeAgentChat({
         </span>
 
         <div className="ml-auto flex items-center gap-2">
+          <span className="hidden text-[10px] text-muted-foreground sm:inline" title="Modelo realmente usado en la última respuesta">
+            {modelUsed ?? 'Auto'}
+          </span>
           <select
             value={model}
             onChange={(event) => setModel(event.target.value as ModelChoice)}
@@ -778,7 +994,7 @@ export default function OfficeAgentChat({
             aria-label="Proveedor de inferencia"
             className="rounded-md border border-border/60 bg-background/40 px-1.5 py-1 text-[11px] text-foreground"
           >
-            <option value="auto">Auto</option>
+            <option value="auto">Auto · DeepSeek</option>
             <option value="openai">OpenAI-compatible</option>
             <option value="venice">Venice</option>
             <option value="codex">Codex (bridge)</option>
@@ -823,6 +1039,14 @@ export default function OfficeAgentChat({
       {toolNote && (
         <p className="border-b border-border/40 bg-background/20 px-3 py-1 text-[10px] text-muted-foreground">{toolNote}</p>
       )}
+      {toolCalls.some((call) => call.tool === 'save_company_blueprint' && call.ok) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-[10px] text-emerald-200">
+          <span>Company Blueprint actualizado. Revísalo y edítalo antes de continuar.</span>
+          <a href="/blueprint" className="rounded-full border border-emerald-400/40 px-2 py-0.5 text-emerald-100 hover:bg-emerald-400/10">
+            Revisar tarjeta
+          </a>
+        </div>
+      )}
       {toolCalls.length > 0 && (
         <details className="border-b border-border/40 bg-background/20 px-3 py-1.5">
           <summary className="cursor-pointer select-none text-[10px] text-muted-foreground">
@@ -850,6 +1074,14 @@ export default function OfficeAgentChat({
       <StickToBottom className="relative min-h-0 flex-1" initial="smooth" resize="smooth">
         <JumpToLatest agentKey={activeAgentKey ?? ''} ready={!loading && visibleMessages.length > 0} />
         <StickToBottom.Content className="px-3 py-4 md:px-4">
+          <GenUiActionsProvider
+            value={{
+              pendingProposalIds,
+              busyProposalId,
+              onConfirmProposal: (proposalId) => void confirmProposalById(proposalId),
+              onCancelProposal: (proposalId) => void cancelProposalById(proposalId),
+            }}
+          >
           <div className="mx-auto w-full max-w-3xl space-y-4">
             {visibleMessages.length === 0 && (
               <div className="flex min-h-[180px] items-center justify-center">
@@ -888,6 +1120,7 @@ export default function OfficeAgentChat({
                       </p>
                     )}
                     <MarkdownBody content={message.content} />
+                    {!isHuman && message.meta?.genui && <GeneratedBlocks doc={message.meta.genui} />}
                     {message.mentions && message.mentions.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         {message.mentions.map((mention) => (
@@ -944,11 +1177,12 @@ export default function OfficeAgentChat({
               </div>
             )}
           </div>
+          </GenUiActionsProvider>
         </StickToBottom.Content>
         <ScrollDownButton />
       </StickToBottom>
 
-      {proposal && (
+      {proposal && !blockProposalIds.has(proposal.id) && (
         <div className="space-y-1.5 border-t border-approval-line bg-approval-soft px-3 py-2">
           <p className="font-heading text-[10px] uppercase tracking-wide text-approval-text">Acción pendiente de confirmación</p>
           <p className="whitespace-pre-wrap text-[11px] text-foreground/90">{proposal.summary || proposal.tool}</p>
@@ -1149,7 +1383,7 @@ export default function OfficeAgentChat({
                 title="Proveedor de inferencia"
                 className="ml-1 rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-[10px] text-foreground"
               >
-                <option value="auto">Auto</option>
+                <option value="auto">Auto · DeepSeek</option>
                 <option value="openai">OpenAI-compatible</option>
                 <option value="venice">Venice</option>
                 <option value="codex">Codex (bridge)</option>

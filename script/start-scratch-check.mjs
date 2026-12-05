@@ -91,8 +91,9 @@ if (sessionId) {
     serverSecret: SECRET,
     sessionId,
   });
-  if ((agents ?? []).length === 0) pass('Sin agentes provisionados');
-  else fail('Sin agentes provisionados', new Error(`${agents.length} agentes`));
+  const keys = (agents ?? []).map((agent) => agent.agentKey);
+  if (keys.length === 1 && keys[0] === 'swarm-strategy') pass('Orquestador nativo por defecto');
+  else fail('Orquestador nativo por defecto', new Error(`keys=${keys.join(',')}`));
 
   const doc = await convex.query(anyApi.serverOrchestration.getSessionServer, { serverSecret: SECRET, sessionId });
   const clean = !doc?.spawnRequestId && !doc?.vpsRef && !doc?.containerRef;

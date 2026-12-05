@@ -77,7 +77,17 @@ if (sessionId) pass('Sesión vacía creada', sessionId);
 else fail('Sesión vacía creada', new Error(JSON.stringify(session.body)));
 
 if (sessionId) {
-  const kinds = ['orchestrator', 'support', 'b2b', 'prospecting', 'marketing'];
+  const orchestrator = await api('/api/orchestration/agents/native', cookie, {
+    method: 'POST',
+    body: JSON.stringify({ sessionId, kind: 'orchestrator' }),
+  });
+  if (orchestrator.status === 200 && orchestrator.body?.created === false) {
+    pass('Orquestador nativo ya existe', orchestrator.body.agentKey);
+  } else {
+    fail('Orquestador nativo ya existe', new Error(`${orchestrator.status} ${JSON.stringify(orchestrator.body)}`));
+  }
+
+  const kinds = ['support', 'b2b', 'prospecting', 'marketing'];
   for (const kind of kinds) {
     const added = await api('/api/orchestration/agents/native', cookie, {
       method: 'POST',

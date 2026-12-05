@@ -9,6 +9,7 @@
  */
 
 import type * as agentMessages from "../agentMessages.js";
+import type * as artifacts from "../artifacts.js";
 import type * as authNonce from "../authNonce.js";
 import type * as bootstrap from "../bootstrap.js";
 import type * as chatMemory from "../chatMemory.js";
@@ -18,6 +19,7 @@ import type * as deployments from "../deployments.js";
 import type * as extensions from "../extensions.js";
 import type * as founderGeneration from "../founderGeneration.js";
 import type * as http from "../http.js";
+import type * as inferenceUsage from "../inferenceUsage.js";
 import type * as lib_agentAreas from "../lib/agentAreas.js";
 import type * as lib_authz from "../lib/authz.js";
 import type * as lib_blueprint from "../lib/blueprint.js";
@@ -27,6 +29,7 @@ import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
 import type * as lib_founderPrompts from "../lib/founderPrompts.js";
 import type * as lib_harnessActivities from "../lib/harnessActivities.js";
 import type * as lib_harnessContracts from "../lib/harnessContracts.js";
+import type * as lib_onboarding from "../lib/onboarding.js";
 import type * as lib_venice from "../lib/venice.js";
 import type * as nativeAgents from "../nativeAgents.js";
 import type * as organizations from "../organizations.js";
@@ -53,6 +56,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   agentMessages: typeof agentMessages;
+  artifacts: typeof artifacts;
   authNonce: typeof authNonce;
   bootstrap: typeof bootstrap;
   chatMemory: typeof chatMemory;
@@ -62,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   extensions: typeof extensions;
   founderGeneration: typeof founderGeneration;
   http: typeof http;
+  inferenceUsage: typeof inferenceUsage;
   "lib/agentAreas": typeof lib_agentAreas;
   "lib/authz": typeof lib_authz;
   "lib/blueprint": typeof lib_blueprint;
@@ -71,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   "lib/founderPrompts": typeof lib_founderPrompts;
   "lib/harnessActivities": typeof lib_harnessActivities;
   "lib/harnessContracts": typeof lib_harnessContracts;
+  "lib/onboarding": typeof lib_onboarding;
   "lib/venice": typeof lib_venice;
   nativeAgents: typeof nativeAgents;
   organizations: typeof organizations;

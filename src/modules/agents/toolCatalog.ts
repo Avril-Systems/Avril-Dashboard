@@ -18,6 +18,7 @@ export type AgentToolName =
   | 'harness_health'
   | 'list_agents'
   | 'get_activity_result'
+  | 'read_artifact'
   | 'assign_activity'
   | 'request_control'
   | 'get_intentions'
@@ -63,6 +64,8 @@ export type AgentToolDef = {
   direct?: boolean;
   description: string;
   args: AgentToolArg[];
+  /** Condiciones que el prompt exige antes de usar la tool (el ejecutor las revalida). */
+  preconditions?: string[];
 };
 
 export const AGENT_TOOLS: AgentToolDef[] = [
@@ -96,7 +99,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'list_agents',
     kind: 'read',
     description:
-      'Agentes registrados en la sesión de orquestación actual (agentKey, nombre, rol y estado). No permite consultar otra sesión.',
+      'Agentes REGISTRADOS en esta sesión (agentKey, nombre, rol y estado). Es la fuente para distinguir el equipo activo del catálogo de arneses; úsala antes de recomendar o delegar. No permite consultar otra sesión.',
     args: [],
   },
   {
@@ -115,6 +118,30 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         name: 'waitMs',
         type: 'number',
         description: 'Espera máxima en milisegundos (0–10000) si la actividad sigue en cola o ejecutándose.',
+      },
+    ],
+  },
+  {
+    name: 'read_artifact',
+    kind: 'read',
+    description:
+      'Lee por partes el resultado completo de una herramienta anterior cuando la observación traía una `ref`. Úsala solo si necesitas el detalle que no cupo en el contexto; nunca inventes una ref.',
+    args: [
+      {
+        name: 'ref',
+        type: 'string',
+        required: true,
+        description: 'Referencia exacta que aparece en la observación de la herramienta (ref=...).',
+      },
+      {
+        name: 'offset',
+        type: 'number',
+        description: 'Carácter inicial (default 0).',
+      },
+      {
+        name: 'limit',
+        type: 'number',
+        description: 'Caracteres a devolver (200–8000; default 2000).',
       },
     ],
   },
@@ -395,7 +422,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'get_harness_contract',
     kind: 'read',
     description:
-      'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son futuras y el estado de cada requisito (confirmed/researched/hypothesis/unknown). Solo lectura.',
+      'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son implementadas/conectables/no desarrolladas, si el arnés tiene agente activo y el estado de cada requisito. Úsalo antes de recomendar, delegar o prometer trabajo. Solo lectura.',
     args: [
       { name: 'harnessType', type: 'string', description: 'marketing | prospecting | b2b | support. Si se omite, evalúa los cuatro.' },
       { name: 'activity', type: 'string', description: 'Enfoca una actividad concreta del contrato.' },
@@ -428,7 +455,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'assign_activity',
     kind: 'write',
     description:
-      'Propone encolar una actividad real de un arnés (crea run + actividad queued; la ejecuta el worker). Requiere confirmación del operador.',
+      'Propone encolar una actividad real de un arnés con agente activo (crea run + actividad queued; la ejecuta el worker). Requiere confirmación del operador.',
+    preconditions: [
+      'El arnés destino debe tener un agente activo en esta sesión.',
+      'Requiere confirmación explícita del operador.',
+    ],
     args: [
       { name: 'harnessType', type: 'string', description: 'Orquestador: arnés destino (obligatorio). Agente de arnés: se ignora; el servidor usa el suyo.' },
       {
@@ -473,7 +504,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Define/actualiza la intención general y deriva intenciones particulares para los arneses. Texto breve (≤600 caracteres por intención). No es una orden de ejecución: los arneses deciden cómo cumplirla.',
+      'Actualiza la intención general y/o las particulares cuando el usuario toma una decisión estratégica o pide cambiarla. Texto breve (≤600 caracteres por intención). No es una orden de ejecución. Solo aplica intenciones a arneses con agente activo; informa de las omitidas.',
+    preconditions: [
+      'Debe existir una decisión o petición de cambio del usuario; una pregunta informativa no autoriza el cambio.',
+      'Solo se aplican intenciones a arneses con agente activo; el resto se omite y se reporta.',
+    ],
     args: [
       { name: 'strategic', type: 'string', description: 'Intención general de la sesión (una o dos frases).' },
       {
@@ -488,7 +523,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Actualiza la intención particular de un arnés concreto (intervención directa del usuario). Texto breve (≤600 caracteres).',
+      'Actualiza la intención particular de un arnés con agente activo cuando el usuario toma una decisión o pide el cambio. Texto breve (≤600 caracteres).',
+    preconditions: [
+      'El arnés debe tener un agente activo en esta sesión.',
+      'Debe existir una decisión o petición de cambio del usuario para ese arnés.',
+    ],
     args: [
       { name: 'harnessType', type: 'string', required: true, description: 'support | b2b | prospecting | marketing.' },
       { name: 'body', type: 'string', required: true, description: 'Intención breve del arnés.' },
@@ -515,6 +554,7 @@ export function isWriteTool(name: string): boolean {
 const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'list_activities',
   'get_activity_result',
+  'read_artifact',
   'assign_activity',
   'get_my_intention',
   'set_my_intention',

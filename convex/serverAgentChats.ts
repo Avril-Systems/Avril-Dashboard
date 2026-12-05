@@ -1,6 +1,7 @@
 import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
+import { ensureWebFetchCapability } from './lib/onboarding';
 
 /**
  * Conversaciones por agente (S01).
@@ -107,6 +108,19 @@ export const getOrCreateAgentChatServer = mutation({
       .first();
     if (!agent) throw new Error('Unknown agent for this session.');
 
+    // Backfill idempotente para sesiones creadas antes del onboarding: el
+    // orquestador necesita lectura web para investigar la URL inicial.
+    if (args.agentKey === 'swarm-strategy') {
+      await ensureWebFetchCapability(
+        ctx,
+        session.organizationId,
+        args.sessionId,
+        args.agentKey,
+        'system:onboarding',
+        new Date().toISOString()
+      );
+    }
+
     const existing = await ctx.db
       .query('chats')
       .withIndex('by_session_agent', (q) =>
@@ -150,6 +164,10 @@ export const recordAgentToolCallServer = mutation({
     error: v.optional(v.string()),
     runId: v.optional(v.string()),
     activityId: v.optional(v.string()),
+    resultStorageId: v.optional(v.string()),
+    resultSha256: v.optional(v.string()),
+    resultBytes: v.optional(v.number()),
+    resultPreview: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -159,6 +177,9 @@ export const recordAgentToolCallServer = mutation({
     const chat = requireEntity(await ctx.db.get(args.chatId), 'Chat');
     if (chat.orchestrationSessionId !== args.sessionId || chat.kind !== 'agent') {
       throw new Error('El chat no corresponde a la sesión/agente indicados.');
+    }
+    if (String(chat.agentKey ?? '') !== args.agentKey) {
+      throw new Error('El chat no pertenece al agente indicado.');
     }
 
     return await ctx.db.insert('agentToolCalls', {
@@ -171,6 +192,12 @@ export const recordAgentToolCallServer = mutation({
       error: args.error?.slice(0, 500),
       runId: args.runId?.slice(0, 128),
       activityId: args.activityId?.slice(0, 128),
+      ...(args.resultStorageId ? { resultStorageId: args.resultStorageId.slice(0, 128) } : {}),
+      ...(args.resultSha256 ? { resultSha256: args.resultSha256.slice(0, 64) } : {}),
+      ...(typeof args.resultBytes === 'number' && args.resultBytes > 0
+        ? { resultBytes: Math.trunc(args.resultBytes) }
+        : {}),
+      ...(args.resultPreview ? { resultPreview: args.resultPreview.slice(0, 600) } : {}),
       createdAt: new Date().toISOString(),
     });
   },
@@ -184,6 +211,10 @@ const toolCallPublic = (row: {
   error?: string;
   runId?: string;
   activityId?: string;
+  resultStorageId?: string;
+  resultSha256?: string;
+  resultBytes?: number;
+  resultPreview?: string;
   createdAt: string;
 }) => ({
   _id: row._id,
@@ -193,6 +224,10 @@ const toolCallPublic = (row: {
   error: row.error ?? null,
   runId: row.runId ?? null,
   activityId: row.activityId ?? null,
+  resultStorageId: row.resultStorageId ?? null,
+  resultSha256: row.resultSha256 ?? null,
+  resultBytes: row.resultBytes ?? null,
+  resultPreview: row.resultPreview ?? null,
   createdAt: row.createdAt,
 });
 

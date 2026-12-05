@@ -1,0 +1,187 @@
+/**
+ * Presupuesto de tokens de un turno (I02 endurecido).
+ *
+ * El loop de herramientas reenvía el prompt COMPLETO en cada paso: el costo de
+ * un turno es la suma de todas las inferencias, no el de la primera. Este módulo
+ * es puro (sin Convex, sin red) y lleva esa contabilidad:
+ *
+ *   - `reserve()` se llama ANTES de cada inferencia y decide si se puede hacer.
+ *   - `record()` se llama DESPUÉS con los tokens reales del proveedor (`usage`).
+ *   - Si no se puede continuar, el turno se cierra con una nota explícita; nunca
+ *     se recorta el contexto en silencio.
+ *
+ * La primera inferencia de un turno no se bloquea: puede incluir un mensaje largo
+ * del usuario (briefs de hasta 56 KB) y recortarlo cambiaría la petición. Esa
+ * primera llamada fija el techo real de las siguientes.
+ */
+import type { MemoryConfig } from './config.ts';
+import { estimateTokens } from './context.ts';
+
+export type TurnStopReason =
+  | 'final'
+  | 'turn_budget'
+  | 'inference_limit'
+  | 'max_steps'
+  | 'timeout'
+  | 'error';
+
+export type InferenceCallKind = 'chat' | 'tool_followup' | 'interpretation' | 'compaction';
+
+export type BudgetDecision =
+  | { ok: true; firstCall: boolean; overBudget: boolean }
+  | { ok: false; reason: 'turn_budget' | 'inference_limit'; message: string };
+
+/** Margen por mensajes, roles y metadatos que el proveedor añade al prompt. */
+export const PROMPT_TOKEN_OVERHEAD = 700;
+
+export type PromptParts = {
+  system?: string | null;
+  summary?: string | null;
+  contextNote?: string | null;
+  intentionReminder?: string | null;
+  message?: string | null;
+  history?: Array<{ content: string }> | null;
+  loop?: Array<{ content: string }> | null;
+};
+
+/** Estimación del prompt completo de una inferencia (misma heurística que I02). */
+export function estimatePromptTokens(parts: PromptParts, overhead = PROMPT_TOKEN_OVERHEAD): number {
+  let total = overhead;
+  total += estimateTokens(parts.system ?? '');
+  total += estimateTokens(parts.summary ?? '');
+  total += estimateTokens(parts.contextNote ?? '');
+  total += estimateTokens(parts.intentionReminder ?? '');
+  total += estimateTokens(parts.message ?? '');
+  for (const message of parts.history ?? []) total += estimateTokens(message.content) + 6;
+  for (const message of parts.loop ?? []) total += estimateTokens(message.content) + 6;
+  return total;
+}
+
+export type TurnBudgetSummary = {
+  inputTokens: number;
+  outputTokens: number;
+  calls: number;
+  limit: number;
+  overBudget: boolean;
+  stopReason: TurnStopReason;
+};
+
+export class TurnBudget {
+  private inputSpent = 0;
+  private outputSpent = 0;
+  private calls = 0;
+  private firstCallSeen = false;
+  private inferenceCeiling: number;
+  private overBudget = false;
+  private stopReason: TurnStopReason = 'final';
+
+  private readonly config: MemoryConfig;
+
+  constructor(config: MemoryConfig) {
+    this.config = config;
+    this.inferenceCeiling = config.maxInferenceTokens;
+  }
+
+  get inputTokens(): number {
+    return this.inputSpent;
+  }
+
+  get outputTokens(): number {
+    return this.outputSpent;
+  }
+
+  get callCount(): number {
+    return this.calls;
+  }
+
+  get remainingTurnTokens(): number {
+    return Math.max(0, this.config.turnInputBudgetTokens - this.inputSpent);
+  }
+
+  get inferenceLimit(): number {
+    return this.inferenceCeiling;
+  }
+
+  /** Decide si cabe una inferencia más. No consume presupuesto. */
+  reserve(estimatedTokens: number): BudgetDecision {
+    const estimate = Math.max(0, Math.trunc(estimatedTokens));
+
+    if (!this.firstCallSeen) {
+      this.firstCallSeen = true;
+      // La primera llamada manda: si el mensaje del usuario es enorme, se respeta.
+      // El techo de las siguientes queda al menos en ese tamaño.
+      this.inferenceCeiling = Math.max(this.config.maxInferenceTokens, estimate);
+      if (estimate > this.config.turnInputBudgetTokens) this.overBudget = true;
+      return { ok: true, firstCall: true, overBudget: this.overBudget };
+    }
+
+    if (estimate > this.inferenceCeiling) {
+      return {
+        ok: false,
+        reason: 'inference_limit',
+        message:
+          `La siguiente inferencia necesitaría ~${estimate} tokens y el techo por inferencia es ` +
+          `${this.inferenceCeiling}.`,
+      };
+    }
+
+    if (this.inputSpent + estimate > this.config.turnInputBudgetTokens) {
+      return {
+        ok: false,
+        reason: 'turn_budget',
+        message:
+          `La siguiente inferencia necesitaría ~${estimate} tokens más; el turno ya usó ` +
+          `${this.inputSpent} de ${this.config.turnInputBudgetTokens}.`,
+      };
+    }
+
+    return { ok: true, firstCall: false, overBudget: this.overBudget };
+  }
+
+  /** Registra una inferencia ya ejecutada. `actualInput` manda sobre la estimación. */
+  record(actualInput: number, actualOutput: number, estimatedInput = actualInput): void {
+    const input = Number.isFinite(actualInput) && actualInput > 0 ? Math.trunc(actualInput) : Math.trunc(estimatedInput);
+    const output = Number.isFinite(actualOutput) && actualOutput > 0 ? Math.trunc(actualOutput) : 0;
+    this.inputSpent += Math.max(0, input);
+    this.outputSpent += Math.max(0, output);
+    this.calls += 1;
+    if (this.inputSpent > this.config.turnInputBudgetTokens) this.overBudget = true;
+  }
+
+  stop(reason: TurnStopReason): void {
+    this.stopReason = reason;
+  }
+
+  get currentStopReason(): TurnStopReason {
+    return this.stopReason;
+  }
+
+  summary(): TurnBudgetSummary {
+    return {
+      inputTokens: this.inputSpent,
+      outputTokens: this.outputSpent,
+      calls: this.calls,
+      limit: this.config.turnInputBudgetTokens,
+      overBudget: this.overBudget,
+      stopReason: this.stopReason,
+    };
+  }
+
+  /** Nota legible para cerrar el turno sin interrumpir en silencio. */
+  closingNote(reason: TurnStopReason, detail?: string): string {
+    const spent = `entrada ${this.inputSpent}/${this.config.turnInputBudgetTokens} tokens, ${this.calls} inferencia(s)`;
+    const why =
+      reason === 'turn_budget'
+        ? 'se alcanzó el presupuesto acumulado del turno'
+        : reason === 'inference_limit'
+          ? 'la siguiente inferencia superaba el contexto permitido por llamada'
+          : reason === 'timeout'
+            ? 'se alcanzó el tiempo máximo del loop'
+            : reason === 'max_steps'
+              ? 'se alcanzó el máximo de pasos del loop'
+              : 'el turno se cerró';
+    return [
+      `_(Turno cerrado: ${why} · ${spent}. La traza y los resultados ya ejecutados quedaron guardados._${detail ? ` ${detail}` : ''})_`,
+    ].join('');
+  }
+}

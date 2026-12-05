@@ -75,6 +75,12 @@ hace una lectura de mensajes recientes y reutiliza la traza de I01.
 La estimación es `caracteres / 4` (+6 por mensaje). Es conservadora y determinista;
 no requiere tokenizer del modelo.
 
+> Endurecimiento 2026-12-04: además del presupuesto de historial, hay
+> presupuesto **por turno** (loop incluido) y **por inferencia**, telemetría real
+> de `usage`, artefactos recuperables y bloques de datos no confiables. Ver
+> `docs/I02_HARDENING.md`. Verificado live en dev el 2026-12-04 (12/12), incluido
+> el cierre real por presupuesto.
+
 ---
 
 ## 5. Qué conserva el resumen

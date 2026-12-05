@@ -61,7 +61,12 @@ import {
 } from '@/src/lib/swarmyServer';
 import type { HarnessActivityRow } from '@/src/lib/swarmyServer';
 import { normalizeHarnessIntentions } from './intentionArgs';
+import { activeAgentKeysFromAgents, activeHarnessKeysFromAgents, partitionHarnessIntentions } from './activeTeam.ts';
+import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } from './toolErrors.ts';
+import { summarizeStrategyChange } from './intentionResults.ts';
+import { formatHarnessContracts } from './harnessContractSummary.ts';
 import { getAgentTool } from './toolCatalog';
+import { readToolArtifact } from '../memory/toolArtifacts.ts';
 import type { ToolCall } from './toolProtocol';
 
 export type AgentToolOutcome =
@@ -76,7 +81,7 @@ const ACTIVITY_STATUSES = ['queued', 'running', 'completed', 'failed', 'blocked'
 type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
 
 /** Espera máxima al worker cuando el agente invoca una capacidad. */
-const CAPABILITY_WAIT_MS = 8_000;
+const CAPABILITY_WAIT_MS = 20_000;
 /** Espera máxima permitida en get_activity_result.waitMs. */
 const ACTIVITY_MAX_WAIT_MS = 10_000;
 const ACTIVITY_POLL_MS = 400;
@@ -186,6 +191,11 @@ function asString(value: unknown, max = 256): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function asPlanTextList(value: unknown, max = 20): string[] {
@@ -361,6 +371,31 @@ async function listAgents(sessionId: string) {
   return { sessionId, count: agents.length, agents };
 }
 
+async function getSessionAgentsLite(sessionId: string): Promise<Array<{
+  agentKey: string;
+  name?: string;
+  role?: string | null;
+  status?: string | null;
+  meta?: unknown;
+}>> {
+  const rows = (await listOrchestrationAgents({ sessionId })) as Array<{
+    agentKey: string;
+    name?: string;
+    role?: string | null;
+    status?: string | null;
+    meta?: unknown;
+  }>;
+  return rows ?? [];
+}
+
+async function getActiveHarnessKeySet(sessionId: string): Promise<Set<string>> {
+  return new Set(activeHarnessKeysFromAgents(await getSessionAgentsLite(sessionId)));
+}
+
+async function getActiveAgentKeySet(sessionId: string): Promise<Set<string>> {
+  return new Set(activeAgentKeysFromAgents(await getSessionAgentsLite(sessionId)));
+}
+
 async function getActivityResult(args: Record<string, unknown>, scopeHarness: string | null) {
   const activityId = asString(args.activityId);
   if (!isSafeId(activityId)) throw new Error('activityId inválido o ausente.');
@@ -484,6 +519,7 @@ export async function executeAgentTool(
   call: ToolCall,
   context: {
     sessionId: string;
+    chatId?: string;
     harnessType?: string | null;
     agentKey?: string;
     actorAddress?: string | null;
@@ -533,6 +569,22 @@ export async function executeAgentTool(
           ok: true,
           data: await getActivityResult(call.args, context.harnessType ?? null),
         };
+      case 'read_artifact': {
+        if (!context.chatId) throw new Error('No hay chat al que pertenezca el artefacto.');
+        const ref = asString(call.args.ref, 128);
+        if (!ref) throw new Error('Falta la referencia (ref) del artefacto.');
+        const slice = await readToolArtifact({
+          scope: {
+            chatId: context.chatId,
+            sessionId: context.sessionId,
+            agentKey: context.agentKey ?? 'agent',
+          },
+          ref,
+          offset: asNumber(call.args.offset) ?? 0,
+          limit: asNumber(call.args.limit) ?? 2_000,
+        });
+        return { tool: call.tool, ok: true, data: slice };
+      }
       case 'list_activities':
         return {
           tool: call.tool,
@@ -694,7 +746,10 @@ export async function executeAgentTool(
         return {
           tool: call.tool,
           ok: true,
-          data: await getWorkspaceBlueprint({ organizationId: context.organizationId }),
+          data: await getWorkspaceBlueprint({
+            organizationId: context.organizationId,
+            sessionId: context.sessionId,
+          }),
         };
       }
       case 'get_harness_contract': {
@@ -751,7 +806,7 @@ export async function executeAgentTool(
           data: { harnesses, scope: { harnessTypes, activity: activity ?? null, additionalRequirements: extras } },
         };
       }
-      case 'list_agent_messages': {
+    case 'list_agent_messages': {
         const direction = asString(call.args.direction, 20);
         if (
           direction !== 'inbox' &&
@@ -810,8 +865,11 @@ export async function executeAgentTool(
 }
 
 /** Resumen determinista y fiel de una tool de lectura (no pasa por el modelo). */
-export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
-  if (!outcome.ok) return `No pude completar la consulta (${outcome.tool}): ${outcome.error}`;
+export function summarizeToolOutcome(
+  outcome: AgentToolOutcome,
+  options: { maxResultChars?: number } = {}
+): string {
+  if (!outcome.ok) return `No pude completar la consulta (${outcome.tool}): ${sanitizeToolError(outcome.error)}`;
 
   const data = outcome.data as any;
 
@@ -854,11 +912,21 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         `Intención general: ${data.strategic ?? 'sin definir'}`,
         `Tu intención particular: ${data.particular ?? 'sin definir'}`,
       ].join('\n');
+    case 'read_artifact': {
+      const meta = `Artefacto ${data.ref} (${data.tool}) · caracteres ${data.offset}–${data.nextOffset} de ${data.totalChars}.`;
+      return [
+        meta,
+        data.done ? 'Fin del artefacto.' : `Continúa con offset ${data.nextOffset}.`,
+        '',
+        String(data.content ?? ''),
+      ].join('\n');
+    }
     case 'get_activity_result': {
       const preview = JSON.stringify(data.result ?? null);
-      const short = preview.length > 1500 ? `${preview.slice(0, 1500)}…` : preview;
+      const maxResult = Math.max(200, Math.trunc(options.maxResultChars ?? 1_500));
+      const short = preview.length > maxResult ? `${preview.slice(0, maxResult)}…` : preview;
       return [
-        `Actividad ${data.activityId} (${data.harnessType}/${data.activity}) · ${data.status}.`,
+        `Actividad ${data.activityId} (${data.harnessType}/${data.activity}) · ${activityStatusLabel(data.status)}.`,
         `Resumen: ${data.summary ? JSON.stringify(data.summary) : '—'}`,
         `Resultado: ${short}`,
       ].join('\n');
@@ -913,38 +981,8 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         `Pendientes de revisión: ${gapLabels(gaps.pendingReview) || '—'}.`,
       ].join('\n');
     }
-    case 'get_harness_contract': {
-      const harnesses = Array.isArray(data.harnesses) ? data.harnesses : [];
-      if (!harnesses.length) return 'No hay contratos de arnés para evaluar.';
-      const labels = (entries: any[], limit = 5) =>
-        entries
-          .slice(0, limit)
-          .map((entry: any) => entry.label ?? entry.key)
-          .join(', ');
-      return harnesses
-        .map((harness: any) => {
-          const startable = (harness.startable ?? []).map(
-            (activity: any) =>
-              `${activity.activity} (${activity.status}${activity.countsAsReal ? '' : ', sin datos reales'})`
-          );
-          const human = (harness.needsHuman ?? []).map((entry: any) => entry.humanAction ?? entry.label);
-          const future = (harness.expansion ?? []).map((entry: any) => entry.label);
-          return [
-            `${harness.label} [${harness.status}] — ${harness.summary?.headline ?? ''}`,
-            startable.length ? `  Puede empezar: ${startable.join('; ')}.` : '  No hay actividad startable.',
-            (harness.researchable ?? []).length
-              ? `  Investigable: ${labels(harness.researchable)}.`
-              : '',
-            human.length ? `  Necesita humano: ${human.slice(0, 5).join('; ')}.` : '',
-            (harness.missing ?? []).length ? `  Falta: ${labels(harness.missing)}.` : '',
-            (harness.hypothesis ?? []).length ? `  Hipótesis (no confirmado): ${labels(harness.hypothesis)}.` : '',
-            future.length ? `  Capacidades futuras: ${future.slice(0, 6).join(', ')}.` : '',
-          ]
-            .filter(Boolean)
-            .join('\n');
-        })
-        .join('\n\n');
-    }
+    case 'get_harness_contract':
+      return formatHarnessContracts(data);
     case 'list_extensions': {
       const rows = Array.isArray(data.extensions) ? data.extensions : [];
       if (!rows.length) return 'No tienes capacidades asignadas en esta sesión.';
@@ -984,7 +1022,7 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
       const preview = JSON.stringify(data.result ?? null);
       const short = preview.length > 1500 ? `${preview.slice(0, 1500)}…` : preview;
       return [
-        `Capacidad ${data.extensionKey}/${data.toolId} · ${state}${
+        `Capacidad ${data.extensionKey}/${data.toolId} · ${activityStatusLabel(state)}${
           typeof data.waitedMs === 'number' ? ` (espera ${data.waitedMs} ms)` : ''
         }.`,
         `activityId: ${data.activityId} · runId: ${data.runId}.`,
@@ -1000,7 +1038,7 @@ export function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         .slice(0, 5)
         .map(
           (row: any) =>
-            `- ${row.harnessType}/${row.activity} · ${row.status}${row.error ? ` (${row.error})` : ''} · run ${row.runId}`,
+            `- ${row.harnessType}/${row.activity} · ${activityStatusLabel(row.status)}${row.error ? ` (${sanitizeToolError(row.error)})` : ''} · run ${row.runId}`,
         )
         .join('\n');
       return [
@@ -1236,6 +1274,8 @@ export async function executeConfirmedAgentTool(
         });
         const objectiveInputs = Array.isArray(call.args.objectives) ? call.args.objectives : [];
         const taskInputs = Array.isArray(call.args.tasks) ? call.args.tasks : [];
+        const activeAgents = await getActiveAgentKeySet(context.sessionId);
+        const omittedAssignees: string[] = [];
         const objectiveIds: string[] = [];
         const createdObjectives: any[] = [];
         for (const raw of objectiveInputs.slice(0, 5)) {
@@ -1285,6 +1325,12 @@ export async function executeConfirmedAgentTool(
           const record = raw as Record<string, unknown>;
           const taskTitle = asString(record.title, 200);
           if (!taskTitle) continue;
+          const requestedAssignee = asString(record.assigneeAgentKey, 80);
+          const assignee =
+            requestedAssignee && activeAgents.has(requestedAssignee.toLowerCase())
+              ? requestedAssignee
+              : undefined;
+          if (requestedAssignee && !assignee) omittedAssignees.push(requestedAssignee);
           const objectiveIndex = Number(record.objectiveIndex);
           const objectiveId = Number.isInteger(objectiveIndex) ? objectiveIds[objectiveIndex] : undefined;
           createdTasks.push(
@@ -1301,10 +1347,10 @@ export async function executeConfirmedAgentTool(
                   : 'medium',
               ...(objectiveId ? { objectiveId } : {}),
               planId: String(plan._id),
-              ...(asString(record.assigneeAgentKey, 80)
-                ? { assigneeKind: 'agent' as const, assigneeAgentKey: asString(record.assigneeAgentKey, 80) }
+              ...(assignee
+                ? { assigneeKind: 'agent' as const, assigneeAgentKey: assignee }
                 : {}),
-              ...(!asString(record.assigneeAgentKey, 80) && asString(record.assigneeAddress, 80)
+              ...(!requestedAssignee && asString(record.assigneeAddress, 80)
                 ? { assigneeKind: 'human' as const, assigneeAddress: asString(record.assigneeAddress, 80) }
                 : {}),
               labels: asStringArrayValue(record.labels),
@@ -1321,7 +1367,10 @@ export async function executeConfirmedAgentTool(
             plan,
             objectives: createdObjectives,
             tasks: createdTasks,
-            note: 'Plan propuesto (no activo). Las tareas existentes no se modificaron; las nuevas están en Backlog. La ejecución sigue requiriendo assign_activity + confirmación.',
+            omittedAssignees: [...new Set(omittedAssignees)],
+            note: omittedAssignees.length
+              ? `Plan propuesto (no activo). Tareas en Backlog. Responsables omitidos por no estar activos: ${[...new Set(omittedAssignees)].join(', ')}. La ejecución sigue requiriendo assign_activity + confirmación.`
+              : 'Plan propuesto (no activo). Las tareas existentes no se modificaron; las nuevas están en Backlog. La ejecución sigue requiriendo assign_activity + confirmación.',
           },
         };
       }
@@ -1331,6 +1380,16 @@ export async function executeConfirmedAgentTool(
         if (!title) throw new Error('Falta el título.');
         const requestedAgent = asString(call.args.assigneeAgentKey, 80)?.toLowerCase();
         const requestedHuman = asString(call.args.assigneeAddress, 80)?.toLowerCase();
+        if (requestedAgent) {
+          const activeAgents = await getActiveAgentKeySet(context.sessionId);
+          if (!activeAgents.has(requestedAgent)) {
+            return {
+              tool: call.tool,
+              ok: false,
+              error: `El agente ${requestedAgent} no está activo en esta sesión. Crea la tarea sin responsable y recomienda activarlo en Team.`,
+            };
+          }
+        }
         if (context.harnessType) {
           if ((requestedAgent && requestedAgent !== context.harnessType) || requestedHuman) {
             throw new Error('Un especialista solo puede crear tareas para sí mismo.');
@@ -1445,6 +1504,16 @@ export async function executeConfirmedAgentTool(
         if (!taskId) throw new Error('Falta taskId.');
         const agentKey = asString(call.args.assigneeAgentKey, 80)?.toLowerCase();
         const address = asString(call.args.assigneeAddress, 80)?.toLowerCase();
+        if (agentKey) {
+          const activeAgents = await getActiveAgentKeySet(context.sessionId);
+          if (!activeAgents.has(agentKey)) {
+            return {
+              tool: call.tool,
+              ok: false,
+              error: `El agente ${agentKey} no está activo en esta sesión. No se reasignó la tarea; recomienda activarlo en Team.`,
+            };
+          }
+        }
         const clear = String(call.args.clear ?? 'false') === 'true';
         const updated = await updateTask({
           taskId,
@@ -1613,9 +1682,14 @@ export async function executeConfirmedAgentTool(
           return normalized.section;
         });
 
+        const workspaceBlueprint = await getWorkspaceBlueprint({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+        });
         const result = await saveAgentBlueprintSections({
           organizationId: context.organizationId,
           agentKey: context.agentKey ?? 'orchestrator',
+          ...(workspaceBlueprint.blueprint.id ? { blueprintId: workspaceBlueprint.blueprint.id } : {}),
           sections,
         });
         return {
@@ -1632,18 +1706,52 @@ export async function executeConfirmedAgentTool(
         if (context.harnessType) throw new Error('Solo el orquestador define la intención general.');
         const strategicRaw = asString(call.args.strategic, MAX_INTENTION_CHARS);
         // Acepta array canónico y mapa {harnessType: body}; valida sin descartar en silencio.
-        const harnessIntentions = normalizeHarnessIntentions(call.args.harnessIntentions);
-        if (!strategicRaw && harnessIntentions.length === 0) {
+        const requested = normalizeHarnessIntentions(call.args.harnessIntentions);
+        if (!strategicRaw && requested.length === 0) {
           throw new Error('Falta strategic o harnessIntentions.');
         }
+
+        // El backend conserva su validación estricta. Aquí separamos lo aplicable
+        // para que un arnés inactivo no tumbe la intención general ni las demás.
+        const activeHarnesses = await getActiveHarnessKeySet(context.sessionId);
+        const { applied, skipped } = partitionHarnessIntentions(requested, activeHarnesses);
+        if (!strategicRaw && applied.length === 0) {
+          const names = skipped.map((entry) => entry.harnessType).join(', ');
+          return {
+            tool: call.tool,
+            ok: false,
+            error: names
+              ? `No se actualizó nada: los arneses ${names} no tienen agente activo en esta sesión. Recomienda activarlos en Team.`
+              : 'Falta strategic o harnessIntentions.',
+          };
+        }
+
         const result = await setSessionStrategy({
           sessionId: context.sessionId,
           ...(strategicRaw ? { strategic: strategicRaw } : {}),
-          ...(harnessIntentions.length ? { harnessIntentions } : {}),
+          ...(applied.length ? { harnessIntentions: applied } : {}),
           source: 'orchestrator',
           updatedBy: context.agentKey,
         });
-        return { tool: call.tool, ok: true, data: result };
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            ...result,
+            strategicUpdated: Boolean(strategicRaw),
+            appliedHarnessIntentions: applied.map((entry) => entry.harnessType),
+            skippedHarnessIntentions: skipped.map((entry) => ({
+              harnessType: entry.harnessType,
+              reason: 'sin agente activo',
+            })),
+            note: skipped.length
+              ? [
+                  strategicRaw ? 'La intención general sí se guardó.' : 'La intención general no cambió.',
+                  'Los arneses inactivos no se configuraron.',
+                ].join(' ')
+              : 'Todos los cambios solicitados se aplicaron.',
+          },
+        };
       }
       case 'set_harness_intention': {
         if (context.harnessType) throw new Error('Solo el orquestador cambia la intención de otro arnés.');
@@ -1651,6 +1759,16 @@ export async function executeConfirmedAgentTool(
         const body = asString(call.args.body, MAX_INTENTION_CHARS);
         if (!isHarnessType(harnessType)) throw new Error('harnessType inválido.');
         if (!body) throw new Error('La intención no puede estar vacía.');
+
+        const activeHarnesses = await getActiveHarnessKeySet(context.sessionId);
+        if (!activeHarnesses.has(harnessType)) {
+          return {
+            tool: call.tool,
+            ok: false,
+            error: `El arnés ${harnessType} no tiene un agente activo en esta sesión. No se cambió la intención. Recomienda activarlo en Team.`,
+          };
+        }
+
         const result = await setSessionHarnessIntention({
           sessionId: context.sessionId,
           harnessType,
@@ -1683,6 +1801,17 @@ export async function executeConfirmedAgentTool(
           throw new Error('Falta harnessType para asignar la actividad.');
         }
         const harnessType = context.harnessType ?? requestedHarness;
+        if (!harnessType) return { tool: call.tool, ok: false, error: 'Falta harnessType para asignar la actividad.' };
+        if (!context.harnessType) {
+          const activeHarnesses = await getActiveHarnessKeySet(context.sessionId);
+          if (!activeHarnesses.has(harnessType)) {
+            return {
+              tool: call.tool,
+              ok: false,
+              error: `El arnés ${harnessType} no tiene un agente activo en esta sesión. No se asignó la actividad. Recomienda activarlo en Team.`,
+            };
+          }
+        }
         const activity = asString(call.args.activity, 80);
         const title = asString(call.args.title, 120);
         const normalized = normalizeActivityInput(harnessType, activity, call.args.input ?? {});
@@ -1751,7 +1880,7 @@ export async function executeConfirmedAgentTool(
 
 /** Mensaje determinista tras confirmar una acción (se persiste en el hilo). */
 export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string {
-  if (!outcome.ok) return `No se ejecutó ${outcome.tool}: ${outcome.error}`;
+  if (!outcome.ok) return describeToolFailureForUser(outcome.tool, outcome.error);
 
   const data = outcome.data as any;
   switch (outcome.tool) {
@@ -1787,11 +1916,15 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
       const plan = data.plan ?? {};
       const objectives = Array.isArray(data.objectives) ? data.objectives.length : 0;
       const tasks = Array.isArray(data.tasks) ? data.tasks.length : 0;
+      const omitted = Array.isArray(data.omittedAssignees) ? data.omittedAssignees : [];
       return [
         `Plan v${plan.version ?? '?'} propuesto: ${plan.title ?? '?'} (${plan.status ?? 'proposed'}).`,
         `${objectives} objetivo(s) y ${tasks} tarea(s) creados en Backlog.`,
+        omitted.length ? `Responsables omitidos por no estar activos: ${omitted.join(', ')}.` : '',
         'No se activó ni se ejecutó nada; las tareas existentes no se modificaron.',
-      ].join(' ');
+      ]
+        .filter(Boolean)
+        .join(' ');
     }
     case 'create_task': {
       const task = data.task ?? {};
@@ -1845,15 +1978,8 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
         .filter(Boolean)
         .join(' ');
     }
-    case 'set_strategy': {
-      const entries = Object.entries(data.harness ?? {});
-      return [
-        `Intención general actualizada: ${data.strategic ?? '—'}`,
-        entries.length ? `Particulares (${entries.length}): ${entries.map(([h]) => h).join(', ')}.` : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-    }
+    case 'set_strategy':
+      return summarizeStrategyChange(data);
     case 'set_harness_intention':
       return `Intención de \`${data.harnessType}\` actualizada: ${data.body}`;
     case 'set_my_intention':

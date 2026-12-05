@@ -49,6 +49,9 @@ export type BlueprintSection = {
 };
 
 export type WorkspaceBlueprint = {
+  id?: string;
+  name?: string;
+  isDefault?: boolean;
   organizationId: string;
   version: number;
   sections: BlueprintSection[];

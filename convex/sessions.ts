@@ -4,13 +4,15 @@
  * Deliberadamente mínimo:
  * - verifica membresía y rol en servidor (operator+)
  * - crea chat + orchestrationSessions en la organización activa
- * - NO genera blueprints, NO aprovisiona agentes, NO compra infraestructura,
- *   NO invoca el launcher (no escribe spawnRequestId ni vpsRef)
+ * - crea el orquestador nativo por defecto (idempotente)
+ * - NO aprovisiona los cuatro arneses, NO compra infraestructura y NO invoca
+ *   el launcher (no escribe spawnRequestId ni vpsRef)
  */
 
 import { mutation } from './_generated/server';
 import { v } from 'convex/values';
 import { atLeast, resolveActorRole } from './lib/extensionAccess';
+import { ensureWebFetchCapability } from './lib/onboarding';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 
@@ -59,10 +61,43 @@ export const createSessionFromScratchServer = mutation({
       companyName: name,
       purpose,
       status: 'active',
+      orchestratorAgentKey: 'swarm-strategy',
       createdAt: now,
       updatedAt: now,
     });
 
-    return { sessionId, chatId };
+    // El orquestador nativo existe desde el primer momento. Es idempotente por
+    // (sessionId, agentKey) y no aprovisiona los cuatro arneses.
+    const existingOrchestrator = await ctx.db
+      .query('orchestrationAgents')
+      .withIndex('by_session_agentKey', (q) => q.eq('sessionId', sessionId).eq('agentKey', 'swarm-strategy'))
+      .first();
+    if (!existingOrchestrator) {
+      await ctx.db.insert('orchestrationAgents', {
+        sessionId,
+        agentKey: 'swarm-strategy',
+        name: 'Orquestador',
+        role: 'orchestrator',
+        status: 'idle',
+        x: 420,
+        y: 20,
+        meta: { orchestrator: true },
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    // Capacidad de lectura web para investigar la URL inicial. Es una capacidad
+    // existente de la organización; no se aprovisiona infraestructura.
+    await ensureWebFetchCapability(
+      ctx,
+      args.organizationId,
+      sessionId,
+      'swarm-strategy',
+      address,
+      now
+    );
+
+    return { sessionId, chatId, orchestratorAgentKey: 'swarm-strategy' };
   },
 });

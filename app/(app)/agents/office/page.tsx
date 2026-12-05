@@ -9,6 +9,9 @@ import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
 import TasksBoard from '@/src/components/office/TasksBoard';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
+import BlueprintSidebar from '@/src/components/office/BlueprintSidebar';
+import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
+import TeamSetupCard from '@/src/components/office/TeamSetupCard';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
 import { Eyebrow } from '@/components/patterns/eyebrow';
@@ -333,13 +336,14 @@ function OfficeEmptyState({
     </div>
   );
 }
-type OfficeView = 'office' | 'chat' | 'team' | 'intentions' | 'tasks' | 'runs';
+type OfficeView = 'office' | 'chat' | 'team' | 'intentions' | 'blueprint' | 'tasks' | 'runs';
 
 const OFFICE_VIEWS: Array<{ id: OfficeView; label: string }> = [
   { id: 'office', label: 'Office' },
   { id: 'chat', label: 'Chat' },
   { id: 'team', label: 'Team' },
   { id: 'intentions', label: 'Intentions' },
+  { id: 'blueprint', label: 'Blueprint' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'runs', label: 'Runs' },
 ];
@@ -365,9 +369,45 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [showChat, setShowChat] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [showAddAgent, setShowAddAgent] = useState(false);
+  const [blueprintCollapsed, setBlueprintCollapsed] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [operatingSummary, setOperatingSummary] = useState<{
+    plans: number;
+    activePlans: number;
+    tasks: number;
+    openTasks: number;
+    doneTasks: number;
+    objectives: number;
+  } | null>(null);
 
   const authHeaders = useAuthHeaders();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!sessionId) return undefined;
+    fetch(`/api/orchestration/tasks/summary?sessionId=${encodeURIComponent(sessionId)}`, {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: authHeaders,
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok && data?.ok) {
+          setOperatingSummary({
+            plans: Number(data.plans) || 0,
+            activePlans: Number(data.activePlans) || 0,
+            tasks: Number(data.tasks) || 0,
+            openTasks: Number(data.openTasks) || 0,
+            doneTasks: Number(data.doneTasks) || 0,
+            objectives: Number(data.objectives) || 0,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, view, reloadNonce, authHeaders]);
 
   useEffect(() => {
     rememberOfficeSessionId(sessionId);
@@ -376,6 +416,26 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
     setStatusMessage('');
     setShowDebug(false);
   }, [sessionId]);
+
+  useEffect(() => {
+    try {
+      setBlueprintCollapsed(window.localStorage.getItem('avril-dashboard:office-blueprint-collapsed') === '1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  function toggleBlueprint() {
+    setBlueprintCollapsed((value) => {
+      const next = !value;
+      try {
+        window.localStorage.setItem('avril-dashboard:office-blueprint-collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
 
 useEffect(() => {
     let active = true;
@@ -470,34 +530,70 @@ useEffect(() => {
   );
   const recentActivities = activities.slice(0, 6);
 
-  const hasTeam = agents.length > 0;
+  const specialistAgents = agents.filter(
+    (agent) => agent.role !== 'orchestrator' && agent.agentKey !== 'swarm-strategy'
+  );
+  const hasTeam = specialistAgents.length > 0;
   const hasIntention = Boolean(intentions?.strategic?.trim());
   const hasActivity = activities.length > 0;
-  const stage: 'constitucion' | 'direccion' | 'planificacion' | 'operacion' = !hasTeam
-    ? 'constitucion'
-    : !hasIntention
-      ? 'direccion'
-      : !hasActivity
+  const hasPlan = (operatingSummary?.plans ?? 0) > 0 || (operatingSummary?.tasks ?? 0) > 0;
+  const hasWork = hasPlan || hasActivity;
+  const showOperational = hasIntention && hasTeam && hasWork;
+  const stage: 'direccion' | 'equipo' | 'planificacion' | 'operacion' = !hasIntention
+    ? 'direccion'
+    : !hasTeam
+      ? 'equipo'
+      : !hasWork
         ? 'planificacion'
         : 'operacion';
   const stageHint = {
-    constitucion: 'Constituye tu equipo: añade el orquestador y los arneses.',
-    direccion: 'Define la intención estratégica para que el orquestador sepa qué perseguir.',
-    planificacion: 'Habla con el orquestador para convertir la intención en trabajo delegado.',
+    direccion: 'Define la intención estratégica; después revisaremos el Company Blueprint.',
+    equipo: 'El orquestador ya está listo. Activa solo los especialistas que necesites.',
+    planificacion: 'Construye la estrategia y organiza las primeras tareas con el orquestador.',
     operacion: 'Supervisa resultados, aprueba lo pendiente y ajusta la intención.',
   }[stage];
   const stageCta = {
-    constitucion: { label: 'Ir a Team', onClick: () => setView('team') },
     direccion: { label: 'Definir intención', onClick: () => setEditingIntention(true) },
-    planificacion: { label: 'Hablar con el orquestador', onClick: () => setView('chat') },
+    equipo: { label: 'Activar equipo', onClick: () => setView('team') },
+    planificacion: { label: 'Construir estrategia', onClick: () => openChat() },
     operacion: { label: 'Ver Runs', onClick: () => setView('runs') },
   }[stage];
 
-  const intentionPrompt = useMemo(() => {
+  const defaultChatPrompt = useMemo(() => {
     const goal = intentions?.strategic?.trim();
-    if (!goal) return null;
-    return `Tengo esta intención general: “${goal}”. Antes de delegar, pregúntame lo que necesites saber para ejecutarla (empresa, producto, a quién, canal y métrica de éxito) y después propón el plan y la primera actividad.`;
-  }, [intentions?.strategic]);
+    if (!goal) {
+      return 'Ayúdame a definir la intención estratégica de esta sesión. Hazme solo las preguntas necesarias y propón una formulación concreta. No actives el equipo ni ejecutes actividades todavía.';
+    }
+    if (!hasTeam) {
+      return `Tengo esta intención general: “${goal}”. Antes de recomendar equipo, haz esto en orden:
+1. Consulta el Company Blueprint de este workspace y dime qué sabemos y qué falta.
+2. Si está vacío o falta la URL, pídeme únicamente la URL pública de mi empresa. No me pidas que explique toda la empresa ni lo que ya esté en el Blueprint.
+3. Cuando te dé la URL, investígala con tus capacidades de lectura (web-fetch/You.com) y guarda en el Blueprint solo lo verificable: identidad, sitio, propuesta de valor, cliente ideal, productos, canales y lo que falte.
+4. Devuélveme un resumen de lo que encontraste y lo que sigue siendo hipótesis o desconocido, para que yo pueda editar la tarjeta.
+5. Después recomiéndame qué arneses activar y por qué.
+No actives el equipo ni ejecutes actividades sin mi confirmación.`;
+    }
+    const team = specialistAgents.map((agent) => agent.name).join(', ');
+    if (!hasPlan) {
+      return `Tengo esta intención general: “${goal}”. El equipo activo es: ${team}. Construye un plan estratégico breve, objetivos medibles y las primeras tareas en Backlog. Revisa el Company Blueprint y los contratos antes de proponer. No ejecutes actividades.`;
+    }
+    return `Tengo esta intención general: “${goal}”. El equipo activo es: ${team}. Revisa el plan, las tareas y la evidencia actual; dime qué falta y propón el siguiente ajuste sin ejecutar actividades.`;
+  }, [intentions?.strategic, hasTeam, hasPlan, specialistAgents]);
+
+  const openChat = useCallback(
+    (prompt?: string) => {
+      setChatDraft(prompt ?? null);
+      setSelectedAgentKey(orchestratorAgent?.agentKey ?? null);
+      setView('chat');
+    },
+    [defaultChatPrompt, orchestratorAgent?.agentKey]
+  );
+
+  const askOrchestrator = useCallback((prompt: string) => {
+    setChatDraft(prompt);
+    setSelectedAgentKey(orchestratorAgent?.agentKey ?? null);
+    setView('chat');
+  }, [orchestratorAgent?.agentKey]);
 
   const RESPONSIBILITY: Record<string, string> = {
     orchestrator: 'Coordina al equipo y delega el trabajo',
@@ -609,15 +705,6 @@ useEffect(() => {
       }
       setIntentions({ strategic: data.strategic ?? null, harness: data.harness ?? {}, updatedAt: data.updatedAt ?? null });
       setEditingIntention(false);
-      // Un solo paso: de definir la intención a hablar con el orquestador.
-      const composed = `Tengo esta intención general: “${value}”. Antes de delegar, pregúntame lo que necesites saber para ejecutarla (empresa, producto, a quién, canal y métrica de éxito) y después propón el plan y la primera actividad.`;
-      try {
-        window.sessionStorage.setItem('avril:office:chat-draft', composed);
-      } catch {
-        // sin sessionStorage: el borrador va igual por props
-      }
-      setChatDraft(composed);
-      setView('chat');
     } catch (error) {
       setIntentionsError(error instanceof Error ? error.message : 'Error de red');
     } finally {
@@ -730,14 +817,24 @@ useEffect(() => {
         )}
       >
         {view === 'office' && (
-          <div className="space-y-4 p-4 md:p-5">
+          <div className="p-4 md:p-5">
+            <div
+              className={cn(
+                'grid gap-4',
+                blueprintCollapsed
+                  ? 'xl:grid-cols-[minmax(0,1fr)_52px]'
+                  : 'xl:grid-cols-[minmax(0,1fr)_340px]'
+              )}
+            >
+            <div className="space-y-4">
             {/* 1. Dirección estratégica */}
             <div
+              id="session-intention"
               className="space-y-3 rounded-2xl border p-5"
               style={{ backgroundColor: 'var(--sem-mint-soft)', borderColor: 'var(--sem-mint-line)' }}
             >
               <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-mint-text">
-                Dirección estratégica
+                1 · Dirección estratégica
               </p>
 
               {!hasIntention && !editingIntention ? (
@@ -746,7 +843,7 @@ useEffect(() => {
                     ¿Qué vamos a conseguir?
                   </h3>
                   <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-                    Tu equipo está constituido. Define un objetivo para que el orquestador pueda comenzar a coordinar el trabajo.
+                    Define el objetivo de esta sesión. El orquestador ya está listo; el Company Blueprint y el equipo se completan después.
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
@@ -758,7 +855,7 @@ useEffect(() => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setView('chat')}
+                      onClick={() => openChat()}
                       className="rounded-full border border-mint-line bg-surface/60 px-4 py-1.5 font-heading text-xs text-foreground transition-colors hover:bg-surface"
                     >
                       Hablar con el orquestador
@@ -813,7 +910,7 @@ useEffect(() => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setView('chat')}
+                      onClick={() => openChat()}
                       className="rounded-full border border-mint bg-mint px-3 py-1.5 font-heading text-xs font-semibold text-black hover:opacity-90"
                     >
                       Hablar con el orquestador
@@ -848,6 +945,50 @@ useEffect(() => {
               )}
             </div>
 
+            <div className={cn('space-y-4', showOperational && 'hidden')}>
+            <TeamSetupCard
+              sessionId={sessionId}
+              agents={agents.map((agent) => ({
+                agentKey: agent.agentKey,
+                name: agent.name,
+                role: agent.role ?? '',
+                status: agent.status,
+              }))}
+              intention={intentions?.strategic ?? ''}
+              onChanged={() => setReloadNonce((value) => value + 1)}
+              onOpenTeam={() => setView('team')}
+            />
+
+            {hasTeam && (
+              <GlassPanel className="flex flex-wrap items-center justify-between gap-2 p-4">
+                <div>
+                  <p className="font-heading text-[10px] uppercase tracking-[0.16em] text-muted-foreground">4 · Estrategia y Kanban</p>
+                  <p className="mt-0.5 text-sm text-foreground">Convierte la intención y el equipo en plan, objetivos y tareas.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      askOrchestrator(
+                        `Tengo esta intención: “${intentions?.strategic ?? ''}”. El equipo activo está listo. Construye un plan estratégico breve, objetivos medibles y las primeras tareas en Backlog. Revisa el Company Blueprint y los contratos antes de proponer. No ejecutes actividades.`
+                      )
+                    }
+                    className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 text-[11px] text-brand"
+                  >
+                    Construir estrategia
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('tasks')}
+                    className="rounded-full border border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    Abrir Kanban
+                  </button>
+                </div>
+              </GlassPanel>
+            )}
+            </div>
+
             {/* 2. Siguiente paso */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-step-line bg-step-soft px-4 py-2.5">
               <p className="text-xs text-muted-foreground">
@@ -865,7 +1006,7 @@ useEffect(() => {
             </div>
 
             {/* 3. Indicadores */}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className={cn('grid grid-cols-2 gap-3 lg:grid-cols-4', !showOperational && 'hidden')}>
               {[
                 {
                   label: 'Agentes',
@@ -926,7 +1067,7 @@ useEffect(() => {
               })}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <div className={cn('grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]', !showOperational && 'hidden')}>
               <div className="space-y-4">
                 {/* 4. Equipo */}
                 <GlassPanel className="space-y-3 p-4">
@@ -1063,7 +1204,7 @@ useEffect(() => {
                       )}
                       <button
                         type="button"
-                        onClick={() => setView('chat')}
+                        onClick={() => openChat()}
                         className="text-[11px] text-brand hover:underline"
                       >
                         Revisar en Chat →
@@ -1157,7 +1298,7 @@ useEffect(() => {
 
                       <button
                         type="button"
-                        onClick={() => setView('chat')}
+                        onClick={() => openChat()}
                         className="w-full rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-black hover:opacity-90"
                       >
                         Abrir chat
@@ -1183,6 +1324,19 @@ useEffect(() => {
                   )}
                 </GlassPanel>
               </div>
+            </div>
+            </div>
+            <BlueprintSidebar
+              intention={intentions?.strategic ?? ''}
+              onEditIntention={() => {
+                setEditingIntention(true);
+                document.getElementById('session-intention')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              onAskOrchestrator={askOrchestrator}
+              sessionId={sessionId}
+              collapsed={blueprintCollapsed}
+              onToggle={toggleBlueprint}
+            />
             </div>
           </div>
         )}
@@ -1221,7 +1375,9 @@ useEffect(() => {
                 sessionId={sessionId}
                 selectedAgentKey={selectedAgentKey}
                 onSelectAgent={setSelectedAgentKey}
-                draft={chatDraft ?? intentionPrompt}
+                draft={chatDraft}
+                starterPrompt={defaultChatPrompt}
+                onDraftConsumed={() => setChatDraft(null)}
                 draftScope={`${session?.organizationId ?? 'org'}:${sessionId}`}
               />
             </div>
@@ -1363,6 +1519,12 @@ useEffect(() => {
           </div>
         )}
 
+        {view === 'blueprint' && (
+          <div className="p-4 md:p-5">
+            <BlueprintWorkspace sessionId={sessionId} />
+          </div>
+        )}
+
         {view === 'tasks' && (
           <div className="h-full min-h-0">
             {sessionId ? (
@@ -1432,6 +1594,7 @@ function AgentOfficePageContent() {
   const searchParams = useSearchParams();
   const sessionId = searchParams.get('sessionId')?.trim() || '';
   const authHeaders = useAuthHeaders();
+
   const { sessions, loading, error } = useCompanySessions(authHeaders, sessionId);
   const [lastSessionId, setLastSessionId] = useState<string | null>(null);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
@@ -1458,6 +1621,20 @@ function AgentOfficePageContent() {
       return next;
     });
   }
+
+  // Si el workspace activo cambió, el `sessionId` de la URL puede pertenecer a
+  // la organización anterior. Nunca dejamos la página consultando una sesión
+  // ajena: se sustituye por una sesión válida del workspace o por el selector.
+  useEffect(() => {
+    if (!sessionId || loading) return;
+    if (sessions.some((session) => String(session._id) === String(sessionId))) return;
+    const fallback = pickDefaultSessionId(sessions, null);
+    router.replace(
+      fallback
+        ? `/agents/office?sessionId=${encodeURIComponent(fallback)}`
+        : '/agents/office'
+    );
+  }, [sessionId, loading, sessions, router]);
 
   // Default: open last / best company in the agents workspace (no empty picker).
   useEffect(() => {

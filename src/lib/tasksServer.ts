@@ -141,6 +141,16 @@ export async function getBoard(token: string): Promise<BoardData | { ok: false; 
   return await (client() as any).query('tasks:getBoardServer', { token });
 }
 
+export async function getOperatingSummary(args: {
+  organizationId: string;
+  sessionId: string;
+}): Promise<{ plans: number; activePlans: number; tasks: number; openTasks: number; doneTasks: number; objectives: number }> {
+  return await (client() as any).query('tasks:getOperatingSummaryServer', {
+    serverSecret: SERVER_SECRET,
+    ...args,
+  });
+}
+
 export async function getTaskDetail(token: string, taskId: string): Promise<any> {
   return await (client() as any).query('tasks:getTaskDetailServer', { token, taskId });
 }

@@ -9,9 +9,13 @@
  * Mismo texto para Venice y para el bridge/OpenClaw: se pasa como `systemPrompt`.
  */
 import { HARNESS_CATALOG, HARNESS_TYPES, isHarnessType } from '../../../convex/lib/harnessActivities.ts';
+import { HARNESS_CONTRACTS } from '../../../convex/lib/harnessContracts.ts';
 import type { ResolvedAgentIdentity } from './agentPersonas';
 import type { AgentToolDef } from './toolCatalog';
 import { buildToolInstructions } from './toolProtocol.ts';
+import { buildGenerativeUiInstructions } from '../generativeUi/prompt.ts';
+import { activeHarnessKeysFromAgents, inactiveHarnessKeys } from './activeTeam.ts';
+import { recommendHarnesses } from '../team/recommendation.ts';
 import type { WorkspaceBlueprint } from '../../../convex/lib/blueprint.ts';
 import { buildCompanyBlueprintPromptBlock } from '../blueprint/context.ts';
 
@@ -66,14 +70,121 @@ export type AgentPromptContext = {
   } | null;
   /** Lecciones de metacognición relevantes (opcionales, no instrucciones). */
   metacognitionLessons?: string[];
+  /** Agentes REGISTRADOS en esta sesión (equipo activo), no el catálogo. */
+  activeAgents?: Array<{
+    agentKey: string;
+    name: string;
+    role?: string | null;
+    status?: string | null;
+  }>;
 };
 
 function bullets(items: string[]): string {
   return items.map((item) => `- ${item}`).join('\n');
 }
 
+/**
+ * Taxonomía de capacidades reales. No infiere negocio desde infraestructura:
+ * Convex/worker/MCP existen, pero eso no convierte a Avril en un CRM.
+ */
+function buildCapabilityTaxonomyBlock(): string {
+  const byKey = new Map<string, { label: string; status: string }>();
+  for (const contract of Object.values(HARNESS_CONTRACTS)) {
+    for (const capability of contract.capabilities) {
+      if (!byKey.has(capability.key)) {
+        byKey.set(capability.key, { label: capability.label, status: capability.status });
+      }
+    }
+  }
+  const labels = (status: string) => {
+    const values = [...byKey.values()].filter((entry) => entry.status === status).map((entry) => entry.label);
+    return values.length ? values.join(', ') : 'ninguna';
+  };
+
+  return [
+    'Capacidades de negocio (taxonomía real; no confundir con infraestructura):',
+    `- Existentes / implementadas (ejecutan hoy): ${labels('implemented')}.`,
+    `- Desconectadas / conectables (existen, pero requieren asignación o conexión): ${labels('connectable')}.`,
+    `- No desarrolladas (declaradas en el contrato, sin implementación ni ejecución): ${labels('not_connected')}.`,
+    'Infraestructura de plataforma (existe, NO es una capacidad de negocio): Convex (persistencia/cola), worker de actividades, MCP/Agent Router, web-fetch.',
+    'Regla: tener Convex no implica tener un CRM funcional. No infieras una capacidad de negocio por la infraestructura; si no está implementada o conectada, dilo.',
+    'Una capacidad implementada o conectable no está necesariamente asignada a este agente ni configurada; confírmalo con `list_extensions` o `get_harness_contract`.',
+  ].join('\n');
+}
+
+/** Reglas generales de selección de herramientas y honestidad, para todos los nativos. */
+function buildGeneralToolPolicyBlock(): string {
+  return [
+    'Política de herramientas (todos los agentes nativos):',
+    '- Elige por objetivo, no por disponibilidad: una lectura responde; una escritura cambia algo.',
+    '- No uses una escritura para responder una pregunta informativa.',
+    '- Antes de escribir, verifica la precondición de la tool y que exista una decisión del usuario.',
+    '- Si una tool aplica cambios parciales, informa exactamente qué guardó y qué omitió; no presentes lo omitido como hecho.',
+    '- Si una tool falla, no repitas la misma llamada: explica el error saneado y continúa con lo que sí sabes.',
+    '- No repitas una operación que ya se ejecutó con éxito en este turno; usa su resultado.',
+    '- Honestidad operativa: `queued` = en cola (no iniciada), `running` = en curso, `completed` = completada; una propuesta no está ejecutada.',
+  ].join('\n');
+}
+
+
+/** Equipo real de la sesión + etapa de onboarding. Solo orquestador. */
+function buildOrchestratorTeamBlock(
+  context: AgentPromptContext,
+  activeHarnessKeys: string[],
+  inactiveHarnesses: string[]
+): string {
+  const teamKnown = context.activeAgents !== undefined;
+  const activeAgents = context.activeAgents ?? [];
+  const team = !teamKnown
+    ? '- No disponible en este turno; usa `list_agents` antes de recomendar o delegar.'
+    : activeAgents.length
+      ? activeAgents
+          .map((agent) => {
+            const role = agent.role ? ` · ${agent.role}` : '';
+            const status = agent.status ? ` · ${agent.status}` : '';
+            return `- ${agent.name || agent.agentKey} (\`${agent.agentKey}\`)${role}${status}`;
+          })
+          .join('\n')
+      : '- Ninguno.';
+  const hasIntention = Boolean(context.intentions?.strategic?.trim());
+  const blueprintKnown = Boolean(
+    context.companyBlueprint?.sections?.some(
+      (section) => section.status !== 'unknown' && (section.values ?? []).length > 0
+    )
+  );
+  const recommended = hasIntention
+    ? recommendHarnesses(context.intentions?.strategic ?? '').map(
+        (entry) => `${entry.key} — ${entry.reason}`
+      )
+    : [];
+
+  return [
+    'Equipo activo en ESTA sesión (no el catálogo):',
+    team,
+    `Arneses con agente activo: ${
+      teamKnown ? (activeHarnessKeys.length ? activeHarnessKeys.join(', ') : 'ninguno') : 'no determinado'
+    }.`,
+    `Arneses del catálogo SIN agente activo: ${
+      teamKnown ? (inactiveHarnesses.length ? inactiveHarnesses.join(', ') : 'ninguno') : 'no determinado'
+    }.`,
+    `Etapa: intención ${hasIntention ? 'definida' : 'sin definir'} · Blueprint ${
+      blueprintKnown ? 'con datos' : 'vacío'
+    } · equipo ${teamKnown ? `${activeAgents.length} agente(s)` : 'no determinado'} · arneses ${
+      teamKnown ? `${activeHarnessKeys.length}/4` : 'no determinado'
+    }.`,
+    'Regla: un arnés sin agente activo NO es asignable. No uses `set_harness_intention`, `assign_activity` ni `create_task` para él; recomienda activarlo en Team y espera confirmación.',
+    ...(recommended.length
+      ? ['Recomendación base del sistema (orientativa; ajústala con contratos y equipo activo):', ...recommended.map((line) => `- ${line}`)]
+      : ['Sin intención definida todavía: no hay recomendación estable de equipo.']),
+  ].join('\n');
+}
+
 export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context: AgentPromptContext = {}): string {
   const { persona } = identity;
+  const teamKnown = context.activeAgents !== undefined;
+  const activeHarnessKeys = activeHarnessKeysFromAgents(context.activeAgents ?? []);
+  const inactiveHarnesses = inactiveHarnessKeys(activeHarnessKeys);
+  const inactiveHarnessSet = new Set(teamKnown ? inactiveHarnesses : []);
   const harnessLine = persona.harnessType
     ? `Arnés conectado: ${persona.label} (\`${persona.harnessType}\`).`
     : persona.kind === 'orchestrator'
@@ -94,6 +205,8 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     '',
     'Capacidades reales (lo que tu arnés sabe hacer hoy):',
     persona.capabilities.length ? bullets(persona.capabilities) : '- Ninguna registrada.',
+    '',
+    buildCapabilityTaxonomyBlock(),
     ...(persona.harnessType && isHarnessType(persona.harnessType)
       ? [
           '',
@@ -159,6 +272,9 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
         ]
       : []),
     ...(persona.kind === 'orchestrator'
+      ? ['', buildOrchestratorTeamBlock(context, activeHarnessKeys, inactiveHarnesses)]
+      : []),
+    ...(persona.kind === 'orchestrator'
       ? [
           '',
           'Actividades asignables por arnés (usa la clave exacta en assign_activity):',
@@ -175,7 +291,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
                 return `${activity.key} — ${activity.label}${fields ? ` · input: ${fields}` : ' · sin input'}`;
               })
               .join(' || ');
-            return `- ${harness}: ${activities}`;
+            return `- ${harness}${inactiveHarnessSet.has(harness) ? ' [SIN AGENTE ACTIVO — no asignable, recomienda activarlo]' : ''}: ${activities}`;
           }),
         ]
       : []),
@@ -239,6 +355,10 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     ...(context.tools && context.tools.length
       ? ['', buildToolInstructions(context.tools, { harnessType: persona.harnessType })]
       : []),
+    '',
+    buildGeneralToolPolicyBlock(),
+    '',
+    buildGenerativeUiInstructions(),
     ...(context.metacognitionLessons && context.metacognitionLessons.length
       ? [
           '',
@@ -252,16 +372,19 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     '- Responde en el mismo idioma natural del último mensaje del usuario.',
     '- Sé concreto y breve: qué harías, con qué datos, y qué falta.',
     '- Cuando una petición requiera ejecución real, di qué actividad asignar (arnés + nombre exacto del catálogo) y con qué input; no afirmes que ya se ejecutó.',
-    '- Si piden JSON, entrégalo; por defecto no envuelvas la respuesta en bloques JSON.',
+    '- Si piden JSON, entrégalo; por defecto no envuelvas la respuesta en bloques JSON, salvo el bloque ```ui descrito arriba.',
     '- Si el pedido no corresponde a tu arnés, dilo y sugiere a quién derivarlo.',
     persona.harnessType
       ? '- Tu intención particular marca el rumbo; tienes libertad para decidir cómo cumplirla con tus herramientas. Si el usuario te pide cambiarla, emite el bloque `set_my_intention` (propuesta formal; requiere aprobación y no se aplica en el turno).'
       : persona.kind === 'orchestrator'
         ? [
-            '- Cuando el usuario defina o cambie la intención general, usa `set_strategy` y deriva intenciones breves para los arneses; usa `set_harness_intention` para una particular concreta.',
-            '- Antes de delegar una intención general, reúne el contexto mínimo para ejecutarla. Pregunta, en una sola lista corta (máximo 3), lo que falte de: qué hace la empresa, qué producto o servicio se vende, a quién y en qué mercado, por qué canal y qué métrica define el éxito.',
-            '- No asignes actividades hasta tener esas respuestas o hasta que el usuario diga explícitamente que avances con supuestos. Si ya están en el historial o en la intención, no vuelvas a preguntarlas.',
-            '- Cuando ya tengas el contexto, propón el plan en una frase y delega solo la primera actividad que desbloquee el resto.',
+            '- Distingue catálogo de equipo activo: si un arnés no tiene agente en esta sesión, no es asignable. Recomienda activarlo en Team; no lo configures ni le asignes trabajo.',
+            '- Si el usuario pregunta qué arneses necesita, si tiene CRM o cómo va el equipo: responde primero con `list_agents` y `get_harness_contract` (equipo activo, capacidades implementadas/conectables/no desarrolladas y qué falta). No escribas en ese turno.',
+            '- Puedes actualizar la intención con `set_strategy` o `set_harness_intention` cuando el usuario toma una decisión o aporta información que define/ajusta la estrategia, o cuando pide el cambio. No exijas una instrucción literal; una pregunta informativa no autoriza cambios.',
+            '- Aplica intenciones solo a arneses activos. Si omites alguno, dilo exactamente; no presentes lo omitido como guardado.',
+            '- Antes de delegar, reúne el contexto mínimo. Si falta un dato no bloqueante, declara 1–3 supuestos explícitos y avanza con la recomendación o el plan; no repitas preguntas ya respondidas. Pregunta solo si el dato cambia una acción irreversible o de seguridad, y máximo una ronda.',
+            '- No asignes actividades hasta que el equipo esté activo y exista confirmación; una propuesta no es una ejecución.',
+            '- Cuando ya tengas contexto, propón el plan en una frase y delega solo la primera actividad que desbloquee el resto.',
           ].join('\n')
         : '- No tienes tools de orquestador ni de arnés; conversa y deriva al operador cuando haga falta.',
   ]
@@ -271,7 +394,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
 
 /** Sufijo solo en llamadas al modelo (no se guarda en el chat en Convex). */
 const AGENT_REPLY_IN_USER_LANGUAGE_TAIL =
-  '\n\n[System: respond in the same natural language as the user message above. Stay in character as this agent. Do not output JSON blocks unless the user explicitly asks for JSON or you are emitting a tool block exactly as instructed by the system prompt.]';
+  '\n\n[System: respond in the same natural language as the user message above. Stay in character as this agent. Do not output JSON blocks unless the user explicitly asks for JSON or you are emitting a tool block or a ```ui block exactly as instructed by the system prompt.]';
 
 export function augmentAgentMessageForModel(message: string): string {
   return message + AGENT_REPLY_IN_USER_LANGUAGE_TAIL;

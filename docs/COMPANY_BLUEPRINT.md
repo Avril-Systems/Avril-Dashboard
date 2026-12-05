@@ -1,7 +1,7 @@
 # I03 — Company Blueprint como memoria empresarial del workspace
 
 **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
-**Estado:** implementado y verificado el 2026-12-04 (15/15).
+**Estado:** implementado y ampliado a varios perfiles por workspace (2026-12-04). Verificación focalizada; sin suite completa en esta pasada.
 **Alcance:** Blueprint empresarial. Sin RAG, embeddings, Kanban ni contratos especializados de arneses.
 
 ---
@@ -21,11 +21,13 @@ La importación es **manual y opcional**; nunca se ejecuta sola.
 
 ---
 
-## 2. Entidad única por workspace
+## 2. Varios perfiles por workspace
 
-- Tabla `workspaceBlueprints` (una fila por workspace).
-- La unicidad se ancla en `organizations.blueprintId`: el upsert lee ese puntero y solo crea si no existe. Convex serializa las mutaciones que tocan el documento de organización; dos altas concurrentes dejan **una sola** fila activa.
-- No hay Blueprint por sesión ni por agente. Todos los agentes de la organización leen el mismo.
+- Tabla `workspaceBlueprints`: varios perfiles por workspace.
+- `organizations.blueprintId` apunta al perfil **default**; se crea solo si no existe.
+- `orchestrationSessions.blueprintId` permite que una sesión elija otro perfil. Si está vacío, hereda el default.
+- El nombre del perfil es editable (Home, `/blueprint` y pestaña Blueprint de Office) y se persiste; todas las vistas y sesiones que usan ese perfil leen el nombre actualizado.
+- Los agentes leen el Blueprint de su sesión, no siempre el default.
 - Cada escritura incrementa `version` y guarda una revisión en `workspaceBlueprintRevisions` (acción, actor, snapshot, fecha).
 
 ---
@@ -108,7 +110,7 @@ la tool de lectura `get_company_blueprint`. El orquestador además tiene
 
 La organización sale siempre de la cookie firmada; el body no la elige.
 
-UI: [/blueprint](<app/(app)/blueprint/page.tsx>) (workspace-level), enlazada desde el
+UI: [/blueprint](<app/(app)/blueprint/page.tsx>) (perfiles por workspace), enlazada desde el
 sidebar y desde la cabecera de Office.
 
 - Progreso confirmado / pendiente / desconocido.
@@ -153,7 +155,7 @@ El servidor revalida el rol en Convex (`requireOrgRole`): la UI no es la autorid
 7. Import sin datos de Vibe Founding no inventa (`no_founder_data`).
 8. Revisiones conservadas (acciones `user_save`, `agent_research`).
 9. Un actor ajeno no puede escribir.
-10. Dos upserts concurrentes dejan **una sola** entidad por workspace.
+10. Crear un perfil no altera el Blueprint default ni las sesiones que no lo eligen.
 11. Flujo real: el orquestador guarda su investigación vía `/api/chat/respond`.
 12. Import manual desde Vibe Founding mapea intake y no reimporta sobre lo ya rellenado.
 

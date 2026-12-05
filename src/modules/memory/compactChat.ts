@@ -26,8 +26,8 @@ import {
   listAgentToolCallsInRange,
   listMessagesForSummary,
 } from '../../lib/convexServer.ts';
-import { callOpenAICompatible, readInferenceConfig } from '../../lib/inference.ts';
-import type { InferenceConfig } from '../../lib/inference.ts';
+import { callOpenAICompatible, resolveAutoInferenceConfig } from '../../lib/inference.ts';
+import type { InferenceUsage } from '../../lib/inference.ts';
 
 export type CompactChatScope = {
   organizationId?: string;
@@ -61,6 +61,11 @@ export type CompactChatResult =
       includedCount: number;
       remaining: number;
       applied: boolean;
+      provider: string;
+      model: string;
+      /** Estimación del prompt del compactador (para contabilidad del turno). */
+      estimatedInputTokens: number;
+      usage?: InferenceUsage;
     }
   | {
       ok: false;
@@ -68,26 +73,6 @@ export type CompactChatResult =
       message?: string;
       currentSummary?: string | null;
     };
-
-function resolveInference(): { ok: true; config: InferenceConfig } | { ok: false; missing: string[] } {
-  const primary = readInferenceConfig();
-  if (primary.ok) return { ok: true, config: primary.config };
-
-  // Fallback explícito al proveedor Venice ya configurado en el entorno.
-  const veniceKey = process.env.VENICE_INFERENCE_KEY?.trim();
-  if (veniceKey) {
-    return {
-      ok: true,
-      config: {
-        baseUrl: process.env.VENICE_INFERENCE_URL?.trim() || 'https://api.venice.ai/api/v1',
-        apiKey: veniceKey,
-        model: process.env.VENICE_MODEL?.trim() || 'venice-uncensored',
-      },
-    };
-  }
-
-  return { ok: false, missing: primary.missing };
-}
 
 /**
  * Compacta el tramo pendiente (después del cursor, antes de la ventana reciente)
@@ -152,9 +137,18 @@ export async function compactChatMemory(input: CompactChatInput): Promise<Compac
     transcriptMaxTokens: config.compactionInputMaxTokens,
   });
 
-  const inference = resolveInference();
+  // Misma resolución que el chat: Auto = Venice/DeepSeek, luego genérico.
+  // Así un despliegue DeepSeek/NIM no depende de Venice para compactar.
+  const estimatedInputTokens =
+    estimateTokens(finalPrompt.system) + estimateTokens(finalPrompt.user) + 700;
+
+  const inference = resolveAutoInferenceConfig();
   if (!inference.ok) {
-    return { ok: false, reason: 'config', message: `Falta configuración: ${inference.missing.join(', ')}.` };
+    return {
+      ok: false,
+      reason: 'config',
+      message: `Falta configuración de inferencia: ${inference.missing.join(', ')}.`,
+    };
   }
 
   const completion = await callOpenAICompatible({
@@ -211,6 +205,10 @@ export async function compactChatMemory(input: CompactChatInput): Promise<Compac
       includedCount: transcript.included.length,
       remaining: transcript.remaining,
       applied: true,
+      provider: inference.provider === 'venice' ? 'venice' : 'openai-compatible',
+      model: inference.config.model,
+      estimatedInputTokens,
+      ...(completion.usage ? { usage: completion.usage } : {}),
     };
   } catch (error) {
     return {

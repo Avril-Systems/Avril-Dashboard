@@ -1,5 +1,10 @@
 # HANDOFF — Dashboard (Agent Office) · Flujos 01–05.2 + Punto 1
 
+> **Checkpoint 2026-12-04 (cierre I02):** onboarding progresivo, Generative UI v1,
+> correcciones de chat, coherencia del orquestador y endurecimiento de memoria.
+> Ver [docs/SESSION_CHECKPOINT_2026-12-04.md](docs/SESSION_CHECKPOINT_2026-12-04.md)
+> y el tag `checkpoint/2026-12-04`.
+
 **Fecha:** 2026-12-04 · **Rama:** `feat/dashboard-consolidation` · **Entorno:** dev (`academic-chinchilla-476`)
 **Estado:** Flujos 01–05.2 cerrados para revisión; Puntos 1–6 (herramientas/capacidades, memoria, Company Blueprint, Harness Contracts, comunicación interna y planificación/Kanban) implementados y verificados. **Sin merge a `main` y sin deploy a producción.**
 **Punto de retorno:** tag `checkpoint-dashboard-2026-12-04` (flujos 01–05.2); el Punto 1 vive en commits posteriores de la misma rama.

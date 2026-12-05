@@ -75,19 +75,35 @@ function SourceRow({ source }: { source: BlueprintSection['sources'][number] }) 
   );
 }
 
-export default function BlueprintWorkspace() {
+export default function BlueprintWorkspace({
+  sessionId,
+  blueprintId,
+  onRenamed,
+}: {
+  sessionId?: string;
+  blueprintId?: string;
+  onRenamed?: () => void;
+} = {}) {
   const [data, setData] = useState<BlueprintResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/orchestration/blueprint', { cache: 'no-store', credentials: 'include' });
+      const params = new URLSearchParams();
+      if (sessionId) params.set('sessionId', sessionId);
+      if (blueprintId) params.set('blueprintId', blueprintId);
+      const res = await fetch(`/api/orchestration/blueprint${params.size ? `?${params}` : ''}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       const body = (await res.json().catch(() => ({}))) as BlueprintResponse;
       if (!res.ok || body.ok !== true) {
         setError(body.error?.message ?? `No se pudo cargar el Blueprint (HTTP ${res.status}).`);
@@ -99,7 +115,7 @@ export default function BlueprintWorkspace() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [sessionId, blueprintId]);
 
   useEffect(() => {
     void load();
@@ -126,7 +142,13 @@ export default function BlueprintWorkspace() {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          ...body,
+          ...(sessionId ? { sessionId } : {}),
+          ...(!sessionId && (blueprintId ?? data?.blueprint?.id)
+            ? { blueprintId: blueprintId ?? data?.blueprint?.id }
+            : {}),
+        }),
       });
       const payload = (await res.json().catch(() => ({}))) as BlueprintResponse & {
         imported?: string[];
@@ -215,6 +237,17 @@ export default function BlueprintWorkspace() {
     }
   }
 
+  async function renameBlueprint() {
+    const name = nameDraft.trim();
+    if (name.length < 2) return;
+    const result = await post({ action: 'rename', name }, 'rename');
+    if (result) {
+      setRenaming(false);
+      setNotice('Nombre actualizado.');
+      onRenamed?.();
+    }
+  }
+
   function startEdit(section: BlueprintSection) {
     setEditing({
       key: section.key,
@@ -231,17 +264,59 @@ export default function BlueprintWorkspace() {
         <p className="text-[10px] font-heading uppercase tracking-[0.18em] text-muted-foreground">Workspace</p>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="flex items-center gap-2 text-2xl tracking-tight md:text-3xl">
-              <BookOpen className="h-6 w-6 text-brand" />
-              Company Blueprint
-            </h1>
+            {renaming ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  autoFocus
+                  value={nameDraft}
+                  maxLength={80}
+                  onChange={(event) => setNameDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void renameBlueprint();
+                    if (event.key === 'Escape') setRenaming(false);
+                  }}
+                  className="min-w-[220px] rounded-lg border border-brand/40 bg-background/60 px-2.5 py-1.5 text-lg text-foreground outline-none focus:border-brand/60"
+                  aria-label="Nombre del Blueprint"
+                />
+                <button
+                  type="button"
+                  disabled={busy === 'rename' || nameDraft.trim().length < 2}
+                  onClick={() => void renameBlueprint()}
+                  className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 text-xs text-brand disabled:opacity-40"
+                >
+                  {busy === 'rename' ? 'Guardando…' : 'Guardar'}
+                </button>
+                <button type="button" className="text-xs text-muted-foreground" onClick={() => setRenaming(false)}>Cancelar</button>
+              </div>
+            ) : (
+              <h1 className="flex flex-wrap items-center gap-2 text-2xl tracking-tight md:text-3xl">
+                <BookOpen className="h-6 w-6 text-brand" />
+                {blueprint?.name && blueprint.name !== 'Blueprint' ? blueprint.name : 'Company Blueprint'}
+                {blueprint?.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameDraft(blueprint.name ?? 'Blueprint');
+                      setRenaming(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-border/60 px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground"
+                    title="Renombrar Blueprint"
+                  >
+                    <Pencil className="h-3 w-3" /> Renombrar
+                  </button>
+                )}
+              </h1>
+            )}
             <p className="max-w-2xl text-sm text-muted-foreground">
-              La memoria empresarial del workspace. Una sola entidad compartida por sesiones y agentes; cada dato
-              conserva su estado y sus fuentes.
+              La memoria empresarial del workspace. Puedes tener varios Blueprints para distintos productos o puertas;
+              cada sesión elige cuál usar. Cada dato conserva su estado y sus fuentes.
             </p>
             <p className="text-[11px] text-muted-foreground">
               {data?.organizationName ?? 'Workspace'} · v{blueprint?.version ?? 0} · actualizado {formatDate(blueprint?.updatedAt)}
             </p>
+            <div className="max-w-2xl rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-[11px] leading-relaxed text-brand/90">
+              Este Blueprint es la memoria compartida del workspace. Puedes crear varios perfiles y elegir en cada sesión cuál usar; así no repites el contexto entre productos o puertas.
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button

@@ -514,6 +514,10 @@ export type AgentToolCallRow = {
   error: string | null;
   runId: string | null;
   activityId: string | null;
+  resultStorageId: string | null;
+  resultSha256: string | null;
+  resultBytes: number | null;
+  resultPreview: string | null;
   createdAt: string;
 };
 
@@ -527,6 +531,10 @@ export async function recordAgentToolCall(args: {
   error?: string;
   runId?: string;
   activityId?: string;
+  resultStorageId?: string;
+  resultSha256?: string;
+  resultBytes?: number;
+  resultPreview?: string;
 }): Promise<string> {
   const client = getClient();
   const serverSecret = requireServerSecret();
@@ -540,6 +548,10 @@ export async function recordAgentToolCall(args: {
     error: args.error,
     runId: args.runId,
     activityId: args.activityId,
+    resultStorageId: args.resultStorageId,
+    resultSha256: args.resultSha256,
+    resultBytes: args.resultBytes,
+    resultPreview: args.resultPreview,
     serverSecret,
   });
 }
@@ -1126,4 +1138,153 @@ export async function addNativeAgent(input: {
     sessionId: input.sessionId,
     kind: input.kind,
   })) as { agentKey: string; created: boolean };
+}
+
+// ── Artefactos de herramientas (I02 endurecido) ─────────────────────────────
+
+export type ToolArtifactRef = {
+  storageId: string;
+  sha256: string | null;
+  bytes: number | null;
+  preview: string | null;
+  tool: string;
+  createdAt: string;
+};
+
+/** URL de subida ligada a un chat/sesión/agente ya validados en Convex. */
+export async function createToolArtifactUpload(args: {
+  chatId: string;
+  sessionId: string;
+  agentKey: string;
+}): Promise<string> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  const result = (await (client as any).mutation('artifacts:createToolArtifactUploadServer', {
+    chatId: args.chatId,
+    sessionId: args.sessionId,
+    agentKey: args.agentKey,
+    serverSecret,
+  })) as { uploadUrl?: string };
+  if (!result?.uploadUrl) throw new Error('Convex no devolvió una URL de subida.');
+  return result.uploadUrl;
+}
+
+/** Resuelve `ref` (agentToolCalls._id) a su artefacto, validando alcance. */
+export async function getToolArtifactRef(args: {
+  chatId: string;
+  sessionId: string;
+  agentKey: string;
+  ref: string;
+}): Promise<ToolArtifactRef> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return (await (client as any).query('artifacts:getToolArtifactRefServer', {
+    chatId: args.chatId,
+    sessionId: args.sessionId,
+    agentKey: args.agentKey,
+    ref: args.ref,
+    serverSecret,
+  })) as ToolArtifactRef;
+}
+
+/** Lee un slice del artefacto desde Convex storage. */
+export async function readToolArtifactStorage(args: {
+  storageId: string;
+  offset: number;
+  limit: number;
+}): Promise<{
+  content: string;
+  offset: number;
+  limit: number;
+  totalChars: number;
+  nextOffset: number;
+  done: boolean;
+}> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return (await (client as any).action('artifacts:readToolArtifactServer', {
+    storageId: args.storageId,
+    offset: args.offset,
+    limit: args.limit,
+    serverSecret,
+  })) as {
+    content: string;
+    offset: number;
+    limit: number;
+    totalChars: number;
+    nextOffset: number;
+    done: boolean;
+  };
+}
+
+// ── Telemetría de inferencia (I02 endurecido) ───────────────────────────────
+
+export type InferenceUsageInput = {
+  organizationId: string;
+  sessionId?: string;
+  chatId?: string;
+  agentKey?: string;
+  turnId: string;
+  step: number;
+  kind: string;
+  provider: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedTokens?: number;
+  estimatedPromptTokens: number;
+  latencyMs: number;
+  ok: boolean;
+  errorCode?: string;
+};
+
+export async function recordInferenceUsage(args: InferenceUsageInput): Promise<string> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return (await (client as any).mutation('inferenceUsage:recordInferenceUsageServer', {
+    serverSecret,
+    organizationId: args.organizationId,
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.chatId ? { chatId: args.chatId } : {}),
+    ...(args.agentKey ? { agentKey: args.agentKey } : {}),
+    turnId: args.turnId,
+    step: args.step,
+    kind: args.kind,
+    provider: args.provider,
+    model: args.model,
+    promptTokens: args.promptTokens,
+    completionTokens: args.completionTokens,
+    totalTokens: args.totalTokens,
+    ...(args.cachedTokens ? { cachedTokens: args.cachedTokens } : {}),
+    estimatedPromptTokens: args.estimatedPromptTokens,
+    latencyMs: args.latencyMs,
+    ok: args.ok,
+    ...(args.errorCode ? { errorCode: args.errorCode } : {}),
+  })) as string;
+}
+
+export type InferenceUsageRow = InferenceUsageInput & {
+  _id: string;
+  createdAt: string;
+};
+
+export async function listInferenceUsage(args: {
+  organizationId: string;
+  sessionId?: string;
+  chatId?: string;
+  turnId?: string;
+  limit?: number;
+}): Promise<InferenceUsageRow[]> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  const rows = (await (client as any).query('inferenceUsage:listInferenceUsageServer', {
+    serverSecret,
+    organizationId: args.organizationId,
+    ...(args.sessionId ? { sessionId: args.sessionId } : {}),
+    ...(args.chatId ? { chatId: args.chatId } : {}),
+    ...(args.turnId ? { turnId: args.turnId } : {}),
+    limit: args.limit ?? 100,
+  })) as InferenceUsageRow[];
+  return Array.isArray(rows) ? rows : [];
 }

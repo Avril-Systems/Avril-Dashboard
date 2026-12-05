@@ -5,7 +5,8 @@
  * delega la evaluación en el motor determinista.
  */
 import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
-import { getOrchestrationSession, getSessionIntentions } from '@/src/lib/convexServer';
+import { getOrchestrationSession, getSessionIntentions, listOrchestrationAgents } from '@/src/lib/convexServer';
+import { harnessKeyOfAgent } from '@/src/modules/agents/activeTeam';
 import { listSessionExtensions } from '@/src/lib/swarmyServer';
 import { assessHarnessReadiness } from './readiness';
 import type {
@@ -33,12 +34,24 @@ export async function assessHarnessContractsForSession(input: {
   additionalRequirements?: OrchestratorRequirement[];
   requestedActivity?: string;
 }): Promise<HarnessReadiness[]> {
-  const [{ blueprint }, intentions, session] = await Promise.all([
+  const [{ blueprint }, intentions, session, agents] = await Promise.all([
     getWorkspaceBlueprint({ organizationId: input.organizationId }),
     getSessionIntentions({ sessionId: input.sessionId }).catch(() => null),
     getOrchestrationSession({ sessionId: input.sessionId }).catch(() => null),
+    listOrchestrationAgents({ sessionId: input.sessionId })
+      .then((rows) => ({ known: true as const, rows }))
+      .catch(() => ({ known: false as const, rows: [] as any[] })),
   ]);
   const config = readinessConfig();
+  const teamKnown = agents.known;
+
+  const activeByHarness = new Map<string, { status?: string | null; name?: string }>();
+  for (const agent of agents.rows) {
+    const key = harnessKeyOfAgent(agent);
+    if (key && !activeByHarness.has(key)) {
+      activeByHarness.set(key, { status: agent.status ?? null, name: agent.name });
+    }
+  }
 
   // El orquestador puede investigar por el equipo aunque un arnés no tenga la
   // capacidad asignada. Se refleja como researchable, no como capacidad del arnés.
@@ -78,7 +91,7 @@ export async function assessHarnessContractsForSession(input: {
         capabilities = [];
       }
 
-      return assessHarnessReadiness({
+      const assessment = assessHarnessReadiness({
         harnessType,
         blueprint: blueprint ?? null,
         capabilities,
@@ -90,6 +103,14 @@ export async function assessHarnessContractsForSession(input: {
           : {}),
         ...(input.requestedActivity ? { requestedActivity: input.requestedActivity } : {}),
       });
+      const activeAgent = activeByHarness.get(harnessType);
+      return {
+        ...assessment,
+        // Si no se pudo leer el equipo, no afirmamos que el arnés está inactivo.
+        ...(teamKnown
+          ? { active: Boolean(activeAgent), agentStatus: activeAgent?.status ?? null }
+          : {}),
+      };
     })
   );
 }
