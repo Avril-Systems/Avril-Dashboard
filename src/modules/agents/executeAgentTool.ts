@@ -38,6 +38,8 @@ import {
   updateObjectiveMetric,
   updateTask,
 } from '@/src/lib/tasksServer';
+import { aggregateRecords, createCollection, getCollection, listCollections, measureObjective, queryRecords, updateRecord, upsertRecord } from '@/src/lib/dataServer';
+import { slugifyDataKey, type DataFilter } from '@/convex/lib/dataTypes';
 import { connectMcp } from '@/src/lib/mcpClient';
 import type { McpTool } from '@/src/lib/mcpClient';
 import {
@@ -72,6 +74,15 @@ import type { ToolCall } from './toolProtocol';
 export type AgentToolOutcome =
   | { tool: string; ok: true; data: unknown }
   | { tool: string; ok: false; error: string };
+
+async function requireDataReadable(organizationId: string | null | undefined, collectionKey: string) {
+  if (!organizationId) throw new Error('Falta la organización de la sesión.');
+  const detail = await getCollection(organizationId, collectionKey);
+  if (detail.agentAccess === 'none') {
+    throw new Error('DATA_ACCESS_DENIED: El agente no tiene acceso a esta colección.');
+  }
+  return detail;
+}
 
 const MAX_ITEMS = 20;
 const STALE_MS = 60_000;
@@ -661,6 +672,7 @@ export async function executeAgentTool(
             args: (call.args.args as Record<string, unknown>) ?? {},
             actorAddress: context.actorAddress,
             harnessType: context.harnessType ?? undefined,
+            forceNew: call.args.forceNew === 'true' || call.args.forceNew === true,
           });
 
           // La capacidad se ejecuta en la cola durable. Esperamos un poco al worker
@@ -679,9 +691,12 @@ export async function executeAgentTool(
                 toolId,
                 status,
                 waitedMs,
+                idempotent: queued.idempotent === true,
                 summary: row.summary ?? null,
                 result: row.result ?? null,
-                note: 'Capacidad ejecutada por el worker. Este es el resultado real.',
+                note: queued.idempotent
+                  ? 'Se reutilizó una solicitud equivalente ya pendiente/en ejecución. Este es el resultado real.'
+                  : 'Capacidad ejecutada por el worker. Este es el resultado real.',
               },
             };
           }
@@ -705,7 +720,10 @@ export async function executeAgentTool(
               toolId,
               status,
               waitedMs,
-              note: 'En cola: la ejecuta el worker. No la presentes como completada.',
+              idempotent: queued.idempotent === true,
+              note: queued.idempotent
+                ? 'Solicitud equivalente ya pendiente/en ejecución: se reutiliza esa actividad. No la presentes como completada.'
+                : 'En cola: la ejecuta el worker. No la presentes como completada.',
             },
           };
       }
@@ -847,6 +865,70 @@ export async function executeAgentTool(
       case 'list_agents': {
         if (!isSafeId(context.sessionId)) throw new Error('Sesión inválida.');
         return { tool: call.tool, ok: true, data: await listAgents(context.sessionId) };
+      }
+      case 'data_list_collections': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const collections = (await listCollections(context.organizationId)).filter(
+          (collection) => collection.agentAccess !== 'none',
+        );
+        return { tool: call.tool, ok: true, data: { collections, count: collections.length } };
+      }
+      case 'data_get_collection': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const collectionKey = asString(call.args.collection, 80);
+        if (!collectionKey) throw new Error('Falta collection.');
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await requireDataReadable(context.organizationId, collectionKey),
+        };
+      }
+      case 'data_query_records': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const collectionKey = asString(call.args.collection, 80);
+        if (!collectionKey) throw new Error('Falta collection.');
+        const filters = Array.isArray(call.args.filters) ? (call.args.filters as DataFilter[]) : [];
+        const limit = Math.min(Math.max(asNumber(call.args.limit) ?? 10, 1), 25);
+        const offset = Math.min(Math.max(asNumber(call.args.offset) ?? 0, 0), 2_000);
+        const recordId = asString(call.args.recordId, 80);
+        await requireDataReadable(context.organizationId, collectionKey);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await queryRecords({
+            organizationId: context.organizationId,
+            collectionKey,
+            filters,
+            limit,
+            offset,
+            ...(recordId ? { recordId } : {}),
+          }),
+        };
+      }
+      case 'data_aggregate': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const collectionKey = asString(call.args.collection, 80);
+        if (!collectionKey) throw new Error('Falta collection.');
+        const op = asString(call.args.op, 10);
+        if (op !== 'count' && op !== 'sum' && op !== 'avg' && op !== 'min' && op !== 'max') {
+          throw new Error('op debe ser count, sum, avg, min o max.');
+        }
+        const filters = Array.isArray(call.args.filters) ? (call.args.filters as DataFilter[]) : [];
+        const fieldKey = asString(call.args.fieldKey, 80);
+        const groupBy = asString(call.args.groupBy, 80);
+        await requireDataReadable(context.organizationId, collectionKey);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await aggregateRecords({
+            organizationId: context.organizationId,
+            collectionKey,
+            op,
+            filters,
+            ...(fieldKey ? { fieldKey } : {}),
+            ...(groupBy ? { groupBy } : {}),
+          }),
+        };
       }
       default:
         return { tool: call.tool, ok: false, error: 'Herramienta no implementada.' };
@@ -1024,7 +1106,7 @@ export function summarizeToolOutcome(
       return [
         `Capacidad ${data.extensionKey}/${data.toolId} · ${activityStatusLabel(state)}${
           typeof data.waitedMs === 'number' ? ` (espera ${data.waitedMs} ms)` : ''
-        }.`,
+        }${data.idempotent ? ' · solicitud equivalente reutilizada' : ''}.`,
         `activityId: ${data.activityId} · runId: ${data.runId}.`,
         `Resumen: ${summary}`,
         state === 'completed' ? `Resultado: ${short}` : data.note ?? '',
@@ -1064,6 +1146,53 @@ export function summarizeToolOutcome(
       const lines = agents.slice(0, 10).map((a: any) => `- ${a.name} (${a.agentKey}) · ${a.status}`);
       return [`Agentes en la sesión: ${data.count}.`, ...lines].join('\n');
     }
+    case 'data_list_collections': {
+      const rows = Array.isArray(data.collections) ? data.collections : [];
+      if (!rows.length) return 'No hay colecciones de datos en este workspace.';
+      return [
+        `Colecciones de datos (${data.count ?? rows.length}):`,
+        ...rows.slice(0, 15).map(
+          (row: any) =>
+            `- ${row.key} · ${row.name} · ${row.recordCount} registro(s) · acceso agente: ${row.agentAccess}${row.dedup ? ` · dedup: ${row.dedup.fields.join(', ')} (${row.dedup.mode})` : ''}`,
+        ),
+      ].join('\n');
+    }
+    case 'data_get_collection': {
+      const fields = Array.isArray(data.fields) ? data.fields : [];
+      return [
+        `Colección ${data.key} · ${data.name}${data.description ? ` — ${data.description}` : ''}.`,
+        `Display: ${data.displayField} · registros activos: ${data.recordCount} · acceso agente: ${data.agentAccess}${data.retentionDays ? ` · retención: ${data.retentionDays} días` : ''}.`,
+        `Campos (${fields.length}): ${fields
+          .slice(0, 30)
+          .map((field: any) => `${field.key}:${field.type}${field.required ? '*' : ''}${field.indexed ? ' [indexed]' : ''}`)
+          .join(', ')}.`,
+        data.dedup ? `Dedup: ${data.dedup.fields.join(', ')} (${data.dedup.mode}).` : 'Sin dedup configurado.',
+      ].join('\n');
+    }
+    case 'data_query_records': {
+      const rows = Array.isArray(data.records) ? data.records : [];
+      if (!rows.length) return `Sin registros en ${data.collection?.key ?? 'la colección'} (total ${data.total ?? 0}).`;
+      return [
+        `Registros: ${rows.length} de ${data.total ?? rows.length} en ${data.collection?.key ?? '?'}.`,
+        ...rows.slice(0, 15).map((row: any) => {
+          const values = row.values ?? {};
+          const compact = Object.entries(values)
+            .slice(0, 6)
+            .map(([key, value]) => `${key}=${String(value).slice(0, 60)}`)
+            .join(', ');
+          return `- ${row._id} · ${row.display ?? '(sin título)'} · ${compact}`;
+        }),
+      ].join('\n');
+    }
+    case 'data_aggregate': {
+      if (Array.isArray(data.groups)) {
+        return [
+          `Agregado por grupo (${data.groups.length}${data.partial ? ', parcial' : ''}):`,
+          ...data.groups.slice(0, 15).map((group: any) => `- ${group.key}: ${group.count}`),
+        ].join('\n');
+      }
+      return `Agregado: ${data.value ?? 0}${data.partial ? ' (parcial: añade filtros)' : ''} · filas escaneadas: ${data.scanned ?? 0}.`;
+    }
     default:
       return JSON.stringify(data).slice(0, 1200);
   }
@@ -1080,6 +1209,7 @@ export async function executeConfirmedAgentTool(
     harnessType?: string | null;
     agentKey?: string;
     organizationId?: string | null;
+    actorRole?: string;
   }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
@@ -1088,6 +1218,13 @@ export async function executeConfirmedAgentTool(
   }
   if (def.kind !== 'write') {
     return { tool: call.tool, ok: false, error: `La herramienta ${call.tool} es de lectura y no requiere confirmación.` };
+  }
+  if (call.tool.startsWith('data_') && context.actorRole === 'viewer') {
+    return {
+      tool: call.tool,
+      ok: false,
+      error: 'La sesión que dirige este turno es de solo lectura; no puede escribir datos.',
+    };
   }
 
   try {
@@ -1288,7 +1425,7 @@ export async function executeConfirmedAgentTool(
           const objectiveTitle = asString(record.title, 200);
           if (!objectiveTitle) continue;
           const sourceKind = ['none', 'manual', 'activity', 'external'].includes(String(metricRaw.sourceKind))
-            ? (metricRaw.sourceKind as 'none' | 'manual' | 'activity' | 'external')
+            ? (metricRaw.sourceKind as 'none' | 'manual' | 'activity' | 'external' | 'data')
             : 'none';
           const objective = await createObjective({
             organizationId: context.organizationId,
@@ -1631,7 +1768,7 @@ export async function executeConfirmedAgentTool(
             baseline: Number.isFinite(Number(call.args.baseline)) ? Number(call.args.baseline) : undefined,
             target: Number(call.args.target) || 0,
             sourceKind: ['none', 'manual', 'activity', 'external'].includes(String(call.args.sourceKind))
-              ? (call.args.sourceKind as 'none' | 'manual' | 'activity' | 'external')
+              ? (call.args.sourceKind as 'none' | 'manual' | 'activity' | 'external' | 'data')
               : 'none',
             sourceRef: asString(call.args.sourceRef, 200),
             measurementStatus:
@@ -1859,6 +1996,138 @@ export async function executeConfirmedAgentTool(
           },
         };
       }
+      case 'data_upsert_record': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const collectionKey = asString(call.args.collection, 80);
+        if (!collectionKey) throw new Error('Falta collection.');
+        const values = call.args.values;
+        if (!values || typeof values !== 'object' || Array.isArray(values)) {
+          throw new Error('values debe ser un objeto.');
+        }
+        const mode = call.args.mode === 'create' ? 'create' : 'upsert';
+        const sourceActivityId = asString(call.args.sourceActivityId, 120);
+        const sourceTaskId = asString(call.args.sourceTaskId, 120);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await upsertRecord({
+            organizationId: context.organizationId,
+            collectionKey,
+            values: values as Record<string, unknown>,
+            mode,
+            actor: context.agentKey ?? 'agent',
+            actorKind: 'agent',
+            ...(context.agentKey ? { agentKey: context.agentKey } : {}),
+            sessionId: context.sessionId,
+            ...(sourceActivityId ? { sourceActivityId } : {}),
+            ...(sourceTaskId ? { sourceTaskId } : {}),
+          }),
+        };
+      }
+      case 'data_update_record': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const recordId = asString(call.args.recordId, 80);
+        if (!recordId) throw new Error('Falta recordId.');
+        const values = call.args.values;
+        if (!values || typeof values !== 'object' || Array.isArray(values)) {
+          throw new Error('values debe ser un objeto.');
+        }
+        const expectedVersion = asNumber(call.args.expectedVersion);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await updateRecord({
+            organizationId: context.organizationId,
+            recordId,
+            values: values as Record<string, unknown>,
+            actor: context.agentKey ?? 'agent',
+            actorKind: 'agent',
+            ...(context.agentKey ? { agentKey: context.agentKey } : {}),
+            sessionId: context.sessionId,
+            ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          }),
+        };
+      }
+      case 'data_create_collection': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const key = asString(call.args.key, 80);
+        const name = asString(call.args.name, 80);
+        if (!key || !name) throw new Error('Faltan key o name.');
+        if (!Array.isArray(call.args.fields) || !call.args.fields.length) {
+          throw new Error('fields debe ser una lista de campos.');
+        }
+        const dedupFields = Array.isArray(call.args.dedupFields)
+          ? call.args.dedupFields.filter((entry): entry is string => typeof entry === 'string')
+          : [];
+        const dedupMode =
+          call.args.dedupMode === 'warn' || call.args.dedupMode === 'merge' ? call.args.dedupMode : 'block';
+        const retentionDays = asNumber(call.args.retentionDays);
+        // El modelo puede omitir label/required/indexed/type. Normalizamos antes de
+        // tocar Convex para no fallar por validación de argumentos.
+        const normalizedFields = (call.args.fields as unknown[])
+          .filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry))
+          .map((entry) => {
+            const field = entry as Record<string, unknown>;
+            const fieldKey = typeof field.key === 'string' ? field.key.trim() : '';
+            const rawOptions = Array.isArray(field.options) ? field.options : undefined;
+            const options = rawOptions
+              ? rawOptions
+                  .map((option) => {
+                    if (typeof option === 'string') return { key: slugifyDataKey(option), label: option };
+                    if (!option || typeof option !== 'object') return null;
+                    const row = option as Record<string, unknown>;
+                    const label = typeof row.label === 'string' ? row.label : typeof row.key === 'string' ? row.key : '';
+                    if (!label) return null;
+                    return { key: typeof row.key === 'string' ? row.key : slugifyDataKey(label), label };
+                  })
+                  .filter(Boolean)
+              : undefined;
+            return {
+              ...field,
+              key: fieldKey,
+              label:
+                typeof field.label === 'string' && field.label.trim()
+                  ? field.label.trim()
+                  : fieldKey || 'Campo',
+              type: typeof field.type === 'string' ? field.type : 'text',
+              required: field.required === true,
+              indexed: field.indexed === true,
+              ...(options?.length ? { options } : {}),
+            };
+          });
+        if (!normalizedFields.length) throw new Error('fields debe incluir al menos un campo válido.');
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await createCollection({
+            organizationId: context.organizationId,
+            actor: context.agentKey ?? 'agent',
+            key,
+            name,
+            ...(asString(call.args.description, 500) ? { description: asString(call.args.description, 500) } : {}),
+            fields: normalizedFields as any,
+            ...(dedupFields.length ? { dedup: { fields: dedupFields, mode: dedupMode } } : {}),
+            ...(retentionDays ? { retentionDays } : {}),
+            agentAccess: 'read_write',
+            source: 'agent_proposal',
+          }),
+        };
+      }
+      case 'data_measure_objective': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const objectiveId = asString(call.args.objectiveId, 80);
+        if (!objectiveId) throw new Error('Falta objectiveId.');
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await measureObjective({
+            organizationId: context.organizationId,
+            objectiveId,
+            actor: context.agentKey ?? 'agent',
+            actorKind: 'agent',
+          }),
+        };
+      }
       default:
         return { tool: call.tool, ok: false, error: 'Herramienta de escritura no implementada.' };
     }
@@ -1995,6 +2264,18 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
         `Solicitud de ${data.command === 'kill' ? 'STOP (kill)' : 'PAUSE'} registrada para \`${data.agentKey}\` en el run \`${data.runId}\`.`,
         'Es una solicitud: no cuenta como confirmada hasta que llegue `agent.paused` / `agent.stopped`.',
       ].join(' ');
+    case 'data_upsert_record': {
+      const action = data.created ? 'creado' : data.updated ? 'actualizado' : 'procesado';
+      return `Registro ${data.recordId ?? '?'} ${action}${data.merged ? ' (merge por dedup)' : ''} · v${data.version ?? '?'}.${data.warning ? ` ${data.warning}` : ''}`;
+    }
+    case 'data_update_record':
+      return `Registro ${data.recordId ?? '?'} actualizado · v${data.version ?? '?'}.`;
+    case 'data_create_collection': {
+      const collection = data?.collection ?? data;
+      return `Colección ${collection?.key ?? '?'} creada con ${Array.isArray(collection?.fields) ? collection.fields.length : '?'} campo(s).`;
+    }
+    case 'data_measure_objective':
+      return `Objetivo ${data.objectiveId ?? '?'} medido: ${data.value ?? '?'} (métrica ${data.metricKey ?? '?'}).`;
     default:
       return `Ejecutado ${outcome.tool}.`;
   }

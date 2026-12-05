@@ -94,7 +94,7 @@ export type BoardObjective = {
     baseline?: number;
     target: number;
     current?: number;
-    sourceKind: 'none' | 'manual' | 'activity' | 'external';
+    sourceKind: 'none' | 'manual' | 'activity' | 'external' | 'data';
     sourceRef?: string;
     measurementStatus: 'available' | 'unavailable' | 'pending';
   };

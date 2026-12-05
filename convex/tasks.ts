@@ -925,7 +925,7 @@ export const createObjectiveServer = mutation({
       baseline: v.optional(v.number()),
       target: v.number(),
       current: v.optional(v.number()),
-      sourceKind: v.union(v.literal('none'), v.literal('manual'), v.literal('activity'), v.literal('external')),
+      sourceKind: v.union(v.literal('none'), v.literal('manual'), v.literal('activity'), v.literal('external'), v.literal('data')),
       sourceRef: v.optional(v.string()),
       measurementStatus: v.union(v.literal('available'), v.literal('unavailable'), v.literal('pending')),
     }),

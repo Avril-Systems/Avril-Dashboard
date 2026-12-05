@@ -13,15 +13,27 @@
    ```bash
    npx convex env set CONVEX_SERVER_SECRET "<tu-secreto-seguro>"
 ## 3. Actividades por arnés (cola durable)
-- **Tabla:** `harnessActivities` con `activityId`, `runId`, `harnessType`, `activity`, `input`, `status`
+- **Tabla:** `harnessActivities` con `activityId`, `runId`, `harnessType`, `executionHarnessType`,
+  `agentKey`, `idempotencyKey`, `activity`, `input`, `status`
   (`queued/running/completed/failed/blocked/cancelled`) y `result`.
-- **Mutaciones:** `assignHarnessActivity`, `claimNextHarnessActivity` (claim atómico por tenant+arnés),
-  `completeHarnessActivity`.
-- **Consultas:** `listHarnessActivities` (con `includeResult` opcional), `getHarnessActivity`.
+- **Atribución vs ejecución:** `harnessType` identifica al agente/arnés que pidió el trabajo
+  (puede ser `orchestrator`). `executionHarnessType` es siempre uno de los cuatro carriles reales
+  (`support`, `b2b`, `prospecting`, `marketing`). Un agente especializado no crea un carril nuevo.
+- **Mutaciones:** `assignHarnessActivity`, `claimNextHarnessActivity` (claim atómico por
+  tenant+carril de ejecución), `completeHarnessActivity` y
+  `recoverLegacyActivityExecutionLanes` (rellena carril/agente/idempotencia en filas legadas sin
+  borrar ni cambiar su atribución).
+- **Consultas:** `listHarnessActivities` (con `includeResult` opcional), `getHarnessActivity`,
+  `nextQueuedActivities` (cabeza por carril de ejecución).
+- **Idempotencia:** `extension_invoke` calcula una clave estable por sesión+agente+capacidad+tool+args
+  y reutiliza una actividad `queued` o `running` equivalente. Una solicitud terminada no bloquea
+  una nueva ejecución; `forceNew` permite repetir mientras hay una activa. `claim` y `complete`
+  siguen siendo atómicos.
 - **Eventos:** `activity.assigned`, `activity.started`, `activity.completed`, `activity.failed`,
-  `activity.blocked` y `prospecto.verificado`.
+  `activity.blocked`, `activity.recovered` y `prospecto.verificado`.
 - **Ejecución:** `script/harness-worker.mjs` (proceso aparte) reclama y ejecuta con
-  `script/harness-adapters.mjs`. Sin worker, la actividad queda `queued`.
+  `script/harness-adapters.mjs`. Sin worker, la actividad queda `queued`. Para el modo reactivo:
+  `npm run harness:worker:reactive` desde la raíz.
 
 Contrato, variables y evidencia real: [`SWARMY_ACTIVITIES.md`](./SWARMY_ACTIVITIES.md).
 

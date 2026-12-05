@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { areaValidator, subAreaValidator } from './lib/agentAreas';
+import { dataDedupValidator, dataFieldValidator, dataFilterValidator } from './lib/data';
 
 export default defineSchema({
   users: defineTable({ email: v.string(), walletAddress: v.optional(v.string()), createdAt: v.string() })
@@ -394,7 +395,7 @@ export default defineSchema({
       baseline: v.optional(v.number()),
       target: v.number(),
       current: v.optional(v.number()),
-      sourceKind: v.union(v.literal('none'), v.literal('manual'), v.literal('activity'), v.literal('external')),
+      sourceKind: v.union(v.literal('none'), v.literal('manual'), v.literal('activity'), v.literal('external'), v.literal('data')),
       sourceRef: v.optional(v.string()),
       measurementStatus: v.union(v.literal('available'), v.literal('unavailable'), v.literal('pending')),
     }),
@@ -807,6 +808,8 @@ export default defineSchema({
       v.literal("activity.completed"),
       v.literal("activity.failed"),
       v.literal("activity.blocked"),
+      // Recuperación de una actividad legada a un carril de ejecución válido.
+      v.literal("activity.recovered"),
       // Resultado real del arnés de prospección (reutiliza el trabajo previo).
       v.literal("prospecto.verificado")
     ),
@@ -851,7 +854,13 @@ export default defineSchema({
     workspaceId: v.string(),
     activityId: v.string(),
     runId: v.string(),
-    harnessType: v.string(), // 'support' | 'b2b' | 'prospecting' | 'marketing'
+    harnessType: v.string(), // atribución: arnés o rol del agente que la pidió (p. ej. 'orchestrator')
+    /** Carril real de ejecución. Nunca un agente especializado: uno de HARNESS_TYPES. */
+    executionHarnessType: v.optional(v.string()),
+    /** Agente que solicitó la ejecución (atribución separada del carril). */
+    agentKey: v.optional(v.string()),
+    /** Dedup de solicitudes equivalentes pendientes/en ejecución. */
+    idempotencyKey: v.optional(v.string()),
     activity: v.string(), // clave del catálogo (convex/lib/harnessActivities.ts)
     title: v.string(),
     input: v.optional(v.any()),
@@ -887,6 +896,8 @@ export default defineSchema({
     .index("by_tenant_status", ["tenantId", "status"])
     .index("by_tenant_harness_status", ["tenantId", "harnessType", "status"])
     .index("by_tenant_harness_createdAt", ["tenantId", "harnessType", "createdAt"])
+    .index("by_tenant_execution_status", ["tenantId", "executionHarnessType", "status"])
+    .index("by_tenant_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_tenant_run", ["tenantId", "runId"])
     .index("by_tenant_createdAt", ["tenantId", "createdAt"]),
 
@@ -941,4 +952,129 @@ export default defineSchema({
     .index("by_session_agent", ["sessionId", "agentKey"])
     .index("by_extension", ["extensionId"])
     .index("by_scope_extension", ["sessionId", "agentKey", "extensionId"]),
+
+  /**
+   * P1 — Avril Data (corte vertical).
+   *
+   * 5 tablas y 13 índices. Los datos son del workspace (organización), no de la
+   * sesión; la sesión solo identifica al actor. La estructura vive en
+   * `dataCollections.fields`; la fuente de verdad de cada registro es `values`.
+   * `dataRecordIndex` es un read model transaccional para filtros y agregados.
+   */
+  dataCollections: defineTable({
+    organizationId: v.id('organizations'),
+    key: v.string(),
+    name: v.string(),
+    description: v.optional(v.string()),
+    status: v.union(v.literal('active'), v.literal('archived')),
+    fields: v.array(dataFieldValidator),
+    dedup: v.optional(dataDedupValidator),
+    displayField: v.string(),
+    agentAccess: v.union(v.literal('none'), v.literal('read'), v.literal('read_write')),
+    retentionDays: v.optional(v.number()),
+    recordCount: v.number(),
+    lastRecordAt: v.optional(v.string()),
+    template: v.optional(v.string()),
+    createdBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  }).index('by_org_key', ['organizationId', 'key']),
+
+  dataRecords: defineTable({
+    organizationId: v.id('organizations'),
+    collectionId: v.id('dataCollections'),
+    values: v.any(),
+    dedupKey: v.optional(v.string()),
+    status: v.union(v.literal('active'), v.literal('archived')),
+    source: v.object({
+      kind: v.union(
+        v.literal('human'),
+        v.literal('agent'),
+        v.literal('import'),
+        v.literal('integration'),
+        v.literal('system'),
+      ),
+      ref: v.optional(v.string()),
+      agentKey: v.optional(v.string()),
+      sessionId: v.optional(v.string()),
+    }),
+    createdBy: v.string(),
+    updatedBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+    version: v.number(),
+  })
+    .index('by_collection_status_updated', ['collectionId', 'status', 'updatedAt'])
+    .index('by_collection_status_created', ['collectionId', 'status', 'createdAt'])
+    .index('by_collection_dedup', ['collectionId', 'dedupKey']),
+
+  dataRecordIndex: defineTable({
+    organizationId: v.id('organizations'),
+    collectionId: v.id('dataCollections'),
+    fieldKey: v.string(),
+    recordId: v.id('dataRecords'),
+    textValue: v.optional(v.string()),
+    numberValue: v.optional(v.number()),
+    dateValue: v.optional(v.number()),
+    recordCreatedAt: v.string(),
+  })
+    .index('by_collection_field_text', ['collectionId', 'fieldKey', 'textValue'])
+    .index('by_collection_field_number', ['collectionId', 'fieldKey', 'numberValue'])
+    .index('by_collection_field_date', ['collectionId', 'fieldKey', 'dateValue'])
+    .index('by_record', ['recordId']),
+
+  dataEvents: defineTable({
+    organizationId: v.id('organizations'),
+    collectionId: v.id('dataCollections'),
+    recordId: v.optional(v.id('dataRecords')),
+    kind: v.union(
+      v.literal('record.created'),
+      v.literal('record.updated'),
+      v.literal('record.archived'),
+      v.literal('record.purged'),
+      v.literal('metric.measured'),
+    ),
+    actorKind: v.union(v.literal('human'), v.literal('agent'), v.literal('system')),
+    actorRef: v.string(),
+    sourceKind: v.union(
+      v.literal('ui'),
+      v.literal('agent_tool'),
+      v.literal('activity'),
+      v.literal('import'),
+      v.literal('system'),
+    ),
+    sourceRef: v.optional(v.string()),
+    changedFields: v.optional(v.array(v.string())),
+    before: v.optional(v.any()),
+    after: v.optional(v.any()),
+    createdAt: v.string(),
+  })
+    .index('by_record_createdAt', ['recordId', 'createdAt'])
+    .index('by_collection_createdAt', ['collectionId', 'createdAt']),
+
+  dataMetrics: defineTable({
+    organizationId: v.id('organizations'),
+    collectionId: v.id('dataCollections'),
+    key: v.string(),
+    name: v.string(),
+    unit: v.string(),
+    op: v.union(
+      v.literal('count'),
+      v.literal('sum'),
+      v.literal('avg'),
+      v.literal('min'),
+      v.literal('max'),
+    ),
+    fieldKey: v.optional(v.string()),
+    filters: v.array(dataFilterValidator),
+    objectiveId: v.id('objectives'),
+    lastValue: v.optional(v.number()),
+    lastComputedAt: v.optional(v.string()),
+    createdBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_org_key', ['organizationId', 'key'])
+    .index('by_collection', ['collectionId'])
+    .index('by_objective', ['objectiveId']),
 });

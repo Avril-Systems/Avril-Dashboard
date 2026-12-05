@@ -224,12 +224,38 @@ function onHeads(heads) {
   stats.notifications += 1;
   let added = false;
   for (const head of heads ?? []) {
-    if (!head || typeof head.harnessType !== 'string') continue;
-    if (!selected.includes(head.harnessType)) continue;
-    pendingHarnesses.add(head.harnessType);
+    if (!head) continue;
+    const lane =
+      typeof head.executionHarnessType === 'string'
+        ? head.executionHarnessType
+        : typeof head.harnessType === 'string'
+          ? head.harnessType
+          : '';
+    if (!lane || !selected.includes(lane)) continue;
+    pendingHarnesses.add(lane);
     added = true;
   }
   if (added) wakeUp();
+}
+
+/**
+ * Recupera filas antiguas que no tienen carril de ejecución (p. ej. las que se
+ * crearon con harnessType='orchestrator'). No borra ni cambia la atribución:
+ * solo rellena ejecución/agente/idempotencia y deja un evento de recuperación.
+ */
+async function recoverLegacyLanes() {
+  try {
+    const result = await client.mutation(api.recoverLegacyActivityExecutionLanes, {
+      serverSecret: SERVER_SECRET,
+      tenantId: TENANT_ID,
+      workerId: WORKER_ID,
+    });
+    if (result?.recovered) {
+      log('worker', `recuperadas ${result.recovered} actividad(es) legadas a un carril válido.`);
+    }
+  } catch (err) {
+    log('worker', `recuperación de carriles legados falló: ${sanitizeError(err)}`);
+  }
 }
 
 /** Reencola actividades running cuyo lease venció (o que eran de este worker antes de reiniciar). */
@@ -429,6 +455,7 @@ async function claimNext(harness) {
     serverSecret: SERVER_SECRET,
     tenantId: TENANT_ID,
     harnessType: harness,
+    executionHarnessType: harness,
     workerId: WORKER_ID,
     leaseMs: LEASE_MS,
   });
@@ -601,6 +628,7 @@ async function main() {
   }
 
   await heartbeat(true);
+  await recoverLegacyLanes();
   await requeueExpired(true);
   await reconcile();
   if (ONCE) {

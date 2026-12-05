@@ -792,6 +792,7 @@ export async function POST(req: Request) {
         harnessType: confirmHarness,
         agentKey: claim.proposal.agentKey,
         organizationId: org.organizationId,
+        actorRole: org.role,
       });
 
       try {
@@ -1969,6 +1970,7 @@ export async function POST(req: Request) {
             organizationId: org.organizationId,
             harnessType: harnessScope,
             agentKey: agentAuthorId ?? 'agent',
+            actorRole: org.role,
           });
           directWriteCount += 1;
           const writeData = outcome.ok ? (outcome.data as any) : undefined;

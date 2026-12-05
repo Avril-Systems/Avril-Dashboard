@@ -12,7 +12,8 @@
 import { mutation, query } from './_generated/server';
 import { ConvexError, v } from 'convex/values';
 import { requireOrgRole } from './lib/extensionAccess';
-import { resolveExtensionHarnessType } from './lib/extensionAttribution';
+import { resolveExtensionExecutionLane, resolveExtensionHarnessType } from './lib/extensionAttribution';
+import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
@@ -422,6 +423,8 @@ export const enqueueExtensionInvocationServer = mutation({
     toolId: v.string(),
     args: v.optional(v.any()),
     harnessType: v.optional(v.string()),
+    /** Fuerza una ejecución nueva aunque exista una equivalente pendiente/en ejecución. */
+    forceNew: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -508,8 +511,40 @@ export const enqueueExtensionInvocationServer = mutation({
     }
 
     const harnessType = resolveExtensionHarnessType(args.harnessType, agent?.role);
+    const executionHarnessType = resolveExtensionExecutionLane(args.harnessType, agent?.role);
+    const idempotencyKey = buildExtensionIdempotencyKey({
+      sessionId: String(args.sessionId),
+      agentKey: args.agentKey,
+      extensionId: String(args.extensionId),
+      toolId: args.toolId,
+      args: args.args ?? {},
+    });
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
+
+    // Idempotencia: reutiliza una solicitud equivalente que siga pendiente o en
+    // ejecución. Una solicitud terminada no bloquea una nueva ejecución; para
+    // repetir mientras hay una activa, el solicitante usa forceNew.
+    if (!args.forceNew) {
+      const sameKey = await ctx.db
+        .query('harnessActivities')
+        .withIndex('by_tenant_idempotency', (q) =>
+          q.eq('tenantId', args.tenantId).eq('idempotencyKey', idempotencyKey),
+        )
+        .order('desc')
+        .take(20);
+      const pending = sameKey.find((row) => row.status === 'queued' || row.status === 'running');
+      if (pending) {
+        return {
+          activityId: pending.activityId,
+          runId: pending.runId,
+          status: pending.status,
+          idempotent: true as const,
+        };
+      }
+    }
+
+    const storedKey = idempotencyKey;
     const suffix = Math.random().toString(36).slice(2, 8);
     const activityId = `act_${now.toString(36)}_${suffix}`;
     const runId = `run_${harnessType}_${now.toString(36)}_${suffix}`;
@@ -520,6 +555,9 @@ export const enqueueExtensionInvocationServer = mutation({
       activityId,
       runId,
       harnessType,
+      executionHarnessType,
+      agentKey: args.agentKey,
+      idempotencyKey: storedKey,
       activity: 'extension_invoke',
       title: `Invocar ${extension.name}: ${args.toolId}`.slice(0, 120),
       input,
@@ -540,6 +578,7 @@ export const enqueueExtensionInvocationServer = mutation({
       payload: {
         activityId,
         harnessType,
+        executionHarnessType,
         activity: 'extension_invoke',
         title: `Invocar ${extension.name}: ${args.toolId}`,
         input,
@@ -556,7 +595,7 @@ export const enqueueExtensionInvocationServer = mutation({
       humanApprovalRequired: false,
     });
 
-    return { activityId, runId, status: 'queued' as const };
+    return { activityId, runId, status: 'queued' as const, idempotent: false as const };
   },
 });
 

@@ -765,6 +765,12 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
             >
               Blueprint
             </Link>
+            <Link
+              href="/data"
+              className="rounded-full border border-border/70 bg-surface/60 px-3 py-1.5 font-heading text-xs text-muted-foreground transition-colors hover:border-brand/40 hover:text-brand"
+            >
+              Datos
+            </Link>
             {session && (
               <span
                 className={cn(

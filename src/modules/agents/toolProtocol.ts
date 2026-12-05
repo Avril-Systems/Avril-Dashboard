@@ -131,6 +131,13 @@ export function describeToolProposal(call: ToolCall): string {
       const body = typeof args.body === 'string' ? args.body.trim() : '';
       return `Actualizar mi intención: ${body || '(vacía)'}`;
     }
+    case 'data_create_collection': {
+      const key = typeof args.key === 'string' ? args.key : '?';
+      const name = typeof args.name === 'string' ? args.name : '?';
+      const fields = Array.isArray(args.fields) ? args.fields.length : 0;
+      const rationale = typeof args.rationale === 'string' ? args.rationale.trim().slice(0, 300) : '';
+      return `Crear la colección \`${key}\` (${name}) con ${fields} campo(s).${rationale ? `\n- Motivo: ${rationale}` : ''}`;
+    }
     case 'request_control': {
       const runId = typeof args.runId === 'string' ? args.runId : '?';
       const agentKey = typeof args.agentKey === 'string' ? args.agentKey : '?';
@@ -152,6 +159,7 @@ const TOOL_NOTES: Partial<Record<AgentToolName, string>> = {
   save_company_blueprint: ' [no sobrescribe confirmadas]',
   consult_agent: ' [no ejecuta]',
   request_delegation: ' [no encola ni ejecuta]',
+  data_create_collection: ' [cambio estructural; requiere admin]',
 };
 
 function compactArgs(def: AgentToolDef, harnessType?: string | null): string {

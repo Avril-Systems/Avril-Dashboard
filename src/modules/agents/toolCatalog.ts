@@ -46,7 +46,15 @@ export type AgentToolName =
   | 'record_task_evidence'
   | 'request_task_review'
   | 'create_objective'
-  | 'update_objective_metric';
+  | 'update_objective_metric'
+  | 'data_list_collections'
+  | 'data_get_collection'
+  | 'data_query_records'
+  | 'data_aggregate'
+  | 'data_upsert_record'
+  | 'data_update_record'
+  | 'data_create_collection'
+  | 'data_measure_objective';
 
 export type AgentToolKind = 'read' | 'write';
 
@@ -174,6 +182,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
       { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool permitida (ver list_extension_tools).' },
       { name: 'args', type: 'object', description: 'Argumentos de la tool (sin secretos).' },
+      {
+        name: 'forceNew',
+        type: 'string',
+        description: '"true" solo si el usuario pide repetir aunque exista una solicitud equivalente pendiente o en ejecución.',
+      },
     ],
   },
   {
@@ -388,6 +401,110 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'note', type: 'string', description: 'Qué debe revisarse.' },
     ],
   },
+  // P1 — Avril Data. Tools compactas: descubrir esquema bajo demanda y operar
+  // con filtros deterministas. La estructura se propone; los humanos la aprueban.
+  {
+    name: 'data_list_collections',
+    kind: 'read',
+    description:
+      'Lista las colecciones de datos del workspace (conteo, dedup, acceso del agente y retención). Úsala antes de consultar o escribir; no inventes colecciones.',
+    args: [],
+  },
+  {
+    name: 'data_get_collection',
+    kind: 'read',
+    description:
+      'Devuelve el esquema de una colección: campos, tipos, requeridos, indexados, opciones y relaciones. Consúltalo antes de escribir; no inventes campos.',
+    args: [{ name: 'collection', type: 'string', required: true, description: 'key de la colección.' }],
+  },
+  {
+    name: 'data_query_records',
+    kind: 'read',
+    description:
+      'Consulta registros con filtros deterministas. Solo campos indexados (o $createdAt/$source). Devuelve IDs, valores, etiquetas de relación y total. Máximo 25 por página.',
+    args: [
+      { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
+      {
+        name: 'filters',
+        type: 'object',
+        description: 'Array [{field, op, value}] con op eq|in|prefix|gte|lte. Máx. 4.',
+      },
+      { name: 'limit', type: 'number', description: '1–25 (default 10).' },
+      { name: 'offset', type: 'number', description: 'Desde 0; máximo 2000.' },
+      { name: 'recordId', type: 'string', description: 'Devuelve un registro concreto.' },
+    ],
+  },
+  {
+    name: 'data_aggregate',
+    kind: 'read',
+    description:
+      'Agrega registros de forma determinista: count, sum, avg, min, max o groupBy. Úsalo para cifras reales; no inventes métricas ni progreso.',
+    args: [
+      { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
+      { name: 'op', type: 'string', required: true, description: 'count | sum | avg | min | max' },
+      { name: 'fieldKey', type: 'string', description: 'Campo numérico para sum/avg/min/max.' },
+      { name: 'filters', type: 'object', description: 'Array [{field, op, value}].' },
+      { name: 'groupBy', type: 'string', description: 'Campo indexado para agrupar.' },
+    ],
+  },
+  {
+    name: 'data_upsert_record',
+    kind: 'write',
+    direct: true,
+    description:
+      'Crea o actualiza un registro con dedup. mode=create respeta la política de la colección; mode=upsert actualiza el existente. Requiere agentAccess read_write; el servidor añade procedencia y límites.',
+    args: [
+      { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
+      { name: 'values', type: 'object', required: true, description: 'Valores tipados según el esquema.' },
+      { name: 'mode', type: 'string', description: 'create | upsert (default upsert).' },
+      { name: 'sourceActivityId', type: 'string', description: 'activityId real que originó el dato.' },
+      { name: 'sourceTaskId', type: 'string', description: 'taskId real que originó el dato.' },
+    ],
+  },
+  {
+    name: 'data_update_record',
+    kind: 'write',
+    direct: true,
+    description:
+      'Actualiza campos de un registro existente. Solo envía los campos que cambian; expectedVersion evita pisadas. Requiere agentAccess read_write.',
+    args: [
+      { name: 'recordId', type: 'string', required: true, description: 'ID del registro.' },
+      { name: 'values', type: 'object', required: true, description: 'Campos a actualizar.' },
+      { name: 'expectedVersion', type: 'number', description: 'Versión leída; si cambió, falla.' },
+    ],
+  },
+  {
+    name: 'data_create_collection',
+    kind: 'write',
+    description:
+      'Solicita crear una colección (cambio estructural). Genera una propuesta; un humano admin debe confirmarla. No se aplica en el turno.',
+    args: [
+      { name: 'key', type: 'string', required: true, description: 'Slug único: minúsculas y guion bajo.' },
+      { name: 'name', type: 'string', required: true, description: 'Nombre visible.' },
+      { name: 'description', type: 'string', description: 'Para qué sirve la colección.' },
+      {
+        name: 'fields',
+        type: 'object',
+        required: true,
+        description:
+          'Array de campos [{key,label,type,required,indexed,options?,relation?}]. Tipos: text,longtext,number,currency,boolean,date,datetime,email,phone,url,select,multiselect,relation,user.',
+      },
+      { name: 'dedupFields', type: 'object', description: 'Keys de campos para dedup (máx. 2).' },
+      { name: 'dedupMode', type: 'string', description: 'block | warn | merge' },
+      { name: 'retentionDays', type: 'number', description: '1–3650; opcional.' },
+      { name: 'rationale', type: 'string', description: 'Por qué hace falta y qué problema resuelve.' },
+    ],
+  },
+  {
+    name: 'data_measure_objective',
+    kind: 'write',
+    direct: true,
+    description:
+      'Mide un objetivo con su métrica de datos vinculada. El servidor calcula y registra la medición; no acepta un valor del modelo. Solo orquestador.',
+    args: [
+      { name: 'objectiveId', type: 'string', required: true, description: 'ID del objetivo.' },
+    ],
+  },
   {
     name: 'create_objective',
     kind: 'write',
@@ -579,6 +696,13 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'record_task_evidence',
   'request_task_review',
   'create_objective',
+  'data_list_collections',
+  'data_get_collection',
+  'data_query_records',
+  'data_aggregate',
+  'data_upsert_record',
+  'data_update_record',
+  'data_create_collection',
   'update_objective_metric',
 ];
 

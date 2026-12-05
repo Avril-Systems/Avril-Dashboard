@@ -132,7 +132,7 @@ try {
   assert.ok(audit.researchable.some((r) => r.key === 'channels'));
   assert.ok(audit.caveats.some((r) => r.key === 'ideal_customer' && r.status === 'hypothesis'));
   assert.ok(readiness.provisional.some((r) => r.key === 'value_proposition'));
-  assert.ok(readiness.expansion.some((e) => e.key === 'waitlist_backend'));
+  assert.equal(readiness.expansion.some((e) => e.key === 'waitlist_backend'), false, 'waitlist ya está implementada en Avril Data');
   pass('Marketing puede auditar, pero marca hipótesis y huecos', readiness.summary.headline);
 } catch (error) {
   fail('Marketing puede auditar, pero marca hipótesis y huecos', error);

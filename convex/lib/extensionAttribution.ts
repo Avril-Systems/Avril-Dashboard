@@ -20,3 +20,17 @@ export function resolveExtensionHarnessType(requested: unknown, agentRole: unkno
   if (isHarnessRole(agentRole)) return agentRole;
   return 'support';
 }
+
+/**
+ * Carril de ejecución (siempre uno de los cuatro arneses reales).
+ *
+ * La atribución (`resolveExtensionHarnessType`) puede ser `orchestrator`, pero
+ * el worker solo conoce cuatro carriles. Un agente especializado no crea un
+ * HARNESS_TYPE nuevo: ejecuta en su arnés si lo tiene, o en `support` si es el
+ * orquestador/genérico.
+ */
+export function resolveExtensionExecutionLane(requested: unknown, agentRole: unknown): string {
+  if (isHarnessRole(requested)) return requested;
+  if (isHarnessRole(agentRole)) return agentRole;
+  return 'support';
+}

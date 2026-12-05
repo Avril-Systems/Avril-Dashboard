@@ -46,7 +46,11 @@
     "blueprint:check": "node script/blueprint-check.mjs",
     "contracts:check": "node script/harness-contracts-check.mjs",
     "comms:check": "node script/internal-communication-check.mjs",
-    "tasks:check": "node script/tasks-kanban-check.mjs"
+    "tasks:check": "node script/tasks-kanban-check.mjs",
+    "data:tools:check": "node --test script/data-tools-check.mjs",
+    "data:check": "node script/data-check.mjs",
+    "data:chat:check": "node script/data-chat-check.mjs",
+    "data:ui:check": "node script/data-ui-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",

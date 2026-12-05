@@ -166,6 +166,8 @@ export type HarnessActivityRow = {
   activityId: string;
   runId: string;
   harnessType: string;
+  executionHarnessType?: string;
+  agentKey?: string;
   activity: string;
   title: string;
   input?: unknown;
@@ -288,7 +290,8 @@ export async function enqueueExtensionInvocation(input: {
   args: Record<string, unknown>;
   actorAddress: string;
   harnessType?: string;
-}): Promise<{ activityId: string; runId: string; status: 'queued' }> {
+  forceNew?: boolean;
+}): Promise<{ activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean }> {
   const c = getSwarmyConfig();
   const client = new ConvexHttpClient(c.url);
   return (await client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
@@ -303,7 +306,8 @@ export async function enqueueExtensionInvocation(input: {
     toolId: input.toolId,
     args: input.args,
     harnessType: input.harnessType,
-  })) as { activityId: string; runId: string; status: 'queued' };
+    ...(input.forceNew ? { forceNew: true } : {}),
+  })) as { activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean };
 }
 
 export async function resolveExtensionInvocation(input: {

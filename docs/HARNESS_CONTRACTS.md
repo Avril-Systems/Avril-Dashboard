@@ -135,8 +135,10 @@ No hay una vista de Kanban ni planificación autónoma.
 | Responsabilidad | Posicionamiento, contenido, campañas, conversión | Descubrir, verificar y priorizar perfiles | Calificar cuentas y clasificar solicitudes | Triar tickets/incidentes y preparar handoff/FAQ |
 | Conocimiento base | Identidad, propuesta de valor, ICP | ICP, propuesta de valor | ICP, propuesta de valor, modelo | Identidad, productos, políticas |
 | Actividades actuales | `site_audit`, `marketing_campaign` | `github_discovery`, `github_discovery_original` | `account_qualification`, `b2b_intake_original` | `incident_triage`, `support_ticket_triage` |
-| Capacidades futuras | redes, email, ads, analytics, waitlist | LinkedIn, CRM, email, comunidades | CRM, email, agenda, propuestas, contactos | helpdesk, comms, status page, billing |
+| Capacidades futuras | redes, email, ads, analytics | LinkedIn, email, comunidades | email, agenda, propuestas, contactos | helpdesk, comms, status page, billing |
 | Restricción clave | No publica; `NVIDIA_API_KEY` para campaña | No contacta | No envía ni cobra | No envía ni modifica producto |
+
+CRM interno y waitlist pasan a capacidades implementadas vía **Avril Data** (P1): `data_create_collection`/`data_upsert_record` y la colección `waitlist_signups`.
 
 El detalle completo vive en `convex/lib/harnessContracts.ts`.
 

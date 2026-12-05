@@ -90,6 +90,14 @@ const SOURCES: Record<string, string> = {
   request_task_review: 'Operaciones · solicitar revisión',
   create_objective: 'Operaciones · objetivo medible',
   update_objective_metric: 'Operaciones · medición real',
+  data_list_collections: 'Avril Data · colecciones',
+  data_get_collection: 'Avril Data · esquema',
+  data_query_records: 'Avril Data · registros',
+  data_aggregate: 'Avril Data · agregación determinista',
+  data_upsert_record: 'Avril Data · registro con dedup',
+  data_update_record: 'Avril Data · actualización',
+  data_create_collection: 'Avril Data · propuesta estructural',
+  data_measure_objective: 'Avril Data · medición de objetivo',
 };
 
 export function buildTurnMeta(input: BuildTurnMetaInput = {}): TurnMeta {

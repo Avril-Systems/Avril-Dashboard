@@ -2,6 +2,7 @@ import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
 import { deriveCompanyDisplayName, isPlaceholderChatTitle } from './lib/companyDisplayName';
+import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import {
   HARNESS_TYPES,
   getActivityDef,
@@ -707,18 +708,27 @@ export const nextQueuedActivities = query({
     requireSafeId(args.tenantId, "tenantId");
 
     const heads = [];
-    for (const harnessType of HARNESS_TYPES) {
+    // La cabeza se calcula por CARRIL DE EJECUCIÓN, no por atribución del agente.
+    // Así el orquestador (atribución 'orchestrator') puede ejecutar en el carril
+    // 'support' sin inventar un HARNESS_TYPE nuevo.
+    for (const executionHarnessType of HARNESS_TYPES) {
       const row = await ctx.db
         .query("harnessActivities")
-        .withIndex("by_tenant_harness_status", (q) =>
-          q.eq("tenantId", args.tenantId).eq("harnessType", harnessType).eq("status", "queued")
+        .withIndex("by_tenant_execution_status", (q) =>
+          q
+            .eq("tenantId", args.tenantId)
+            .eq("executionHarnessType", executionHarnessType)
+            .eq("status", "queued")
         )
         .order("asc")
         .first();
       if (!row) continue;
       heads.push({
         activityId: row.activityId,
-        harnessType: row.harnessType,
+        harnessType: executionHarnessType,
+        executionHarnessType,
+        attributionHarnessType: row.harnessType,
+        agentKey: row.agentKey ?? null,
         activity: row.activity,
         title: row.title,
         createdAt: row.createdAt,
@@ -827,6 +837,8 @@ function publicActivity(
     activityId: string;
     runId: string;
     harnessType: string;
+    executionHarnessType?: string;
+    agentKey?: string;
     activity: string;
     title: string;
     input?: unknown;
@@ -850,6 +862,8 @@ function publicActivity(
     activityId: row.activityId,
     runId: row.runId,
     harnessType: row.harnessType,
+    ...(row.executionHarnessType ? { executionHarnessType: row.executionHarnessType } : {}),
+    ...(row.agentKey ? { agentKey: row.agentKey } : {}),
     activity: row.activity,
     title: row.title,
     input: row.input,
@@ -933,6 +947,7 @@ export const assignHarnessActivity = mutation({
       activityId,
       runId,
       harnessType: args.harnessType,
+      executionHarnessType: args.harnessType,
       activity: args.activity,
       title,
       input: args.input ?? {},
@@ -979,6 +994,8 @@ export const claimNextHarnessActivity = mutation({
     serverSecret: v.string(),
     tenantId: v.string(),
     harnessType: v.string(),
+    /** Carril de ejecución; si se omite, se usa harnessType (compatibilidad). */
+    executionHarnessType: v.optional(v.string()),
     /** Identidad del worker, para lease y recuperación. */
     workerId: v.optional(v.string()),
     /** Duración del lease; si el worker muere, el barrido lo reencola. */
@@ -987,15 +1004,16 @@ export const claimNextHarnessActivity = mutation({
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
     requireSafeId(args.tenantId, "tenantId");
-    if (!isHarnessType(args.harnessType)) throw new Error("Arnés no válido.");
+    const executionHarnessType = args.executionHarnessType ?? args.harnessType;
+    if (!isHarnessType(executionHarnessType)) throw new Error("Arnés no válido.");
     const workerId = args.workerId ?? "worker";
     requireSafeId(workerId, "workerId");
     const leaseMs = Math.max(30_000, Math.min(args.leaseMs ?? 10 * 60_000, 60 * 60_000));
 
     const next = await ctx.db
       .query("harnessActivities")
-      .withIndex("by_tenant_harness_status", (q) =>
-        q.eq("tenantId", args.tenantId).eq("harnessType", args.harnessType).eq("status", "queued")
+      .withIndex("by_tenant_execution_status", (q) =>
+        q.eq("tenantId", args.tenantId).eq("executionHarnessType", executionHarnessType).eq("status", "queued")
       )
       .order("asc")
       .first();
@@ -1008,6 +1026,7 @@ export const claimNextHarnessActivity = mutation({
 
     await ctx.db.patch(next._id, {
       status: "running",
+      executionHarnessType,
       startedAt: nowIso,
       updatedAt: nowIso,
       claimedBy: workerId,
@@ -1024,6 +1043,7 @@ export const claimNextHarnessActivity = mutation({
       payload: {
         activityId: next.activityId,
         harnessType: next.harnessType,
+        executionHarnessType,
         activity: next.activity,
         workerId,
         attempt,
@@ -1253,6 +1273,102 @@ export const requeueExpiredActivities = mutation({
     }
 
     return { ok: true as const, scanned: rows.length, requeued, blocked };
+  },
+});
+
+/**
+ * Recupera actividades legadas sin carril de ejecución válido.
+ *
+ * No borra ni reescribe la atribución (`harnessType`): solo añade el carril de
+ * ejecución y, en extension_invoke, el agente solicitante y la clave de
+ * idempotencia. Deja un evento `activity.recovered` para conservar la traza.
+ */
+export const recoverLegacyActivityExecutionLanes = mutation({
+  args: {
+    serverSecret: v.string(),
+    tenantId: v.string(),
+    workerId: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeId(args.tenantId, "tenantId");
+    if (args.workerId !== undefined) requireSafeId(args.workerId, "workerId");
+    const take = Math.max(1, Math.min(args.limit ?? 100, 200));
+    const rows = [];
+    for (const status of ["queued", "running"] as const) {
+      const chunk = await ctx.db
+        .query("harnessActivities")
+        .withIndex("by_tenant_status", (q) => q.eq("tenantId", args.tenantId).eq("status", status))
+        .take(take);
+      rows.push(...chunk);
+    }
+
+    let recovered = 0;
+    const now = Date.now();
+    for (const row of rows) {
+      const input =
+        row.input && typeof row.input === "object" && !Array.isArray(row.input)
+          ? (row.input as Record<string, unknown>)
+          : {};
+      const hasLane = isHarnessType(row.executionHarnessType);
+      const needsAgent = row.activity === "extension_invoke" && !row.agentKey;
+      const needsIdempotency = row.activity === "extension_invoke" && !row.idempotencyKey;
+      if (hasLane && !needsAgent && !needsIdempotency) continue;
+
+      const executionHarnessType = hasLane
+        ? (row.executionHarnessType as string)
+        : isHarnessType(row.harnessType)
+          ? row.harnessType
+          : "support";
+      const agentKey =
+        row.agentKey ??
+        (typeof input.agentKey === "string" && input.agentKey.trim()
+          ? input.agentKey.trim().slice(0, 120)
+          : undefined);
+      const idempotencyKey =
+        row.idempotencyKey ??
+        (row.activity === "extension_invoke"
+          ? buildExtensionIdempotencyKey({
+              sessionId: String(row.sessionId ?? input.sessionId ?? ""),
+              agentKey: agentKey ?? "agent",
+              extensionId: String(input.extensionId ?? row.activityId),
+              toolId: String(input.toolId ?? "tool"),
+              args: input.args ?? {},
+            })
+          : undefined);
+
+      await ctx.db.patch(row._id, {
+        executionHarnessType,
+        ...(agentKey ? { agentKey } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      });
+
+      await ctx.db.insert("orchestratorEvents", {
+        version: "v1.0",
+        tenantId: row.tenantId,
+        workspaceId: row.workspaceId,
+        runId: row.runId,
+        eventType: "activity.recovered",
+        payload: {
+          activityId: row.activityId,
+          harnessType: row.harnessType,
+          fromExecutionHarnessType: row.executionHarnessType ?? null,
+          executionHarnessType,
+          agentKey: agentKey ?? null,
+          activity: row.activity,
+          workerId: args.workerId ?? null,
+          isMock: false,
+        },
+        ack: true,
+        idempotencyKey: `activity_${row.activityId}_recovered`,
+        timestamp: now,
+        humanApprovalRequired: false,
+      });
+      recovered += 1;
+    }
+
+    return { ok: true as const, scanned: rows.length, recovered };
   },
 });
 
