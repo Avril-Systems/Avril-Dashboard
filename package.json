@@ -51,7 +51,9 @@
     "data:check": "node script/data-check.mjs",
     "data:chat:check": "node script/data-chat-check.mjs",
     "data:ui:check": "node script/data-ui-check.mjs",
-    "harness:native:check": "node --test script/harness-native-tools-check.mjs"
+    "harness:native:check": "node --test script/harness-native-tools-check.mjs",
+    "harness:budget:check": "node --test script/harness-budget-check.mjs",
+    "harness:regression:live": "node script/harness-regression-live.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",

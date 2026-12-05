@@ -455,7 +455,7 @@ if (chatId && authCookie) {
 
     // Mensajes largos para superar el presupuesto real de 12k tokens.
     const longText = 'Contexto de waitlist: '.padEnd(1800, 'detalle operativo verificable. ');
-    for (let i = 0; i < 25; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
       await convex.mutation(anyApi.serverChats.sendMessageServer, {
         chatId,
         content: `Mensaje largo ${i + 1}. ${longText}`,
@@ -500,7 +500,7 @@ if (chatId && authCookie) {
       `cursor sin avanzar (${beforeMemory.summaryMessageCount} -> ${afterMemory.summaryMessageCount})`
     );
     assert.notEqual(afterMemory.summaryCursor, beforeMemory.summaryCursor);
-    assert.equal(afterCount, beforeCount + 27, 'deben persistirse 25 mensajes + user + agent');
+    assert.equal(afterCount, beforeCount + 42, 'deben persistirse 40 mensajes + user + agent');
     pass(
       'La ruta compacta por presupuesto y conserva el historial',
       `${beforeMemory.summaryMessageCount} → ${afterMemory.summaryMessageCount} mensajes cubiertos · ${readMemoryConfig().maxContextTokens} tokens de presupuesto`

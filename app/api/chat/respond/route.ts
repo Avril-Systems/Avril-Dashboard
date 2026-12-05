@@ -74,6 +74,14 @@ import {
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
 import { budgetClosingText, isPendingCapabilityOutcome, pendingCapabilityClosingText } from '@/src/modules/agents/turnClosing';
+import {
+  createAgentCheckpoint,
+  getLatestAgentCheckpoint,
+  updateAgentCheckpoint,
+  type AgentCheckpoint,
+  type CheckpointModelState,
+  type CheckpointRuntime,
+} from '@/src/lib/checkpointServer';
 import { readMemoryConfig } from '@/src/modules/memory/config';
 import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
 import {
@@ -95,6 +103,7 @@ import {
 } from '@/src/modules/memory/context';
 import { compactChatMemory } from '@/src/modules/memory/compactChat';
 import { estimatePromptTokens, TurnBudget } from '@/src/modules/memory/budget';
+import { inferenceCostUsd, readInferencePrices } from '@/src/modules/memory/cost';
 import type { InferenceCallKind, TurnStopReason } from '@/src/modules/memory/budget';
 import { storeToolArtifact } from '@/src/modules/memory/toolArtifacts';
 import type { StoredToolArtifact } from '@/src/modules/memory/toolArtifacts';
@@ -243,6 +252,63 @@ function buildMockAgentReply(
     `Mensajes previos en este hilo: ${historyCount}.`,
     '',
     'Esto valida identidad, hilo por agente y persistencia. No valida Venice ni el bridge.',
+  ].join('\n');
+}
+
+function isContinuationMessage(message: string): boolean {
+  return /\b(continuar|contin[uú]a|retoma|retomar|sigue|seguir|recupera|recuperar|d[oó]nde quedamos|donde quedamos|what next)\b/i.test(
+    message,
+  );
+}
+
+function renderCheckpointBlock(checkpoint: Pick<AgentCheckpoint, 'runtime' | 'modelState'>): string {
+  const runtime = checkpoint.runtime;
+  const model = checkpoint.modelState;
+  const completed = runtime.completedToolCalls.slice(-12).map((entry) => {
+    const refs = [
+      entry.activityId ? `activityId ${entry.activityId}` : null,
+      entry.runId ? `runId ${entry.runId}` : null,
+      entry.agentToolCallId ? `agentToolCallId ${entry.agentToolCallId}` : null,
+      entry.artifactRef ? `artifact ${entry.artifactRef}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return `- ${entry.tool} ${entry.ok ? 'ok' : 'error'}${refs ? ` · ${refs}` : ''}${entry.summary ? ` · ${entry.summary.slice(0, 220)}` : ''}`;
+  });
+  const pending = runtime.pendingApprovals.slice(0, 6).map((entry) => `- ${entry.tool}: ${entry.summary}`);
+  return [
+    '<checkpoint_operativo>',
+    'Estado VERIFICABLE del runtime (no lo inventes; estas tools ya se ejecutaron):',
+    ...(completed.length ? completed : ['- (sin tools completadas)']),
+    ...(pending.length ? ['Aprobaciones pendientes:', ...pending] : []),
+    '',
+    'Estado INTERPRETATIVO del modelo (puede estar incompleto; no es un hecho verificado):',
+    `- Objetivo: ${model.goal.slice(0, 300)}`,
+    ...(model.planSummary ? [`- Plan: ${model.planSummary.slice(0, 400)}`] : []),
+    ...(model.nextSteps.length ? [`- Próximos pasos: ${model.nextSteps.slice(0, 6).join(' · ')}`] : []),
+    ...(model.lastError
+      ? [
+          `- Último error: ${model.lastError.tool} ${model.lastError.code}${model.lastError.path ? ` en ${model.lastError.path}` : ''}${model.lastError.expected ? ` · esperado ${model.lastError.expected}` : ''}`,
+        ]
+      : []),
+    '',
+    'No repitas una tool ya completada con los mismos argumentos. Si necesitas su resultado, usa get_activity_result con el activityId existente.',
+    '</checkpoint_operativo>',
+  ].join('\n');
+}
+
+function buildSynthesisSystemPrompt(identity: ResolvedAgentIdentity | null): string {
+  const name = identity?.name ?? 'Agente';
+  const agentKey = identity?.agentKey ?? 'agente';
+  const mission = identity?.persona.mission ?? 'Ayudar al usuario con lo que ya se sabe.';
+  return [
+    `Eres ${name} (agentKey \`${agentKey}\`), el agente que atendió este turno.`,
+    `Misión: ${mission}`,
+    '',
+    'Estás en la fase de SÍNTESIS FINAL. No hay más herramientas disponibles en esta llamada.',
+    'Responde al usuario con lo que ya se ejecutó y se verificó. No inventes resultados, IDs ni estados.',
+    'Si algo quedó pendiente o falló, dilo con claridad y propone el siguiente paso concreto.',
+    'Sé breve y útil; no repitas el volcado de herramientas.',
   ].join('\n');
 }
 
@@ -957,6 +1023,7 @@ export async function POST(req: Request) {
       meta?: unknown;
     }> | undefined;
     let intentionReminder: string | undefined;
+    let latestCheckpoint: AgentCheckpoint | null = null;
 
     if (agentTarget) {
       let resolved: Awaited<ReturnType<typeof getOrCreateAgentChat>>;
@@ -1211,6 +1278,17 @@ export async function POST(req: Request) {
           recent: (recentToolCalls ?? []).map((call) => call.tool),
         });
       }
+
+      if (isContinuationMessage(message)) {
+        try {
+          latestCheckpoint = await getLatestAgentCheckpoint({ chatId });
+          if (latestCheckpoint) {
+            systemPrompt = `${systemPrompt}\n\n${renderCheckpointBlock(latestCheckpoint)}`;
+          }
+        } catch {
+          latestCheckpoint = null;
+        }
+      }
     } else {
       const requestedChatId = chatIdFromBody as string;
 
@@ -1370,6 +1448,7 @@ export async function POST(req: Request) {
 
     const memoryConfig = readMemoryConfig();
     const turnId = crypto.randomUUID();
+    const turnStartedAt = Date.now();
     const turnBudget = new TurnBudget(memoryConfig);
     const seenObservations = new Map<string, number>();
     let turnStopReason: TurnStopReason = 'final';
@@ -1387,8 +1466,20 @@ export async function POST(req: Request) {
       promptTokens: number;
       completionTokens: number;
       estimatedPromptTokens: number;
+      nativeTools?: boolean;
+      toolSchemaTokens?: number;
+      contextBreakdown?: {
+        system: number;
+        tools: number;
+        summary: number;
+        history: number;
+        loop: number;
+        message: number;
+        overhead: number;
+      };
       latencyMs: number;
       ok: boolean;
+      costUsd?: number;
       errorCode?: string;
     }) => {
       try {
@@ -1407,8 +1498,12 @@ export async function POST(req: Request) {
           totalTokens: entry.usage?.totalTokens ?? entry.promptTokens + entry.completionTokens,
           ...(entry.usage?.cachedTokens ? { cachedTokens: entry.usage.cachedTokens } : {}),
           estimatedPromptTokens: entry.estimatedPromptTokens,
+          ...(entry.nativeTools !== undefined ? { nativeTools: entry.nativeTools } : {}),
+          ...(entry.toolSchemaTokens !== undefined ? { toolSchemaTokens: entry.toolSchemaTokens } : {}),
+          ...(entry.contextBreakdown ? { contextBreakdown: entry.contextBreakdown } : {}),
           latencyMs: entry.latencyMs,
           ok: entry.ok,
+          ...(entry.costUsd !== undefined ? { costUsd: entry.costUsd } : {}),
           ...(entry.errorCode ? { errorCode: entry.errorCode } : {}),
         })
           // La instrumentación no puede frenar el turno si Convex no responde.
@@ -1607,6 +1702,64 @@ export async function POST(req: Request) {
       maxContextChars: Math.max(4_000, memoryConfig.maxContextTokens * 4),
     };
 
+    const checkpointRuntime: CheckpointRuntime = {
+      completedToolCalls: latestCheckpoint?.runtime.completedToolCalls ?? [],
+      pendingApprovals: latestCheckpoint?.runtime.pendingApprovals ?? [],
+      observationRefs: latestCheckpoint?.runtime.observationRefs ?? [],
+    };
+    const checkpointModelState: CheckpointModelState = {
+      goal: latestCheckpoint?.modelState.goal ?? message.slice(0, 500),
+      ...(latestCheckpoint?.modelState.planSummary
+        ? { planSummary: latestCheckpoint.modelState.planSummary }
+        : {}),
+      nextSteps: latestCheckpoint?.modelState.nextSteps ?? [],
+      ...(latestCheckpoint?.modelState.lastError
+        ? { lastError: latestCheckpoint.modelState.lastError }
+        : {}),
+    };
+    let checkpointId: string | null = null;
+    let checkpointSequence = (latestCheckpoint?.sequence ?? 0) + 1;
+    const persistCheckpoint = async (status: string) => {
+      if (!checkpointId) return;
+      try {
+        await updateAgentCheckpoint({
+          checkpointId,
+          status,
+          runtime: checkpointRuntime,
+          modelState: checkpointModelState,
+          budget: turnBudget.summary(),
+        });
+      } catch (err) {
+        console.warn(
+          '[checkpoint] no se pudo actualizar:',
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    };
+    if (mode === 'agent') {
+    try {
+      checkpointId = await createAgentCheckpoint({
+        organizationId: org.organizationId,
+        sessionId: agentSessionId,
+        chatId,
+        agentKey: agentAuthorId ?? 'agent',
+        turnId,
+        sequence: checkpointSequence,
+        status: 'running',
+        runtime: checkpointRuntime,
+        modelState: checkpointModelState,
+        contextHash: turnId,
+        budget: turnBudget.summary(),
+      });
+    } catch (err) {
+      checkpointId = null;
+      console.warn(
+        '[checkpoint] no se pudo crear:',
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+    }
+
     const provider = resolveProvider(body.model);
     const modelUsed =
       provider === 'venice'
@@ -1624,7 +1777,9 @@ export async function POST(req: Request) {
       return errorResponse(400, 'BAD_REQUEST', 'El modelo mock está deshabilitado en producción.');
     }
 
-    const nativeToolsEnabled =
+    const inferencePrices = readInferencePrices();
+
+    let nativeToolsEnabled =
       (provider === 'venice' || provider === 'openai') &&
       process.env.INFERENCE_NATIVE_TOOLS !== 'off' &&
       agentTools.length > 0;
@@ -1652,8 +1807,12 @@ export async function POST(req: Request) {
       modelInput: BridgeInput,
       meta: { kind: InferenceCallKind; step: number }
     ) => {
-      const estimatedPromptTokens = estimatePromptTokens({
-        system: modelInput.systemPrompt ?? buildAvrilUnifiedSystemPrompt(),
+      const systemForEstimate = modelInput.systemPrompt ?? buildAvrilUnifiedSystemPrompt();
+      const useNativeTools = nativeToolsEnabled && meta.kind !== 'synthesis';
+      const nativeToolsForEstimate = useNativeTools ? nativeToolDefinitions() : undefined;
+      const toolSchemaText = nativeToolsForEstimate ? JSON.stringify(nativeToolsForEstimate) : '';
+      const baseEstimate = estimatePromptTokens({
+        system: systemForEstimate,
         summary: modelInput.summary,
         contextNote: modelInput.contextNote,
         intentionReminder: modelInput.intentionReminder,
@@ -1661,8 +1820,22 @@ export async function POST(req: Request) {
         history: modelInput.messages,
         loop: modelInput.loopMessages,
       });
+      const toolSchemaTokens = toolSchemaText ? estimateTokens(toolSchemaText) : 0;
+      const estimatedPromptTokens = baseEstimate + toolSchemaTokens;
+      const contextBreakdown = {
+        system: estimateTokens(systemForEstimate),
+        tools: toolSchemaTokens,
+        summary: estimateTokens(modelInput.summary ?? ''),
+        history: (modelInput.messages ?? []).reduce((sum, item) => sum + estimateTokens(item.content) + 6, 0),
+        loop: (modelInput.loopMessages ?? []).reduce((sum, item) => sum + estimateTokens(item.content) + 6, 0),
+        message: estimateTokens(modelInput.message ?? ''),
+        overhead: estimatePromptTokens({}),
+      };
 
-      const gate = turnBudget.reserve(estimatedPromptTokens);
+      const gate = turnBudget.reserve(estimatedPromptTokens, {
+        kind: meta.kind,
+        useSynthesisReserve: meta.kind !== 'synthesis',
+      });
       if (!gate.ok) {
         return {
           ok: false as const,
@@ -1702,19 +1875,37 @@ export async function POST(req: Request) {
             retryable: false,
           };
         } else {
+          const nativeTools = useNativeTools ? nativeToolDefinitions() : undefined;
           res = await callOpenAICompatible({
             config: config.config,
             messages: buildChatMessages(modelInput),
             temperature: inferenceTemperature(),
-            tools: nativeToolDefinitions(),
+            tools: nativeTools,
             parallelToolCalls: nativeParallelEnabled,
           });
+          if (
+            !res.ok &&
+            nativeTools?.length &&
+            /tool|function|unsupported|400/i.test(res.message)
+          ) {
+            nativeToolsEnabled = false;
+            res = await callOpenAICompatible({
+              config: config.config,
+              messages: buildChatMessages(modelInput),
+              temperature: inferenceTemperature(),
+            });
+          }
         }
       } else if (provider === 'venice') {
+        const nativeTools = useNativeTools ? nativeToolDefinitions() : undefined;
         res = await callVeniceInference(modelInput, {
-          tools: nativeToolDefinitions(),
+          tools: nativeTools,
           parallelToolCalls: nativeParallelEnabled,
         });
+        if (!res.ok && nativeTools?.length && /tool|function|unsupported|400/i.test(res.message)) {
+          nativeToolsEnabled = false;
+          res = await callVeniceInference(modelInput);
+        }
       } else {
         res = await callOpenClawBridge({
           ...modelInput,
@@ -1726,7 +1917,9 @@ export async function POST(req: Request) {
       const usage = res.ok ? res.usage : undefined;
       const promptTokens = usage?.promptTokens ?? estimatedPromptTokens;
       const completionTokens = usage?.completionTokens ?? 0;
+      const costUsd = usage ? inferenceCostUsd(usage, inferencePrices) : 0;
       turnBudget.record(promptTokens, completionTokens, estimatedPromptTokens);
+      turnBudget.recordCost(costUsd);
 
       await persistUsage({
         kind: meta.kind,
@@ -1737,8 +1930,12 @@ export async function POST(req: Request) {
         promptTokens,
         completionTokens,
         estimatedPromptTokens,
+        nativeTools: nativeToolsEnabled,
+        toolSchemaTokens,
+        contextBreakdown,
         latencyMs,
         ok: res.ok,
+        costUsd,
         ...(res.ok ? {} : { errorCode: String(res.code) }),
       });
 
@@ -1778,6 +1975,7 @@ export async function POST(req: Request) {
     let proposalUiBlocks: GenUiModelBlock[] = [];
     let agentFinalText = result.text.trim();
     let lastObservation: string | null = null;
+    const turnObservations: string[] = [];
 
     if (mode === 'agent' && agentTools.length > 0) {
       const harnessScope = agentIdentity?.persona.harnessType ?? null;
@@ -1794,12 +1992,66 @@ export async function POST(req: Request) {
       const maxSteps = loopEnabled ? AGENT_LOOP_MAX_STEPS : 1;
       const loopStartedAt = Date.now();
       const loopMessages: NonNullable<BridgeInput['loopMessages']> = [];
-      const seenCalls = new Set<string>();
+      const seenCalls = new Set<string>(
+        checkpointRuntime.completedToolCalls.map((entry) => entry.signature),
+      );
       let readCount = 0;
       let directWriteCount = 0;
       let toolErrorCount = 0;
       let currentResult = result;
       let step = 0;
+
+      const rememberToolCall = async (entry: CheckpointRuntime['completedToolCalls'][number]) => {
+        checkpointRuntime.completedToolCalls.push(entry);
+        if (checkpointRuntime.completedToolCalls.length > 100) {
+          checkpointRuntime.completedToolCalls.splice(0, checkpointRuntime.completedToolCalls.length - 100);
+        }
+        await persistCheckpoint('running');
+      };
+
+      const attemptSynthesis = async (
+        fallback: string,
+        reason: TurnStopReason,
+        stepNumber: number,
+      ): Promise<string> => {
+        const observation =
+          turnObservations.length > 0
+            ? turnObservations.join('\n\n').slice(0, 12_000)
+            : lastObservation ?? fallback;
+        const synthesisInput: BridgeInput = {
+          ...input,
+          systemPrompt: [
+            buildSynthesisSystemPrompt(agentIdentity),
+            renderCheckpointBlock({ runtime: checkpointRuntime, modelState: checkpointModelState }),
+          ].join('\n\n'),
+          summary: undefined,
+          contextNote: undefined,
+          intentionReminder: undefined,
+          messages: (input.messages ?? []).slice(-2),
+          loopMessages: [],
+          message: [
+            `Pedido original: ${message}`,
+            '',
+            'Resultados reales ya obtenidos en este turno:',
+            observation.slice(0, 6_000),
+            '',
+            'No ejecutes herramientas. Sintetiza la respuesta final para el usuario con lo verificado; si algo falló o quedó pendiente, dilo y propone el siguiente paso.',
+          ].join('\n'),
+        };
+        const synthesis = await callModel(synthesisInput, {
+          kind: 'synthesis',
+          step: stepNumber,
+        });
+        if (synthesis.ok) {
+          const text = stripToolBlocks(synthesis.text).trim();
+          if (text) {
+            turnStopReason = 'final';
+            turnBudget.stop('final');
+            return text;
+          }
+        }
+        return budgetClosingText(fallback, reason);
+      };
 
       while (true) {
         step += 1;
@@ -1881,8 +2133,9 @@ export async function POST(req: Request) {
               ...(typeof readData?.runId === 'string' ? { runId: readData.runId } : {}),
               ...(typeof readData?.activityId === 'string' ? { activityId: readData.activityId } : {}),
             });
+            let agentToolCallId: string | undefined;
             try {
-              await recordAgentToolCall({
+              agentToolCallId = (await recordAgentToolCall({
                 chatId,
                 sessionId: agentSessionId,
                 agentKey: agentAuthorId ?? 'agent',
@@ -1892,16 +2145,27 @@ export async function POST(req: Request) {
                 error: outcome.ok ? undefined : outcome.error,
                 runId: typeof readData?.runId === 'string' ? readData.runId : undefined,
                 activityId: typeof readData?.activityId === 'string' ? readData.activityId : undefined,
-              });
+              })) as string;
             } catch {
               // La traza no debe romper la respuesta.
             }
+            const summary = summarizeToolOutcome(outcome);
+            await rememberToolCall({
+              signature,
+              tool: outcome.tool,
+              toolCallId: nativeCall.id,
+              ...(agentToolCallId ? { agentToolCallId } : {}),
+              ok: outcome.ok,
+              ...(typeof readData?.activityId === 'string' ? { activityId: readData.activityId } : {}),
+              ...(typeof readData?.runId === 'string' ? { runId: readData.runId } : {}),
+              summary: summary.slice(0, 500),
+            });
             if (outcome.ok && isPendingCapabilityOutcome(outcome.tool, outcome.data)) {
               pendingText = pendingCapabilityClosingText(outcome.data as any);
-              observations.push(summarizeToolOutcome(outcome));
+              observations.push(summary);
               break;
             }
-            observations.push(summarizeToolOutcome(outcome));
+            observations.push(summary);
           }
           if (nativeCalls.length > batch.length) {
             observations.push(
@@ -1910,6 +2174,7 @@ export async function POST(req: Request) {
           }
           const observation = observations.join('\n\n') || 'No se ejecutó ninguna lectura.';
           lastObservation = observation;
+          turnObservations.push(observation);
           if (pendingText) {
             turnStopReason = 'final';
             agentFinalText = pendingText;
@@ -1918,14 +2183,14 @@ export async function POST(req: Request) {
           if (hitReadCap) {
             turnStopReason = 'max_steps';
             turnBudget.stop('max_steps');
-            agentFinalText = budgetClosingText(observation, 'max_steps');
+            agentFinalText = await attemptSynthesis(observation, 'max_steps', step);
             break;
           }
           if (step >= maxSteps || Date.now() - loopStartedAt > AGENT_LOOP_MAX_MS) {
             const reason: TurnStopReason = step >= maxSteps ? 'max_steps' : 'timeout';
             turnStopReason = reason;
             turnBudget.stop(reason);
-            agentFinalText = budgetClosingText(observation, reason);
+            agentFinalText = await attemptSynthesis(observation, reason, step);
             break;
           }
           loopMessages.push({
@@ -1938,7 +2203,7 @@ export async function POST(req: Request) {
             if ('budgetStop' in next && next.budgetStop) {
               turnStopReason = next.budgetStop;
               turnBudget.stop(next.budgetStop);
-              agentFinalText = budgetClosingText(observation, next.budgetStop);
+              agentFinalText = await attemptSynthesis(observation, next.budgetStop, step);
             } else {
               agentFinalText = `${observation}\n\nNo pude continuar el loop: ${next.message}`;
             }
@@ -1960,6 +2225,14 @@ export async function POST(req: Request) {
           }
           const validation = validateToolArgs(nativeDef, nativeCall.args);
           if (!validation.ok) {
+            checkpointModelState.lastError = {
+              code: 'INVALID_ARGUMENTS',
+              tool: nativeDef.name,
+              path: validation.path,
+              expected: validation.expected,
+              received: validation.received,
+              ...(validation.hint ? { hint: validation.hint } : {}),
+            };
             agentFinalText = [
               toolValidationMessage(nativeDef, validation),
               'No se ejecutó nada. Corrige los argumentos y vuelve a intentarlo.',
@@ -2078,6 +2351,7 @@ export async function POST(req: Request) {
             maxResultChars: artifact ? 300 : 1_500,
           });
           lastObservation = summarizeToolOutcome(outcome);
+          turnObservations.push(lastObservation);
 
           let callId: string | null = null;
           try {
@@ -2103,6 +2377,18 @@ export async function POST(req: Request) {
           } catch {
             // La traza no debe romper la respuesta.
           }
+
+          await rememberToolCall({
+            signature,
+            tool: outcome.tool,
+            ...(nativeCalls[0]?.id ? { toolCallId: nativeCalls[0].id } : {}),
+            ...(callId ? { agentToolCallId: callId } : {}),
+            ok: outcome.ok,
+            ...(typeof readData?.activityId === 'string' ? { activityId: readData.activityId } : {}),
+            ...(typeof readData?.runId === 'string' ? { runId: readData.runId } : {}),
+            ...(artifact ? { artifactRef: artifact.storageId } : {}),
+            summary: summaryObservation.slice(0, 500),
+          });
 
           // Una capacidad en cola no se presenta como completada ni se sigue
           // consultando en el mismo turno: se cierra con un estado honesto.
@@ -2162,7 +2448,7 @@ export async function POST(req: Request) {
                 if ('budgetStop' in followUp && followUp.budgetStop) {
                   turnStopReason = followUp.budgetStop;
                   turnBudget.stop(followUp.budgetStop);
-                  agentFinalText = budgetClosingText(summaryObservation, followUp.budgetStop);
+                  agentFinalText = await attemptSynthesis(summaryObservation, followUp.budgetStop, step);
                 } else {
                   agentFinalText = `${summaryObservation}\n\n(No pude interpretar el resultado con el modelo: ${followUp.message})`;
                 }
@@ -2179,7 +2465,7 @@ export async function POST(req: Request) {
             const reason: TurnStopReason = step >= maxSteps ? 'max_steps' : 'timeout';
             turnStopReason = reason;
             turnBudget.stop(reason);
-            agentFinalText = budgetClosingText(summaryObservation, reason);
+            agentFinalText = await attemptSynthesis(summaryObservation, reason, step);
             break;
           }
 
@@ -2193,7 +2479,7 @@ export async function POST(req: Request) {
             if ('budgetStop' in next && next.budgetStop) {
               turnStopReason = next.budgetStop;
               turnBudget.stop(next.budgetStop);
-              agentFinalText = budgetClosingText(summaryObservation, next.budgetStop);
+              agentFinalText = await attemptSynthesis(summaryObservation, next.budgetStop, step);
             } else {
               agentFinalText = `${summaryObservation}\n\nNo pude continuar el loop: ${next.message}`;
             }
@@ -2230,6 +2516,7 @@ export async function POST(req: Request) {
 
           const fullObservation = summarizeConfirmedToolOutcome(outcome);
           lastObservation = fullObservation;
+          turnObservations.push(fullObservation);
           const observationKey = `${outcome.tool}\u0000${fullObservation}`;
           const duplicateOf = seenObservations.get(observationKey);
           let artifact: StoredToolArtifact | undefined;
@@ -2275,6 +2562,18 @@ export async function POST(req: Request) {
             // La traza no debe romper la respuesta.
           }
 
+          await rememberToolCall({
+            signature,
+            tool: outcome.tool,
+            ...(nativeCalls[0]?.id ? { toolCallId: nativeCalls[0].id } : {}),
+            ...(callId ? { agentToolCallId: callId } : {}),
+            ok: outcome.ok,
+            ...(typeof writeData?.activityId === 'string' ? { activityId: writeData.activityId } : {}),
+            ...(typeof writeData?.runId === 'string' ? { runId: writeData.runId } : {}),
+            ...(artifact ? { artifactRef: artifact.storageId } : {}),
+            summary: fullObservation.slice(0, 500),
+          });
+
           const observation = duplicateOf
             ? renderObservationDataBlock({
                 tool: outcome.tool,
@@ -2315,7 +2614,7 @@ export async function POST(req: Request) {
                 if ('budgetStop' in next && next.budgetStop) {
                   turnStopReason = next.budgetStop;
                   turnBudget.stop(next.budgetStop);
-                  agentFinalText = budgetClosingText(fullObservation, next.budgetStop);
+                  agentFinalText = await attemptSynthesis(fullObservation, next.budgetStop, step);
                 } else {
                   agentFinalText = fullObservation;
                 }
@@ -2335,7 +2634,7 @@ export async function POST(req: Request) {
             const reason: TurnStopReason = step >= maxSteps ? 'max_steps' : 'timeout';
             turnStopReason = reason;
             turnBudget.stop(reason);
-            agentFinalText = budgetClosingText(fullObservation, reason);
+            agentFinalText = await attemptSynthesis(fullObservation, reason, step);
             break;
           }
 
@@ -2349,7 +2648,7 @@ export async function POST(req: Request) {
             if ('budgetStop' in next && next.budgetStop) {
               turnStopReason = next.budgetStop;
               turnBudget.stop(next.budgetStop);
-              agentFinalText = budgetClosingText(fullObservation, next.budgetStop);
+              agentFinalText = await attemptSynthesis(fullObservation, next.budgetStop, step);
             } else {
               agentFinalText = `${fullObservation}\n\nNo pude continuar el loop: ${next.message}`;
             }
@@ -2428,6 +2727,12 @@ export async function POST(req: Request) {
           arguments: proposalArgs,
           summary,
         };
+        checkpointRuntime.pendingApprovals.push({
+          id: createdProposal.proposalId,
+          tool: call.tool,
+          summary: summary.slice(0, 500),
+        });
+        await persistCheckpoint('running');
         // Si el modelo acompañó la propuesta con tarjetas, no las perdemos al
         // sustituir su texto por el mensaje determinista de la propuesta.
         proposalUiBlocks = extractGenUi(currentResult.text).blocks;
@@ -2478,6 +2783,17 @@ export async function POST(req: Request) {
         : toolCalls.length > 0
           ? `Ejecuté ${toolCalls.map((call) => call.tool).join(', ')}. El resultado quedó registrado; si necesitas el detalle, pídemelo de nuevo.`
           : 'No obtuve texto del modelo. Intenta de nuevo o reformula la petición.';
+    }
+
+    if (turnStopReason !== 'final') {
+      checkpointModelState.nextSteps = [
+        'Retomar desde el último resultado verificado del checkpoint.',
+        'No repetir tools completadas; reutilizar activityId/agentToolCallId.',
+      ];
+    }
+    turnBudget.setElapsed(Date.now() - turnStartedAt);
+    if (mode === 'agent' && checkpointId) {
+      await persistCheckpoint(turnStopReason === 'final' ? 'completed' : 'paused');
     }
 
     const budgetSummary = turnBudget.summary();

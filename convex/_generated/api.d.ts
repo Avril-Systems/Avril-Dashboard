@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as agentCheckpoints from "../agentCheckpoints.js";
 import type * as agentMessages from "../agentMessages.js";
 import type * as artifacts from "../artifacts.js";
 import type * as authNonce from "../authNonce.js";
@@ -61,6 +62,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agentCheckpoints: typeof agentCheckpoints;
   agentMessages: typeof agentMessages;
   artifacts: typeof artifacts;
   authNonce: typeof authNonce;

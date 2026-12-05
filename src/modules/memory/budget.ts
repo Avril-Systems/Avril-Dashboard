@@ -25,7 +25,12 @@ export type TurnStopReason =
   | 'timeout'
   | 'error';
 
-export type InferenceCallKind = 'chat' | 'tool_followup' | 'interpretation' | 'compaction';
+export type InferenceCallKind =
+  | 'chat'
+  | 'tool_followup'
+  | 'interpretation'
+  | 'compaction'
+  | 'synthesis';
 
 export type BudgetDecision =
   | { ok: true; firstCall: boolean; overBudget: boolean }
@@ -62,6 +67,10 @@ export type TurnBudgetSummary = {
   outputTokens: number;
   calls: number;
   limit: number;
+  reserveTokens: number;
+  calibrationRatio: number;
+  costUsd: number;
+  elapsedMs: number;
   overBudget: boolean;
   stopReason: TurnStopReason;
 };
@@ -74,6 +83,10 @@ export class TurnBudget {
   private inferenceCeiling: number;
   private overBudget = false;
   private stopReason: TurnStopReason = 'final';
+  /** Ratio observado actual/estimado; solo puede crecer para no ser optimista. */
+  private estimateRatio = 1;
+  private costUsd = 0;
+  private elapsedMs = 0;
 
   private readonly config: MemoryConfig;
 
@@ -98,13 +111,36 @@ export class TurnBudget {
     return Math.max(0, this.config.turnInputBudgetTokens - this.inputSpent);
   }
 
+  get synthesisReserveTokens(): number {
+    return this.config.synthesisReserveTokens;
+  }
+
+  get calibrationRatio(): number {
+    return this.estimateRatio;
+  }
+
+  get cost(): number {
+    return this.costUsd;
+  }
+
+  /** Lo que queda para tools si se aparta la reserva de síntesis. */
+  get remainingSpendableTokens(): number {
+    return Math.max(0, this.remainingTurnTokens - this.config.synthesisReserveTokens);
+  }
+
   get inferenceLimit(): number {
     return this.inferenceCeiling;
   }
 
   /** Decide si cabe una inferencia más. No consume presupuesto. */
-  reserve(estimatedTokens: number): BudgetDecision {
-    const estimate = Math.max(0, Math.trunc(estimatedTokens));
+  reserve(
+    estimatedTokens: number,
+    options: { kind?: InferenceCallKind; useSynthesisReserve?: boolean } = {},
+  ): BudgetDecision {
+    const rawEstimate = Math.max(0, Math.trunc(estimatedTokens));
+    const estimate = Math.max(1, Math.ceil(rawEstimate * this.estimateRatio));
+    const reserve =
+      options.useSynthesisReserve && options.kind !== 'synthesis' ? this.config.synthesisReserveTokens : 0;
 
     if (!this.firstCallSeen) {
       this.firstCallSeen = true;
@@ -125,12 +161,13 @@ export class TurnBudget {
       };
     }
 
-    if (this.inputSpent + estimate > this.config.turnInputBudgetTokens) {
+    if (this.inputSpent + estimate + reserve > this.config.turnInputBudgetTokens) {
       return {
         ok: false,
         reason: 'turn_budget',
         message:
-          `La siguiente inferencia necesitaría ~${estimate} tokens más; el turno ya usó ` +
+          `La siguiente inferencia necesitaría ~${estimate} tokens más` +
+          `${reserve > 0 ? ` (reserva de síntesis ${reserve})` : ''}; el turno ya usó ` +
           `${this.inputSpent} de ${this.config.turnInputBudgetTokens}.`,
       };
     }
@@ -145,11 +182,25 @@ export class TurnBudget {
     this.inputSpent += Math.max(0, input);
     this.outputSpent += Math.max(0, output);
     this.calls += 1;
+    if (estimatedInput > 0 && input > 0) {
+      const ratio = input / estimatedInput;
+      if (Number.isFinite(ratio) && ratio > this.estimateRatio) {
+        this.estimateRatio = Math.min(2, Math.max(1, ratio));
+      }
+    }
     if (this.inputSpent > this.config.turnInputBudgetTokens) this.overBudget = true;
   }
 
   stop(reason: TurnStopReason): void {
     this.stopReason = reason;
+  }
+
+  recordCost(costUsd: number): void {
+    if (Number.isFinite(costUsd) && costUsd > 0) this.costUsd += costUsd;
+  }
+
+  setElapsed(ms: number): void {
+    if (Number.isFinite(ms) && ms >= 0) this.elapsedMs = Math.trunc(ms);
   }
 
   get currentStopReason(): TurnStopReason {
@@ -162,6 +213,10 @@ export class TurnBudget {
       outputTokens: this.outputSpent,
       calls: this.calls,
       limit: this.config.turnInputBudgetTokens,
+      reserveTokens: this.config.synthesisReserveTokens,
+      calibrationRatio: this.estimateRatio,
+      costUsd: this.costUsd,
+      elapsedMs: this.elapsedMs,
       overBudget: this.overBudget,
       stopReason: this.stopReason,
     };

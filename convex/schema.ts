@@ -663,6 +663,63 @@ export default defineSchema({
     .index('by_chat_createdAt', ['chatId', 'createdAt'])
     .index('by_session', ['sessionId']),
   /**
+   * Checkpoint operativo por paso del turno.
+   *
+   * `runtime` es estado VERIFICABLE (referencias a agentToolCalls/activities/
+   * artefactos y firmas de tools completadas). `modelState` es estado
+   * INTERPRETATIVO del modelo (objetivo, plan, próximos pasos, último error).
+   * No duplica resultados: solo referencias y resúmenes cortos.
+   */
+  agentCheckpoints: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    chatId: v.id('chats'),
+    agentKey: v.string(),
+    turnId: v.string(),
+    sequence: v.number(),
+    status: v.string(),
+    runtime: v.object({
+      completedToolCalls: v.array(
+        v.object({
+          signature: v.string(),
+          tool: v.string(),
+          toolCallId: v.optional(v.string()),
+          agentToolCallId: v.optional(v.string()),
+          ok: v.boolean(),
+          activityId: v.optional(v.string()),
+          runId: v.optional(v.string()),
+          artifactRef: v.optional(v.string()),
+          summary: v.optional(v.string()),
+        }),
+      ),
+      pendingApprovals: v.array(
+        v.object({ id: v.string(), tool: v.string(), summary: v.string() }),
+      ),
+      observationRefs: v.array(v.string()),
+    }),
+    modelState: v.object({
+      goal: v.string(),
+      planSummary: v.optional(v.string()),
+      nextSteps: v.array(v.string()),
+      lastError: v.optional(
+        v.object({
+          code: v.string(),
+          tool: v.string(),
+          path: v.optional(v.string()),
+          expected: v.optional(v.string()),
+          received: v.optional(v.string()),
+          hint: v.optional(v.string()),
+        }),
+      ),
+    }),
+    contextHash: v.string(),
+    budget: v.any(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_chat_createdAt', ['chatId', 'createdAt'])
+    .index('by_turn', ['turnId']),
+  /**
    * Telemetría de inferencia (I02): UNA fila por llamada al modelo, con los
    * tokens reales que reporta el proveedor. No es memoria: es medición.
    * `turnId` agrupa todas las llamadas de un mismo turno (incluye el loop).
@@ -682,6 +739,20 @@ export default defineSchema({
     totalTokens: v.number(),
     cachedTokens: v.optional(v.number()),
     estimatedPromptTokens: v.number(),
+    nativeTools: v.optional(v.boolean()),
+    toolSchemaTokens: v.optional(v.number()),
+    costUsd: v.optional(v.number()),
+    contextBreakdown: v.optional(
+      v.object({
+        system: v.number(),
+        tools: v.number(),
+        summary: v.number(),
+        history: v.number(),
+        loop: v.number(),
+        message: v.number(),
+        overhead: v.number(),
+      }),
+    ),
     latencyMs: v.number(),
     ok: v.boolean(),
     errorCode: v.optional(v.string()),

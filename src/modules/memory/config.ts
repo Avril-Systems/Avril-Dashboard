@@ -42,6 +42,8 @@ export type MemoryConfig = {
   compactionInputMaxTokens: number;
   /** Tope del Company Blueprint inyectado en el prompt. */
   blueprintMaxTokens: number;
+  /** Reserva de entrada apartada para la síntesis final del turno. */
+  synthesisReserveTokens: number;
 };
 
 function intFromEnv(env: NodeJS.ProcessEnv, key: string, fallback: number, min: number, max: number): number {
@@ -85,5 +87,6 @@ export function readMemoryConfig(env: NodeJS.ProcessEnv = process.env): MemoryCo
     recentMessageLimit: intFromEnv(env, 'MEMORY_RECENT_MESSAGE_LIMIT', 120, 20, 200),
     compactionInputMaxTokens: intFromEnv(env, 'MEMORY_COMPACTION_INPUT_TOKENS', 8_000, 1_000, 100_000),
     blueprintMaxTokens: intFromEnv(env, 'MEMORY_BLUEPRINT_MAX_TOKENS', 700, 100, 4_000),
+    synthesisReserveTokens: intFromEnv(env, 'MEMORY_SYNTHESIS_RESERVE_TOKENS', 8_000, 0, 24_000),
   };
 }

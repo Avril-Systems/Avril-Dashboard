@@ -3,12 +3,12 @@ import { ConvexHttpClient } from 'convex/browser';
 const CONVEX_URL = process.env.NEXT_PUBLIC_CONVEX_URL || process.env.CONVEX_URL;
 const SERVER_SECRET = process.env.CONVEX_SERVER_SECRET;
 
-function getClient(): ConvexHttpClient {
+export function getClient(): ConvexHttpClient {
   if (!CONVEX_URL) throw new Error('Missing Convex URL (NEXT_PUBLIC_CONVEX_URL or CONVEX_URL).');
   return new ConvexHttpClient(CONVEX_URL);
 }
 
-function requireServerSecret(): string {
+export function requireServerSecret(): string {
   if (!SERVER_SECRET) throw new Error('Missing CONVEX_SERVER_SECRET in server environment.');
   return SERVER_SECRET;
 }
@@ -1234,6 +1234,18 @@ export type InferenceUsageInput = {
   totalTokens: number;
   cachedTokens?: number;
   estimatedPromptTokens: number;
+  nativeTools?: boolean;
+  toolSchemaTokens?: number;
+  costUsd?: number;
+  contextBreakdown?: {
+    system: number;
+    tools: number;
+    summary: number;
+    history: number;
+    loop: number;
+    message: number;
+    overhead: number;
+  };
   latencyMs: number;
   ok: boolean;
   errorCode?: string;
@@ -1258,6 +1270,10 @@ export async function recordInferenceUsage(args: InferenceUsageInput): Promise<s
     totalTokens: args.totalTokens,
     ...(args.cachedTokens ? { cachedTokens: args.cachedTokens } : {}),
     estimatedPromptTokens: args.estimatedPromptTokens,
+    ...(args.nativeTools !== undefined ? { nativeTools: args.nativeTools } : {}),
+    ...(args.toolSchemaTokens !== undefined ? { toolSchemaTokens: args.toolSchemaTokens } : {}),
+    ...(args.costUsd !== undefined ? { costUsd: args.costUsd } : {}),
+    ...(args.contextBreakdown ? { contextBreakdown: args.contextBreakdown } : {}),
     latencyMs: args.latencyMs,
     ok: args.ok,
     ...(args.errorCode ? { errorCode: args.errorCode } : {}),
