@@ -14,6 +14,7 @@ type WaaPContextType = {
   isReady: boolean;
   isAuthenticated: boolean;
   login: () => Promise<void>;
+  loginWithBrowserWallet: () => Promise<void>;
   logout: () => Promise<void>;
   refreshWalletSession: () => Promise<WalletSession | null>;
 };
@@ -24,6 +25,7 @@ const WaaPContext = createContext<WaaPContextType>({
   isReady: false,
   isAuthenticated: false,
   login: async () => {},
+  loginWithBrowserWallet: async () => {},
   logout: async () => {},
   refreshWalletSession: async () => null,
 });
@@ -108,27 +110,6 @@ export default function WaaPProvider({ children }: { children: React.ReactNode }
       isAuthenticated,
       refreshWalletSession,
       login: async () => {
-        const injected = (window as Window & {
-          ethereum?: { request: (args: { method: string }) => Promise<unknown> };
-        }).ethereum;
-        let waapError: unknown = null;
-
-        // En local, WaaP suele quedar bloqueado por el iframe cross-origin.
-        // Si hay una wallet inyectada, es la vía más confiable para desarrollo.
-        if (process.env.NODE_ENV !== 'production' && injected?.request) {
-          try {
-            const accounts = await injected.request({ method: 'eth_requestAccounts' });
-            const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
-            if (addr) {
-              markWaapUnavailable();
-              setAddress(addr);
-              return;
-            }
-          } catch {
-            // Se intenta WaaP como respaldo.
-          }
-        }
-
         const withTimeout = <T,>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
           let timer: ReturnType<typeof setTimeout> | undefined;
           return Promise.race([
@@ -141,49 +122,51 @@ export default function WaaPProvider({ children }: { children: React.ReactNode }
           }) as Promise<T>;
         };
 
-        if (window.waap?.login) {
-          try {
-            await withTimeout(Promise.resolve(window.waap.login()), 12_000, 'WaaP no respondió a tiempo.');
-            const accounts = await withTimeout(
-              Promise.resolve(window.waap.request?.({ method: 'eth_requestAccounts' })),
-              8_000,
-              'WaaP no devolvió cuentas a tiempo.',
-            );
-            const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
-            if (addr) {
-              setAddress(addr);
-              return;
-            }
-            waapError = new Error('WaaP no devolvió una dirección.');
-            markWaapUnavailable();
-          } catch (error) {
-            waapError = error;
-            markWaapUnavailable();
-          }
+        if (!window.waap?.login) {
+          throw new Error(
+            "WaaP no está disponible en este navegador. Si tenés MetaMask, usá 'Wallet del navegador'.",
+          );
         }
 
-        // Fallback local: si WaaP no responde, usar la wallet inyectada.
-        if (injected?.request) {
-          try {
-            const accounts = await injected.request({ method: 'eth_requestAccounts' });
-            const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
-            if (addr) {
-              setAddress(addr);
-              return;
-            }
-            throw new Error('La wallet inyectada no devolvió una dirección.');
-          } catch (injectedError) {
-            setAddress(null);
-            const reason = injectedError instanceof Error ? injectedError.message : String(injectedError);
-            throw new Error(`No se pudo conectar la wallet: ${reason}`);
-          }
+        // WaaP es el camino para Google/social. No lo interrumpimos con MetaMask:
+        // un login social puede tardar más que un simple popup de wallet.
+        try {
+          await withTimeout(
+            Promise.resolve(window.waap.login()),
+            120_000,
+            'La ventana de WaaP no respondió. Podés reintentar o usar Wallet del navegador.',
+          );
+          const accounts = await withTimeout(
+            Promise.resolve(window.waap.request?.({ method: 'eth_requestAccounts' })),
+            120_000,
+            'WaaP no devolvió cuentas. Podés reintentar o usar Wallet del navegador.',
+          );
+          const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
+          if (!addr) throw new Error('WaaP no devolvió una dirección.');
+          setAddress(addr);
+        } catch (error) {
+          setAddress(null);
+          throw error instanceof Error ? error : new Error(String(error));
         }
-
-        setAddress(null);
-        const reason = waapError instanceof Error ? waapError.message : String(waapError ?? 'WaaP no respondió');
-        throw new Error(
-          `WaaP no respondió (${reason}) y no hay wallet inyectada. Instalá MetaMask o recargá la página e intentá de nuevo.`,
-        );
+      },
+      loginWithBrowserWallet: async () => {
+        const injected = (window as Window & {
+          ethereum?: { request: (args: { method: string }) => Promise<unknown> };
+        }).ethereum;
+        if (!injected?.request) {
+          throw new Error('No hay wallet inyectada. Instalá MetaMask o usá WaaP con Google.');
+        }
+        try {
+          const accounts = await injected.request({ method: 'eth_requestAccounts' });
+          const addr = Array.isArray(accounts) ? String(accounts[0] || '').toLowerCase() : '';
+          if (!addr) throw new Error('La wallet inyectada no devolvió una dirección.');
+          // A partir de acá la firma debe usar la wallet inyectada, no WaaP.
+          markWaapUnavailable();
+          setAddress(addr);
+        } catch (error) {
+          setAddress(null);
+          throw error instanceof Error ? error : new Error(String(error));
+        }
       },
       logout: async () => {
         await clearWalletSession();
