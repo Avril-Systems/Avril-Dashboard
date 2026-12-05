@@ -1628,6 +1628,7 @@ export async function POST(req: Request) {
       (provider === 'venice' || provider === 'openai') &&
       process.env.INFERENCE_NATIVE_TOOLS !== 'off' &&
       agentTools.length > 0;
+    const nativeParallelEnabled = process.env.INFERENCE_PARALLEL_TOOLS !== 'off';
     const nativeToolDefinitions = () =>
       nativeToolsEnabled ? agentTools.map(nativeToolDefinition) : undefined;
 
@@ -1706,13 +1707,13 @@ export async function POST(req: Request) {
             messages: buildChatMessages(modelInput),
             temperature: inferenceTemperature(),
             tools: nativeToolDefinitions(),
-            parallelToolCalls: false,
+            parallelToolCalls: nativeParallelEnabled,
           });
         }
       } else if (provider === 'venice') {
         res = await callVeniceInference(modelInput, {
           tools: nativeToolDefinitions(),
-          parallelToolCalls: false,
+          parallelToolCalls: nativeParallelEnabled,
         });
       } else {
         res = await callOpenClawBridge({
@@ -1805,6 +1806,148 @@ export async function POST(req: Request) {
         const nativeCalls = Array.isArray((currentResult as { toolCalls?: unknown }).toolCalls)
           ? ((currentResult as { toolCalls: ReturnType<typeof extractToolCalls> }).toolCalls ?? [])
           : [];
+
+        // Fase 2: varias lecturas independientes en una sola inferencia.
+        // Solo se paraleliza lo que es read y está autorizado; las escrituras
+        // siguen por el camino secuencial/propuestas de abajo.
+        const nativeReadOnly =
+          nativeCalls.length > 1 &&
+          nativeCalls.every((candidate) => {
+            const def = getAgentTool(candidate.name);
+            return Boolean(
+              def && def.kind === 'read' && isToolAllowedForAgent(def.name, harnessScope, toolScope),
+            );
+          });
+        if (nativeReadOnly) {
+          const batch = nativeCalls.slice(0, 4);
+          const observations: string[] = [];
+          let pendingText: string | null = null;
+          let hitReadCap = false;
+          for (const nativeCall of batch) {
+            const def = getAgentTool(nativeCall.name);
+            if (!def) {
+              observations.push(`[${nativeCall.name}] Tool desconocida; no se ejecutó.`);
+              continue;
+            }
+            const validation = validateToolArgs(def, nativeCall.args);
+            if (!validation.ok) {
+              toolErrorCount += 1;
+              observations.push(toolValidationMessage(def, validation));
+              continue;
+            }
+            const signature = `${def.name}:${JSON.stringify(nativeCall.args)}`;
+            if (seenCalls.has(signature)) {
+              observations.push(`[${def.name}] Ya se ejecutó con los mismos argumentos; se omite.`);
+              continue;
+            }
+            seenCalls.add(signature);
+            if (readCount >= AGENT_LOOP_MAX_READS) {
+              hitReadCap = true;
+              observations.push(`[${def.name}] No se ejecutó: máximo de lecturas del turno.`);
+              break;
+            }
+            const call = {
+              tool: def.name,
+              args: nativeCall.args as Record<string, unknown>,
+            };
+            const outcome = await executeAgentTool(call, {
+              sessionId: agentSessionId,
+              chatId,
+              harnessType: harnessScope,
+              agentKey: agentAuthorId ?? 'agent',
+              actorAddress,
+              organizationId: org.organizationId,
+            });
+            readCount += 1;
+            if (outcome.ok && def.name === 'load_tools') {
+              const loaded = Array.isArray((outcome.data as any)?.tools) ? (outcome.data as any).tools : [];
+              for (const tool of loaded) {
+                if (typeof tool?.name === 'string') loadedToolNames.add(tool.name);
+              }
+              agentTools = selectAgentTools({
+                allTools: allowedAgentTools,
+                harnessType: harnessScope,
+                orchestrator: agentIdentity?.persona.kind === 'orchestrator',
+                loaded: loadedToolNames,
+                recent: (recentToolCalls ?? []).map((toolCall) => toolCall.tool),
+              });
+            }
+            const readData = outcome.ok ? (outcome.data as any) : undefined;
+            toolCalls.push({
+              tool: outcome.tool,
+              args: call.args,
+              ok: outcome.ok,
+              ...(outcome.ok ? {} : { error: outcome.error }),
+              ...(typeof readData?.runId === 'string' ? { runId: readData.runId } : {}),
+              ...(typeof readData?.activityId === 'string' ? { activityId: readData.activityId } : {}),
+            });
+            try {
+              await recordAgentToolCall({
+                chatId,
+                sessionId: agentSessionId,
+                agentKey: agentAuthorId ?? 'agent',
+                tool: outcome.tool,
+                args: call.args,
+                ok: outcome.ok,
+                error: outcome.ok ? undefined : outcome.error,
+                runId: typeof readData?.runId === 'string' ? readData.runId : undefined,
+                activityId: typeof readData?.activityId === 'string' ? readData.activityId : undefined,
+              });
+            } catch {
+              // La traza no debe romper la respuesta.
+            }
+            if (outcome.ok && isPendingCapabilityOutcome(outcome.tool, outcome.data)) {
+              pendingText = pendingCapabilityClosingText(outcome.data as any);
+              observations.push(summarizeToolOutcome(outcome));
+              break;
+            }
+            observations.push(summarizeToolOutcome(outcome));
+          }
+          if (nativeCalls.length > batch.length) {
+            observations.push(
+              `[Se omitieron ${nativeCalls.length - batch.length} llamadas adicionales en esta fase; pide repetirlas si hacen falta.]`,
+            );
+          }
+          const observation = observations.join('\n\n') || 'No se ejecutó ninguna lectura.';
+          lastObservation = observation;
+          if (pendingText) {
+            turnStopReason = 'final';
+            agentFinalText = pendingText;
+            break;
+          }
+          if (hitReadCap) {
+            turnStopReason = 'max_steps';
+            turnBudget.stop('max_steps');
+            agentFinalText = budgetClosingText(observation, 'max_steps');
+            break;
+          }
+          if (step >= maxSteps || Date.now() - loopStartedAt > AGENT_LOOP_MAX_MS) {
+            const reason: TurnStopReason = step >= maxSteps ? 'max_steps' : 'timeout';
+            turnStopReason = reason;
+            turnBudget.stop(reason);
+            agentFinalText = budgetClosingText(observation, reason);
+            break;
+          }
+          loopMessages.push({
+            role: 'assistant',
+            content: `[tools:${batch.map((nativeCall) => nativeCall.name).join(',')}]`,
+          });
+          loopMessages.push({ role: 'user', content: observation });
+          const next = await callModel({ ...input, loopMessages: [...loopMessages] }, { kind: 'tool_followup', step });
+          if (!next.ok) {
+            if ('budgetStop' in next && next.budgetStop) {
+              turnStopReason = next.budgetStop;
+              turnBudget.stop(next.budgetStop);
+              agentFinalText = budgetClosingText(observation, next.budgetStop);
+            } else {
+              agentFinalText = `${observation}\n\nNo pude continuar el loop: ${next.message}`;
+            }
+            break;
+          }
+          currentResult = next;
+          continue;
+        }
+
         let parsedCall: ReturnType<typeof parseToolCall>;
         if (nativeCalls.length) {
           const nativeCall = nativeCalls[0];
