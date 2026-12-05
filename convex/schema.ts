@@ -994,6 +994,9 @@ export default defineSchema({
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
     defaultCredentialRef: v.optional(v.string()),
+    /** Preparado para credenciales por organización; V1 solo none/api_key. */
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'))),
+    authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     createdBy: v.string(),
     createdAt: v.string(),

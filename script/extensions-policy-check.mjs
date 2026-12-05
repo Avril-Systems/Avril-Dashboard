@@ -53,20 +53,22 @@ test('normalizeEndpoint exige https y descarta credenciales, query y hash', () =
   assert.equal(normalizeEndpoint(42), null);
 });
 
-test('allowlist de endpoints: solo You.com Free', () => {
+test('endpoint MCP: sintaxis HTTPS, sin allowlist global', () => {
   assert.deepEqual([...ALLOWED_MCP_ENDPOINTS], ['https://api.you.com/mcp/free']);
   assert.equal(isAllowedEndpoint('https://api.you.com/mcp/free'), true);
   assert.equal(isAllowedEndpoint('https://api.you.com/mcp/free/'), true);
-  assert.equal(isAllowedEndpoint('https://api.you.com/mcp/premium'), false);
-  assert.equal(isAllowedEndpoint('https://evil.example/mcp'), false);
+  assert.equal(isAllowedEndpoint('https://mcp.exa.ai/mcp'), true);
+  assert.equal(isAllowedEndpoint('https://acme.example/mcp'), true);
   assert.equal(isAllowedEndpoint('http://api.you.com/mcp/free'), false);
+  assert.equal(isAllowedEndpoint('https://user:pass@acme.example/mcp'), false);
 });
 
-test('allowlist de tools MCP', () => {
+test('tools MCP: compatibilidad legacy y nombres dinámicos', () => {
   assert.deepEqual([...ALLOWED_MCP_TOOLS], ['you-search', 'you-extract', 'you-discover']);
   assert.equal(isAllowedMcpTool('you-search'), true);
   assert.equal(isAllowedMcpTool('fetch_url'), false);
-  assert.equal(isAllowedMcpTool('fs_read'), false);
+  // La validación ya no usa esta allowlist; el descubrimiento admin decide.
+  assert.equal(validateExtensionDefinition({ ...baseExtension, tools: [{ name: 'web_search_exa', permission: 'read', requiresHumanApproval: false }] }).ok, true);
 });
 
 test('validateExtensionDefinition acepta una definición válida', () => {
@@ -74,13 +76,12 @@ test('validateExtensionDefinition acepta una definición válida', () => {
   assert.equal(result.ok, true, result.errors.join('; '));
 });
 
-test('validateExtensionDefinition rechaza tools fuera de la allowlist MCP', () => {
+test('validateExtensionDefinition acepta tools MCP dinámicas', () => {
   const result = validateExtensionDefinition({
     ...baseExtension,
-    tools: [{ name: 'fetch_url', permission: 'read', requiresHumanApproval: false }],
+    tools: [{ name: 'web_search_exa', permission: 'read', requiresHumanApproval: false }],
   });
-  assert.equal(result.ok, false);
-  assert.match(result.errors.join(' '), /no permitida/);
+  assert.equal(result.ok, true, result.errors.join('; '));
 });
 
 test('validateExtensionDefinition exige aprobación en tools write', () => {
@@ -104,11 +105,23 @@ test('validateExtensionDefinition rechaza duplicados, endpoints y claves inváli
   assert.equal(noEndpoint.ok, false);
   assert.match(noEndpoint.errors.join(' '), /obligatorio/);
 
-  const badEndpoint = validateExtensionDefinition({ ...baseExtension, endpointUrl: 'https://evil.example/mcp' });
+  const badEndpoint = validateExtensionDefinition({ ...baseExtension, endpointUrl: 'http://evil.example/mcp' });
   assert.equal(badEndpoint.ok, false);
 
   const badKey = validateExtensionDefinition({ ...baseExtension, key: 'Mal Key!' });
   assert.equal(badKey.ok, false);
+});
+
+test('authMode preparado: none/api_key con header seguro', () => {
+  assert.equal(validateExtensionDefinition({ ...baseExtension, authMode: 'none' }).ok, true);
+  assert.equal(
+    validateExtensionDefinition({ ...baseExtension, authMode: 'api_key', authHeaderName: 'x-api-key' }).ok,
+    true,
+  );
+  assert.equal(
+    validateExtensionDefinition({ ...baseExtension, authMode: 'api_key', authHeaderName: 'Host' }).ok,
+    false,
+  );
 });
 
 test('sanitizeAllowedTools intersecta con lo registrado y conserva el orden', () => {
@@ -226,7 +239,7 @@ test('decideExtensionInvocation: tools registradas y asignadas', () => {
 
   const denied = decideExtensionInvocation({
     context: baseContext,
-    extension: { ...baseExtension, endpointUrl: 'https://evil.example/mcp' },
+    extension: { ...baseExtension, endpointUrl: 'http://evil.example/mcp' },
     assignment: baseAssignment,
     toolId: 'you-search',
   });

@@ -1,5 +1,5 @@
 /** Registro único de actividades -> ejecutor real. Originales + adicionales. */
-import { compactSearchResults, connectMcp } from '../src/lib/mcpClient.ts';
+import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/mcpClient.ts';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import {
@@ -79,6 +79,11 @@ async function runExtensionInvocation(input, ctx) {
   }
 
   if (!plan.endpointUrl) throw new Error('extension_missing_endpoint');
+  if (plan.authMode === 'api_key') {
+    // La arquitectura de credenciales por organización está preparada, pero el
+    // gestor de secretos aún no existe. Falla honestamente en vez de llamar sin auth.
+    throw new Error('auth_required:secret_manager_not_implemented');
+  }
 
   ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}`);
   const connection = await connectMcp(plan.endpointUrl);
@@ -93,7 +98,11 @@ async function runExtensionInvocation(input, ctx) {
   if (!called.ok) throw new Error(`mcp_call_failed:${called.kind ?? 'error'}:${String(called.message ?? '')}`);
 
   const structured = called.data?.structured ?? null;
-  const items = compactSearchResults(structured, EXTENSION_MAX_ITEMS);
+  // You.com sigue usando su forma `results.web`; Exa y otros devuelven texto.
+  const legacyItems = compactSearchResults(structured, EXTENSION_MAX_ITEMS);
+  const text = typeof called.data?.text === 'string' ? called.data.text : null;
+  const items = legacyItems.length ? legacyItems : extractTextItems(text ?? '', EXTENSION_MAX_ITEMS);
+  const citations = Array.isArray(called.data?.citations) ? called.data.citations : [];
   return {
     summary: {
       extensionKey: plan.extensionKey ?? null,
@@ -101,8 +110,12 @@ async function runExtensionInvocation(input, ctx) {
       latencyMs: called.latencyMs ?? null,
       httpStatus: called.httpStatus ?? null,
       resultCount: items.length,
+      citationCount: citations.length,
+      bytes: typeof called.data?.bytes === 'number' ? called.data.bytes : text?.length ?? 0,
+      truncated: called.data?.truncated === true,
     },
     items,
-    text: typeof called.data?.text === 'string' ? called.data.text.slice(0, 1000) : null,
+    ...(text ? { text } : {}),
+    ...(citations.length ? { citations } : {}),
   };
 }

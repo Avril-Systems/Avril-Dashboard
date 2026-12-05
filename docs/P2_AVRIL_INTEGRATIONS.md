@@ -1,8 +1,75 @@
 # P2 — Avril Integrations
 
-**Estado:** investigación y plan mínimo. **No implementado. No se contrató ningún servicio.**
+**Estado:** fases 0–1 implementadas en dev. **Sin producción. Sin contratar servicios.**
 **Fecha:** 2026-12-05 · **Entorno:** dev local + Convex dev (`academic-chinchilla-476`)
 **Objetivo:** que cualquier organización conecte un MCP, descubra sus tools, las asigne a sus agentes y las use sin escribir un adaptador por servicio.
+
+---
+
+## 0. Implementación fase 0–1 (corte vertical)
+
+Implementado el 2026-12-05 en dev, sin nuevas librerías, sin OAuth, sin gestor completo de secretos, sin DigitalOcean/Composio y sin deploy a producción.
+
+### Seguridad MCP
+
+- [mcpSecurity.ts](src/lib/mcpSecurity.ts):
+  - exige HTTPS, sin userinfo/query/hash;
+  - resuelve DNS una vez y valida **todas** las IPs;
+  - rechaza IPv4/IPv6 privadas, loopback, link-local, CGNAT, documentación, multicast y rangos reservados;
+  - conecta a la IP validada con `lookup` pinneado y `servername`/Host del hostname;
+  - no sigue redirects; límite de 2 MB y timeout.
+- [mcpClient.ts](src/lib/mcpClient.ts) usa ese transporte para `initialize`, `tools/list` y `tools/call`.
+- La política [extensionPolicy.ts](convex/lib/extensionPolicy.ts) ya no limita a You.com: exige sintaxis HTTPS y deja la validación de red al conectar. You.com sigue funcionando.
+- La caché de `tools/list` ahora es `(organizationId, extensionId, endpoint)`; no se comparte entre organizaciones.
+
+### Descubrimiento y registro
+
+- Nueva ruta `POST /api/orchestration/extensions/discover`:
+  - verifica sesión con organización;
+  - conecta con la protección SSRF;
+  - `tools/list`;
+  - infiere `read`/`write` desde `readOnlyHint`/`destructiveHint`;
+  - registra la extensión; no asigna tools automáticamente.
+- Los agentes siguen usando `list_extension_tools` (schemas exactos, máx. 6, compactos) e `invoke_extension`; no se cargan los 40 schemas ni todos los schemas MCP en el contexto.
+- `authMode` (`none|api_key`) y `authHeaderName` quedan persistidos; el worker rechaza `api_key` con `auth_required:secret_manager_not_implemented` hasta que exista el gestor por organización.
+
+### Resultados MCP
+
+- `mcpClient` ya no recorta el texto a 300 chars: conserva texto sanitizado, content blocks, citaciones, bytes y `structuredContent` si existe.
+- El worker usa `results.web` de You.com si está; si no, parsea pares `Title:/URL:` de texto (Exa) y conserva el texto completo en la actividad.
+- Los resultados grandes siguen pasando por observación/artefacto; el prompt recibe preview.
+
+### Exa keyless
+
+- Extensión registrada: `exa`, endpoint `https://mcp.exa.ai/mcp`, `authMode:none`.
+- Extension ID: `pn79tkn88c5y9drbkrvfvdz8bx8khrhw`.
+- Asignada a `swarm-strategy` y `prospecting` en la sesión MotusDAO.
+- Tools registradas: `web_search_exa`, `web_fetch_exa`; ambas read-only.
+- Búsqueda real del orquestador: `act_mxa8gybz_sgxaud`; registro en `research_sources`: `s17e0gtmwnvn72ywxthmak45z58khk4b`.
+- Búsqueda real de prospecting: `act_mxa8hnzf_3ogwhp`; registro en `research_sources`: `s175b1c9vb01c03eq1khbhvwrs8kgqe7`.
+- Los registros incluyen `url`, `query`, `agent_key`, `activity_id` y `captured_at`; verificados con `queryRecords`.
+- La búsqueda con resultado grande quedó con artefacto (`resultStorageId`), no solo en el prompt.
+
+### Verificación
+
+- `mcp:security:check` 5/5.
+- `mcp:client:check` 16/16.
+- `extensions:check` 16/16.
+- `agents:check` 58/58.
+- `tools:check` 9/9 (You.com search puede devolver `rate_limited`; handshake/list siguen OK).
+- `extensions:e2e` 12/12 (incluye rate limit honesto de You.com).
+- `mcp:client:live` handshake/list de You.com OK; la búsqueda devolvió `rate_limited` por cuota gratuita, sin fingir resultado.
+- `exa:mcp:check` real keyless: 2 tools, texto de 4.707 chars, 3 citas.
+- `npx tsc --noEmit` OK; build pendiente de la verificación final.
+
+### Pendiente deliberado
+
+- Gestor de secretos por organización y OAuth.
+- API key real de Exa por organización.
+- DigitalOcean Action Gateway y Composio.
+- UI de administración (la API de descubrimiento ya existe).
+- `web_search_advanced_exa`, `agent_run` y `agent_run_status`.
+
 
 ---
 

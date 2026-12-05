@@ -22,8 +22,28 @@ export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
 /** Restricción de endpoints heredada de `sharedMcpToolExecutor` (S01). */
 export const ALLOWED_MCP_ENDPOINTS = ['https://api.you.com/mcp/free'] as const;
 
+/**
+ * V1 P2: el endpoint ya no está limitado a una allowlist global. Cualquier
+ * organización puede registrar un MCP HTTPS; la protección SSRF se hace al
+ * conectar (DNS + IP pinneada) y el admin aprueba las tools descubiertas.
+ */
+
 /** Restricción de tools heredada de `sharedMcpToolExecutor` (S01). */
 export const ALLOWED_MCP_TOOLS = ['you-search', 'you-extract', 'you-discover'] as const;
+
+/** Modos de autenticación preparados para P2. El gestor de secretos es posterior. */
+export const MCP_AUTH_MODES = ['none', 'api_key'] as const;
+export type McpAuthMode = (typeof MCP_AUTH_MODES)[number];
+
+const SAFE_HEADER_NAME = /^[A-Za-z][A-Za-z0-9-]{1,63}$/;
+
+export function isMcpAuthMode(value: unknown): value is McpAuthMode {
+  return typeof value === 'string' && (MCP_AUTH_MODES as readonly string[]).includes(value);
+}
+
+export function isSafeAuthHeader(value: unknown): boolean {
+  return typeof value === 'string' && SAFE_HEADER_NAME.test(value) && !/^(host|content-length|cookie|set-cookie)$/i.test(value);
+}
 
 /**
  * Capacidades nativas (sin endpoint externo): se ejecutan en el worker con
@@ -126,9 +146,8 @@ export function normalizeEndpoint(raw: unknown): string | null {
 }
 
 export function isAllowedEndpoint(raw: unknown): boolean {
-  const normalized = normalizeEndpoint(raw);
-  if (!normalized) return false;
-  return (ALLOWED_MCP_ENDPOINTS as readonly string[]).includes(normalized);
+  // Solo sintaxis segura aquí; la validación de IP/DNS ocurre al conectar.
+  return normalizeEndpoint(raw) !== null;
 }
 
 export function isAllowedMcpTool(name: unknown): boolean {
@@ -147,6 +166,8 @@ export function validateExtensionDefinition(input: {
   type: unknown;
   endpointUrl?: unknown;
   tools: unknown;
+  authMode?: unknown;
+  authHeaderName?: unknown;
 }): ValidationResult {
   const errors: string[] = [];
 
@@ -175,6 +196,18 @@ export function validateExtensionDefinition(input: {
     }
   } else if (input.endpointUrl !== undefined && input.endpointUrl !== null && !isAllowedEndpoint(input.endpointUrl)) {
     errors.push('endpointUrl: no permitido');
+  }
+
+  if (input.type === 'mcp') {
+    const authMode = input.authMode ?? 'none';
+    if (!isMcpAuthMode(authMode)) errors.push(`authMode: debe ser ${MCP_AUTH_MODES.join(' | ')}`);
+    if (authMode === 'api_key') {
+      if (!isSafeAuthHeader(input.authHeaderName)) {
+        errors.push('authHeaderName: header inválido para api_key');
+      }
+    } else if (input.authHeaderName !== undefined && input.authHeaderName !== null) {
+      errors.push('authHeaderName: solo aplica a authMode=api_key');
+    }
   }
 
   if (!Array.isArray(input.tools) || input.tools.length === 0) {
@@ -207,10 +240,7 @@ export function validateExtensionDefinition(input: {
     if (tool.permission === 'write' && tool.requiresHumanApproval !== true) {
       errors.push(`tools[${name}]: una tool write exige requiresHumanApproval=true`);
     }
-    if (input.type === 'mcp' && !isAllowedMcpTool(name)) {
-      errors.push(`tools[${name}]: tool MCP no permitida (${ALLOWED_MCP_TOOLS.join(', ')})`);
-    }
-    if (input.type === 'tool' && !(ALLOWED_NATIVE_TOOLS as readonly string[]).includes(name)) {
+      if (input.type === 'tool' && !(ALLOWED_NATIVE_TOOLS as readonly string[]).includes(name)) {
       errors.push(`tools[${name}]: tool nativa no permitida (${ALLOWED_NATIVE_TOOLS.join(', ')})`);
     }
   }

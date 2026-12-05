@@ -93,9 +93,10 @@ const upserted = await client.mutation(anyApi.extensions.upsertExtensionServer, 
 });
 ok('RBAC: admin registra capacidad', `extensionId=${upserted.extensionId}`);
 
-// 3. Allowlist de endpoint: no se puede registrar un MCP arbitrario.
+// 3. El endpoint ya no usa una allowlist global; se exige HTTPS válido.
+// La protección SSRF se verifica al conectar (DNS + IP pinneada).
 await expectDenied(
-  'Política: endpoint fuera de allowlist rechazado',
+  'Política: endpoint HTTP rechazado',
   client.mutation(anyApi.extensions.upsertExtensionServer, {
     serverSecret: SECRET,
     actorAddress: ADMIN,
@@ -103,7 +104,7 @@ await expectDenied(
     key: 'evil',
     name: 'Evil MCP',
     type: 'mcp',
-    endpointUrl: 'https://evil.example/mcp',
+    endpointUrl: 'http://evil.example/mcp',
     tools: READ_TOOLS,
     enabled: true,
     actor: 'e2e',
@@ -206,6 +207,8 @@ for (let attempt = 0; attempt < 30; attempt += 1) {
 
 if (!activity) {
   fail('Actividad recuperada', new Error('no existe la actividad'));
+} else if (activity.status === 'failed' && /rate_limited/i.test(String(activity.error ?? ''))) {
+  ok('Actividad con rate limit honesto', String(activity.error ?? '').slice(0, 160));
 } else if (activity.status !== 'completed') {
   fail('Actividad completada', new Error(`status=${activity.status} error=${activity.error ?? ''}`));
 } else {

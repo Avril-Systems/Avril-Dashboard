@@ -181,8 +181,11 @@ function compactMcpTool(tool: McpTool) {
   };
 }
 
-async function listEndpointTools(endpoint: string): Promise<{ ok: true; tools: McpTool[] } | { ok: false; error: string }> {
-  const cached = extensionToolsCache.get(endpoint);
+async function listEndpointTools(
+  endpoint: string,
+  cacheKey: string,
+): Promise<{ ok: true; tools: McpTool[] } | { ok: false; error: string }> {
+  const cached = extensionToolsCache.get(cacheKey);
   if (cached && Date.now() - cached.at < EXTENSION_TOOLS_CACHE_MS) {
     return { ok: true, tools: cached.tools };
   }
@@ -195,7 +198,7 @@ async function listEndpointTools(endpoint: string): Promise<{ ok: true; tools: M
   if (!listed.ok) {
     return { ok: false, error: `tools/list ${listed.kind ?? 'error'}: ${listed.message}` };
   }
-  extensionToolsCache.set(endpoint, { at: Date.now(), tools: listed.data });
+  extensionToolsCache.set(cacheKey, { at: Date.now(), tools: listed.data });
   return { ok: true, tools: listed.data };
 }
 
@@ -450,6 +453,7 @@ async function listExtensionTools(
     sessionId: string;
     agentKey?: string;
     actorAddress?: string | null;
+    organizationId?: string | null;
   },
   args: Record<string, unknown>
 ) {
@@ -503,7 +507,10 @@ async function listExtensionTools(
       continue;
     }
 
-    const listed = await listEndpointTools(row.endpointUrl);
+    const listed = await listEndpointTools(
+      row.endpointUrl,
+      `${context.organizationId ?? 'org'}:${row.extensionId}:${row.endpointUrl}`,
+    );
     if (!listed.ok) {
       extensions.push({ ...base, transport: 'mcp', tools: [], error: listed.error });
       continue;
@@ -637,6 +644,7 @@ export async function executeAgentTool(
               sessionId: context.sessionId,
               agentKey: context.agentKey,
               actorAddress: context.actorAddress,
+              organizationId: context.organizationId,
             },
             call.args
           ),

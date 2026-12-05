@@ -388,6 +388,38 @@ export async function listExtensionRuns(input: {
   })) as ExtensionRunRow[];
 }
 
+export async function upsertExtension(input: {
+  organizationId: string;
+  key: string;
+  name: string;
+  type: 'mcp' | 'api' | 'tool' | 'skill';
+  endpointUrl?: string;
+  authMode?: 'none' | 'api_key';
+  authHeaderName?: string;
+  tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
+  defaultCredentialRef?: string;
+  enabled: boolean;
+  actorAddress: string;
+}): Promise<{ extensionId: string; created: boolean }> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.mutation(anyApi.extensions.upsertExtensionServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    organizationId: input.organizationId,
+    key: input.key,
+    name: input.name,
+    type: input.type,
+    ...(input.endpointUrl ? { endpointUrl: input.endpointUrl } : {}),
+    ...(input.authMode ? { authMode: input.authMode } : {}),
+    ...(input.authHeaderName ? { authHeaderName: input.authHeaderName } : {}),
+    tools: input.tools,
+    ...(input.defaultCredentialRef ? { defaultCredentialRef: input.defaultCredentialRef } : {}),
+    enabled: input.enabled,
+    actor: input.actorAddress.toLowerCase(),
+  })) as { extensionId: string; created: boolean };
+}
+
 export async function assignExtensionToAgent(input: {
   sessionId: string;
   agentKey: string;

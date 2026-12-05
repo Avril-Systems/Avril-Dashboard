@@ -17,6 +17,7 @@ import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
+  isSafeAuthHeader,
   normalizeEndpoint,
   sanitizeAllowedTools,
   validateExtensionDefinition,
@@ -64,6 +65,8 @@ export const upsertExtensionServer = mutation({
     config: v.optional(v.any()),
     tools: v.array(extensionToolValidator),
     defaultCredentialRef: v.optional(v.string()),
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'))),
+    authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     actor: v.string(),
   },
@@ -77,12 +80,17 @@ export const upsertExtensionServer = mutation({
       type: args.type,
       endpointUrl: args.endpointUrl,
       tools: args.tools,
+      authMode: args.authMode,
+      authHeaderName: args.authHeaderName,
     });
     if (!validation.ok) {
       throw new Error(`invalid_extension: ${validation.errors.join('; ')}`);
     }
     if (args.defaultCredentialRef && !isSafeCredentialRef(args.defaultCredentialRef)) {
       throw new Error('invalid_credential_ref');
+    }
+    if (args.authHeaderName && !isSafeAuthHeader(args.authHeaderName)) {
+      throw new Error('invalid_auth_header');
     }
 
     const organization = await ctx.db.get(args.organizationId);
@@ -106,6 +114,8 @@ export const upsertExtensionServer = mutation({
         config: args.config,
         tools: args.tools,
         defaultCredentialRef: args.defaultCredentialRef,
+        authMode: args.authMode ?? 'none',
+        authHeaderName: args.authHeaderName,
         enabled: args.enabled,
         updatedAt: timestamp,
       });
@@ -121,6 +131,8 @@ export const upsertExtensionServer = mutation({
       config: args.config,
       tools: args.tools,
       defaultCredentialRef: args.defaultCredentialRef,
+      authMode: args.authMode ?? 'none',
+      authHeaderName: args.authHeaderName,
       enabled: args.enabled,
       createdBy: args.actor,
       createdAt: timestamp,
@@ -153,6 +165,8 @@ export const listExtensionsServer = query({
       name: row.name,
       type: row.type,
       endpointUrl: row.endpointUrl,
+      authMode: row.authMode ?? 'none',
+      authHeaderName: row.authHeaderName ?? null,
       tools: row.tools,
       enabled: row.enabled,
       updatedAt: row.updatedAt,
@@ -675,6 +689,9 @@ export const resolveExtensionInvocationServer = query({
       extensionKey: extension.key,
       extensionName: extension.name,
       endpointUrl: extension.endpointUrl ?? null,
+      authMode: extension.authMode ?? 'none',
+      authHeaderName: extension.authHeaderName ?? null,
+      credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
       toolId: args.toolId,
       permission: decision.tool?.permission ?? 'read',
     };
