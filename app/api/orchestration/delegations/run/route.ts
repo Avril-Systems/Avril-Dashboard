@@ -38,8 +38,10 @@ function childMessage(objective: string, capsule: unknown): string {
     'Instrucciones:',
     '- Trabajá con tus tools reales; no inventes resultados.',
     '- Si corresponde, registrá candidatos/resultados verificables en Avril Data.',
+    '- Si la cápsula indica una colección de Avril Data: consultá su esquema con `data_get_collection`, deduplicá con `data_query_records` antes de escribir y usá `data_upsert_record`. No dupliques registros existentes.',
+    '- No anuncies pasos futuros: ejecutá la tool en este turno. Si la cápsula pide escribir, completá la escritura antes de cerrar el turno.',
     '- No delegues a otro agente: la profundidad máxima es un salto.',
-    '- Al terminar, devolvé un resumen verificable con referencias (activityIds, registros, URLs).',
+    '- Al terminar, devolvé un resumen verificable con referencias reales (recordIds, activityIds, URLs). No inventes ids.',
   ].join('\n');
 }
 

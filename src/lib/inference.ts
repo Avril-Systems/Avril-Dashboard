@@ -263,6 +263,8 @@ export async function callOpenAICompatible(input: {
   timeoutMs?: number;
   tools?: NativeToolDefinition[];
   parallelToolCalls?: boolean;
+  /** Fuerza una tool concreta (tool_choice). Solo para guardas de cierre. */
+  toolChoice?: unknown;
 }): Promise<InferenceResult> {
   const timeoutMs = Math.min(180000, Math.max(1000, input.timeoutMs ?? inferenceTimeoutMs()));
   const controller = new AbortController();
@@ -280,7 +282,9 @@ export async function callOpenAICompatible(input: {
         messages: input.messages,
         temperature: input.temperature ?? inferenceTemperature(),
         ...(input.maxTokens && input.maxTokens > 0 ? { max_tokens: input.maxTokens } : {}),
-        ...(input.tools?.length ? { tools: input.tools, tool_choice: 'auto' } : {}),
+        ...(input.tools?.length
+          ? { tools: input.tools, tool_choice: input.toolChoice ?? 'auto' }
+          : {}),
         ...(input.tools?.length && input.parallelToolCalls !== undefined
           ? { parallel_tool_calls: input.parallelToolCalls }
           : {}),

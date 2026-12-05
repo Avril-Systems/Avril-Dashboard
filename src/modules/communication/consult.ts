@@ -36,8 +36,8 @@ import {
 import type { AgentMessageRow } from '@/src/lib/communicationServer';
 
 const CONSULT_CONTEXT_MAX_TOKENS = 3_000;
-const CONSULT_REPLY_MAX_TOKENS = 600;
-const CONSULT_TIMEOUT_MS = 35_000;
+const CONSULT_REPLY_MAX_TOKENS = 1_500;
+const CONSULT_TIMEOUT_MS = 45_000;
 const CONSULT_MIN_RECENT_TOKENS = 600;
 const SENDER_SUMMARY_MAX_TOKENS = 400;
 

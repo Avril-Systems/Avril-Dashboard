@@ -522,6 +522,7 @@ export async function getOrCreateDelegationChat(args: {
     missionId: string | null;
     childBudgetTokens: number;
     reservedTokens: number;
+    capsule?: unknown;
   } & ChatMemorySnapshot
 > {
   const client = getClient();

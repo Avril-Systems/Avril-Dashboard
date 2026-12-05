@@ -2198,8 +2198,9 @@ export async function executeConfirmedAgentTool(
                   })
                   .filter(Boolean)
               : undefined;
+            // Whitelist: el modelo agrega claves (p. ej. `name`) que el validador
+            // de Convex rechaza. Solo se conservan los campos del contrato.
             return {
-              ...field,
               key: fieldKey,
               label:
                 typeof field.label === 'string' && field.label.trim()
@@ -2209,6 +2210,12 @@ export async function executeConfirmedAgentTool(
               required: field.required === true,
               indexed: field.indexed === true,
               ...(options?.length ? { options } : {}),
+              ...(typeof field.currency === 'string' ? { currency: field.currency } : {}),
+              ...(field.defaultValue !== undefined ? { defaultValue: field.defaultValue } : {}),
+              ...(typeof field.helpText === 'string' ? { helpText: field.helpText } : {}),
+              ...(field.relation && typeof field.relation === 'object' && !Array.isArray(field.relation)
+                ? { relation: field.relation }
+                : {}),
             };
           });
         if (!normalizedFields.length) throw new Error('fields debe incluir al menos un campo válido.');

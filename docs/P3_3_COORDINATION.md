@@ -52,7 +52,25 @@ run sin confundirlo con la conversación humana:
 - debe detenerse si se cumplió;
 - no reabre ni repite el run sin un objetivo nuevo.
 
-### 2.4 Observabilidad en la superficie existente
+### 2.4 Guard de cierre con escrituras exigidas (S4)
+
+La certificación S4 mostró que el especialista podía cerrar tras una lectura o
+repetir una consulta aunque la cápsula pidiera escribir. En vez de añadir más
+prompts, el harness usa la cápsula como contrato:
+
+- `capsule.escrituras_minimas` (o `escrituras.length`) declara cuántas
+  escrituras debe ejecutar el run;
+- `capsule.herramienta_escritura` y `capsule.escrituras` pueden indicar la tool
+  y la llamada exacta;
+- si el modelo termina o repite una consulta antes de cumplirlas, el loop
+  fuerza `tool_choice` a esa tool (máx. 2 intentos) y continúa el mismo turno.
+
+La escritura la ejecuta la tool real (`data_upsert_record`), en el mismo chat,
+checkpoint y presupuesto. La deduplicación de la colección impide duplicados
+aunque el modelo reintente. Evidencia: `npm run s4:certify` → 3 emails únicos,
+0 duplicados, sin intervención manual.
+
+### 2.5 Observabilidad en la superficie existente
 
 - `GET /api/orchestration/delegations?sessionId=&delegationId=` devuelve el
   detalle recuperable de un run: delegación, chat operativo, mensajes, tool

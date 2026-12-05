@@ -29,6 +29,8 @@ const HARNESS_BASE = [
   'set_my_intention',
   'invoke_extension',
   'get_activity_result',
+  'get_operating_state',
+  'get_company_blueprint',
   'data_list_collections',
   'data_query_records',
   'data_upsert_record',

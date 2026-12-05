@@ -4,7 +4,7 @@
 - **Repo:** Avril-Systems/Avril-Dashboard
 - **Rama de trabajo:** `feat/progressive-onboarding`
 - **Baseline de referencia:** P3.0 + P3.1, último HEAD reportado `527b046`. Verificar HEAD real antes de implementar; no resetear cambios posteriores.
-- **Estado:** listo para implementación secuencial; pendiente de aceptación humana final.
+- **Estado:** implementado y certificado en dev por S0–S4; pendiente de aceptación humana final. Sin merge a main ni despliegue.
 
 ## 1. Objetivo
 
@@ -112,7 +112,7 @@ No requerir aprobación humana para decisiones reversibles dentro del SDD. Sí d
 | S1 | PASS | `chat:isolation:check` 8/8 · `harness:delegation:check` 5/5 · `docs/P3_2_RUN_ISOLATION.md` | (este commit) |
 | S2 | PASS | `delegation:integrity:check` 9/9 · `delegation:live:check` OK (5.146 tok/8.000) · `docs/P3_2_EXECUTION_INTEGRITY.md` | (este commit) |
 | S3 | PASS | `orchestrator:delegation:check` S3 OK · `orchestrator:check` 12/12 · `docs/P3_3_COORDINATION.md` | (este commit) |
-| S4 | Pendiente | — | — |
+| S4 | PASS | `s4:certify` S4 OK · 3 únicos/0 duplicados · UI+transcript · `docs/S4_CERTIFICATION.md` | (este commit) |
 
 ## 7. Handoff final
 

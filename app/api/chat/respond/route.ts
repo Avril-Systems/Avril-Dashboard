@@ -366,7 +366,7 @@ function buildChatMessages(input: BridgeInput): Array<{ role: 'system' | 'user' 
 
 async function callVeniceInference(
   input: BridgeInput,
-  options: { tools?: unknown[]; parallelToolCalls?: boolean } = {}
+  options: { tools?: unknown[]; parallelToolCalls?: boolean; toolChoice?: unknown } = {}
 ): Promise<VeniceResult> {
   const veniceRaw = process.env.VENICE_INFERENCE_KEY ?? process.env.VENICE_ADMIN_KEY;
   const veniceUrl = process.env.VENICE_INFERENCE_URL || 'https://api.venice.ai/api/v1/chat/completions';
@@ -406,7 +406,9 @@ async function callVeniceInference(
           model: veniceModel,
           messages: buildChatMessages(input),
           temperature: 0.45,
-          ...(options.tools?.length ? { tools: options.tools, tool_choice: 'auto' } : {}),
+          ...(options.tools?.length
+            ? { tools: options.tools, tool_choice: options.toolChoice ?? 'auto' }
+            : {}),
           ...(options.tools?.length && options.parallelToolCalls !== undefined
             ? { parallel_tool_calls: options.parallelToolCalls }
             : {}),
@@ -1040,6 +1042,7 @@ export async function POST(req: Request) {
     let delegationStatus: string | undefined;
     let delegationMissionId: string | undefined;
     let delegationBudgetFromRecord: number | undefined;
+    let delegationCapsule: Record<string, unknown> | null = null;
     let mission = null as Awaited<ReturnType<typeof getAgentMission>> | null;
 
     if (agentTarget) {
@@ -1086,6 +1089,10 @@ export async function POST(req: Request) {
         delegationStatus = runResolved.status;
         delegationMissionId = runResolved.missionId ?? undefined;
         delegationBudgetFromRecord = runResolved.childBudgetTokens;
+        delegationCapsule =
+          runResolved.capsule && typeof runResolved.capsule === 'object' && !Array.isArray(runResolved.capsule)
+            ? (runResolved.capsule as Record<string, unknown>)
+            : null;
         if (['completed', 'failed', 'cancelled', 'blocked'].includes(String(delegationStatus))) {
           return errorResponse(
             409,
@@ -1914,7 +1921,7 @@ export async function POST(req: Request) {
      */
     const callModel = async (
       modelInput: BridgeInput,
-      meta: { kind: InferenceCallKind; step: number }
+      meta: { kind: InferenceCallKind; step: number; forceTool?: string }
     ) => {
       const systemForEstimate = modelInput.systemPrompt ?? buildAvrilUnifiedSystemPrompt();
       const useNativeTools = nativeToolsEnabled && meta.kind !== 'synthesis';
@@ -1985,12 +1992,17 @@ export async function POST(req: Request) {
           };
         } else {
           const nativeTools = useNativeTools ? nativeToolDefinitions() : undefined;
+          const toolChoice =
+            meta.forceTool && nativeTools?.some((tool: any) => tool?.function?.name === meta.forceTool)
+              ? { type: 'function', function: { name: meta.forceTool } }
+              : undefined;
           res = await callOpenAICompatible({
             config: config.config,
             messages: buildChatMessages(modelInput),
             temperature: inferenceTemperature(),
             tools: nativeTools,
             parallelToolCalls: nativeParallelEnabled,
+            ...(toolChoice ? { toolChoice } : {}),
           });
           if (
             !res.ok &&
@@ -2007,9 +2019,14 @@ export async function POST(req: Request) {
         }
       } else if (provider === 'venice') {
         const nativeTools = useNativeTools ? nativeToolDefinitions() : undefined;
+        const toolChoice =
+          meta.forceTool && nativeTools?.some((tool: any) => tool?.function?.name === meta.forceTool)
+            ? { type: 'function', function: { name: meta.forceTool } }
+            : undefined;
         res = await callVeniceInference(modelInput, {
           tools: nativeTools,
           parallelToolCalls: nativeParallelEnabled,
+          ...(toolChoice ? { toolChoice } : {}),
         });
         if (!res.ok && nativeTools?.length && /tool|function|unsupported|400/i.test(res.message)) {
           nativeToolsEnabled = false;
@@ -2101,6 +2118,13 @@ export async function POST(req: Request) {
       const maxSteps = loopEnabled ? AGENT_LOOP_MAX_STEPS : 1;
       const loopStartedAt = Date.now();
       const loopMessages: NonNullable<BridgeInput['loopMessages']> = [];
+      /**
+       * P3.3 — un run delegado no debe cerrar tras una lectura si la cápsula
+       * pide escribir. El nudge es explícito y sólo aplica a turnos hijos.
+       */
+      const delegatedNudge = body.delegationId
+        ? '\n\n[Instrucción de la cápsula] Si la cápsula pide escribir registros/resultados y todavía no lo hiciste, ejecutá la escritura AHORA en este mismo turno con la tool correspondiente. No anuncies pasos futuros ni cierres el turno sin completar la cápsula.'
+        : '';
       const seenCalls = new Set<string>(
         checkpointRuntime.completedToolCalls.map((entry) => entry.signature),
       );
@@ -2109,6 +2133,28 @@ export async function POST(req: Request) {
       let toolErrorCount = 0;
       let currentResult = result;
       let step = 0;
+      /** P3.3 — escrituras exitosas y guard de cierre para runs delegados. */
+      let successfulWrites = 0;
+      let completionGuardAttempts = 0;
+      const rawExpectedWrites = delegationCapsule?.escrituras_minimas;
+      const capsuleWrites = Array.isArray(delegationCapsule?.escrituras)
+        ? delegationCapsule.escrituras.length
+        : 0;
+      const expectedDelegatedWrites =
+        typeof rawExpectedWrites === 'number' && Number.isFinite(rawExpectedWrites)
+          ? Math.max(0, Math.trunc(rawExpectedWrites))
+          : capsuleWrites;
+      const requiredWriteTool =
+        typeof delegationCapsule?.herramienta_escritura === 'string' &&
+        delegationCapsule.herramienta_escritura.trim()
+          ? delegationCapsule.herramienta_escritura.trim()
+          : 'data_upsert_record';
+      const nextWriteHint = (): string => {
+        const writes = Array.isArray(delegationCapsule?.escrituras) ? delegationCapsule.escrituras : [];
+        if (!writes.length) return '';
+        const entry = writes[Math.min(successfulWrites, writes.length - 1)];
+        return entry ? ` Llamada exacta pendiente: ${JSON.stringify(entry)}.` : '';
+      };
 
       const rememberToolCall = async (entry: CheckpointRuntime['completedToolCalls'][number]) => {
         checkpointRuntime.completedToolCalls.push(entry);
@@ -2306,7 +2352,7 @@ export async function POST(req: Request) {
             role: 'assistant',
             content: `[tools:${batch.map((nativeCall) => nativeCall.name).join(',')}]`,
           });
-          loopMessages.push({ role: 'user', content: observation });
+          loopMessages.push({ role: 'user', content: `${observation}${delegatedNudge}` });
           const next = await callModel({ ...input, loopMessages: [...loopMessages] }, { kind: 'tool_followup', step });
           if (!next.ok) {
             if ('budgetStop' in next && next.budgetStop) {
@@ -2362,6 +2408,49 @@ export async function POST(req: Request) {
         }
 
         if (parsedCall.kind === 'none') {
+          /**
+           * P3.3 — guard de cierre de un run delegado con escrituras exigidas.
+           * Si el modelo termina antes de cumplir `capsule.escrituras_minimas`,
+           * se le exige continuar (máx. 2 intentos) en el mismo turno.
+           */
+          if (
+            loopEnabled &&
+            body.delegationId &&
+            expectedDelegatedWrites > 0 &&
+            successfulWrites < expectedDelegatedWrites &&
+            completionGuardAttempts < 2
+          ) {
+            completionGuardAttempts += 1;
+            loopMessages.push({
+              role: 'assistant',
+              content: currentResult.text.trim() || '[sin tool]',
+            });
+            loopMessages.push({
+              role: 'user',
+              content: [
+                `[Cierre bloqueado] La cápsula exige al menos ${expectedDelegatedWrites} escritura(s) y llevás ${successfulWrites}.`,
+                `Ejecutá AHORA ${requiredWriteTool}.`,
+                nextWriteHint(),
+                'No expliques ni anuncies el siguiente paso: ejecutalo.',
+              ].join(' '),
+            });
+            const next = await callModel(
+              { ...input, loopMessages: [...loopMessages] },
+              { kind: 'tool_followup', step, forceTool: requiredWriteTool },
+            );
+            if (next.ok) {
+              currentResult = next;
+              continue;
+            }
+            if ('budgetStop' in next && next.budgetStop) {
+              turnStopReason = next.budgetStop;
+              turnBudget.stop(next.budgetStop);
+              agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
+              break;
+            }
+            agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el run: ${next.message}`.trim();
+            break;
+          }
           agentFinalText = stripToolBlocks(currentResult.text);
           break;
         }
@@ -2373,6 +2462,49 @@ export async function POST(req: Request) {
         const call = parsedCall.call;
         const signature = `${call.tool}:${JSON.stringify(call.args)}`;
         if (seenCalls.has(signature)) {
+          /**
+           * P3.3 — si el run delegado repite una consulta y aún faltan las
+           * escrituras de la cápsula, se fuerza la tool de escritura en lugar
+           * de cerrar el turno sin cumplir el objetivo.
+           */
+          if (
+            loopEnabled &&
+            body.delegationId &&
+            expectedDelegatedWrites > 0 &&
+            successfulWrites < expectedDelegatedWrites &&
+            completionGuardAttempts < 2
+          ) {
+            completionGuardAttempts += 1;
+            loopMessages.push({
+              role: 'assistant',
+              content: currentResult.text.trim() || `[tool:${call.tool}]`,
+            });
+            loopMessages.push({
+              role: 'user',
+              content: [
+                `[Cierre bloqueado] Repetiste ${call.tool} con los mismos argumentos.`,
+                `Ejecutá AHORA ${requiredWriteTool}.`,
+                nextWriteHint(),
+                'No repitas consultas ni expliques: ejecutá.',
+              ].join(' '),
+            });
+            const next = await callModel(
+              { ...input, loopMessages: [...loopMessages] },
+              { kind: 'tool_followup', step, forceTool: requiredWriteTool },
+            );
+            if (next.ok) {
+              currentResult = next;
+              continue;
+            }
+            if ('budgetStop' in next && next.budgetStop) {
+              turnStopReason = next.budgetStop;
+              turnBudget.stop(next.budgetStop);
+              agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
+              break;
+            }
+            agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el run: ${next.message}`.trim();
+            break;
+          }
           agentFinalText = 'Detuve el loop: la misma herramienta se repitió con los mismos argumentos sin progreso.';
           break;
         }
@@ -2582,7 +2714,7 @@ export async function POST(req: Request) {
             role: 'assistant',
             content: currentResult.text.trim() || `[tool:${call.tool}]`,
           });
-          loopMessages.push({ role: 'user', content: observation });
+          loopMessages.push({ role: 'user', content: `${observation}${delegatedNudge}` });
           const next = await callModel({ ...input, loopMessages: [...loopMessages] }, { kind: 'tool_followup', step });
           if (!next.ok) {
             if ('budgetStop' in next && next.budgetStop) {
@@ -2614,6 +2746,7 @@ export async function POST(req: Request) {
             ...(actorAddress ? { actorAddress } : {}),
           });
           directWriteCount += 1;
+          if (outcome.ok) successfulWrites += 1;
           const writeData = outcome.ok ? (outcome.data as any) : undefined;
           toolCalls.push({
             tool: outcome.tool,
@@ -2752,7 +2885,7 @@ export async function POST(req: Request) {
             role: 'assistant',
             content: currentResult.text.trim() || `[tool:${call.tool}]`,
           });
-          loopMessages.push({ role: 'user', content: observation });
+          loopMessages.push({ role: 'user', content: `${observation}${delegatedNudge}` });
           const next = await callModel({ ...input, loopMessages: [...loopMessages] }, { kind: 'tool_followup', step });
           if (!next.ok) {
             if ('budgetStop' in next && next.budgetStop) {
