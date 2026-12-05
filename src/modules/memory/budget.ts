@@ -67,6 +67,8 @@ export type TurnBudgetSummary = {
   outputTokens: number;
   calls: number;
   limit: number;
+  /** P3.2 — tope total (input+output) cuando hay presupuesto autorizado; 0 = no aplica. */
+  totalLimit: number;
   reserveTokens: number;
   calibrationRatio: number;
   costUsd: number;
@@ -109,6 +111,13 @@ export class TurnBudget {
 
   get remainingTurnTokens(): number {
     return Math.max(0, this.config.turnInputBudgetTokens - this.inputSpent);
+  }
+
+  /** P3.2 — lo que queda del presupuesto total autorizado (input+output). */
+  get remainingTotalTokens(): number {
+    const total = this.config.turnTotalBudgetTokens;
+    if (!total) return Number.POSITIVE_INFINITY;
+    return Math.max(0, total - this.inputSpent - this.outputSpent);
   }
 
   get synthesisReserveTokens(): number {
@@ -161,6 +170,20 @@ export class TurnBudget {
       };
     }
 
+    // P3.2 — presupuesto autorizado (misión/delegación): input + output reales.
+    // La salida de la próxima llamada es desconocida; se acota por la entrada y
+    // `record` marca overBudget si el total real excede.
+    const totalLimit = this.config.turnTotalBudgetTokens;
+    if (totalLimit > 0 && this.inputSpent + this.outputSpent + estimate > totalLimit) {
+      return {
+        ok: false,
+        reason: 'turn_budget',
+        message:
+          `La siguiente inferencia necesitaría ~${estimate} tokens más; el presupuesto autorizado ` +
+          `del run ya usó ${this.inputSpent + this.outputSpent} de ${totalLimit}.`,
+      };
+    }
+
     if (this.inputSpent + estimate + reserve > this.config.turnInputBudgetTokens) {
       return {
         ok: false,
@@ -189,6 +212,8 @@ export class TurnBudget {
       }
     }
     if (this.inputSpent > this.config.turnInputBudgetTokens) this.overBudget = true;
+    const totalLimit = this.config.turnTotalBudgetTokens;
+    if (totalLimit > 0 && this.inputSpent + this.outputSpent > totalLimit) this.overBudget = true;
   }
 
   stop(reason: TurnStopReason): void {
@@ -213,6 +238,7 @@ export class TurnBudget {
       outputTokens: this.outputSpent,
       calls: this.calls,
       limit: this.config.turnInputBudgetTokens,
+      totalLimit: this.config.turnTotalBudgetTokens,
       reserveTokens: this.config.synthesisReserveTokens,
       calibrationRatio: this.estimateRatio,
       costUsd: this.costUsd,

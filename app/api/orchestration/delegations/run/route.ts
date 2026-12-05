@@ -3,6 +3,7 @@ import { runAgentTurn } from '@/src/modules/agents/runAgentTurn';
 import { createSessionToken } from '@/src/lib/sessionAuth';
 import {
   completeAgentDelegation,
+  completeAgentDelegationActivity,
   getAgentDelegation,
   getAgentDelegationForRunner,
   markAgentDelegationRunning,
@@ -17,6 +18,10 @@ export const maxDuration = 600;
 function requireRunnerSecret(req: Request): boolean {
   const expected = process.env.DELEGATION_RUNNER_SECRET || process.env.CONVEX_SERVER_SECRET || '';
   return Boolean(expected) && req.headers.get('x-delegation-secret') === expected;
+}
+
+function runnerSecret(): string {
+  return process.env.DELEGATION_RUNNER_SECRET || process.env.CONVEX_SERVER_SECRET || '';
 }
 
 function childMessage(objective: string, capsule: unknown): string {
@@ -67,6 +72,8 @@ async function internalTurn(args: {
   delegationBudgetTokens?: number;
   missionId?: string;
   delegationId?: string;
+  /** P3.2 — clave estable para que el consumo de misión sea idempotente en reintentos. */
+  turnId: string;
 }): Promise<{ status: number; body: any }> {
   const token = createSessionToken(args.actorAddress, {
     organizationId: args.organizationId,
@@ -79,6 +86,8 @@ async function internalTurn(args: {
     headers: {
       'content-type': 'application/json',
       cookie: `ad_session=${encodeURIComponent(token)}`,
+      'x-delegation-secret': runnerSecret(),
+      'x-internal-turn-key': args.turnId,
     },
     body: JSON.stringify({
       sessionId: args.sessionId,
@@ -92,6 +101,44 @@ async function internalTurn(args: {
   const res = await runAgentTurn(req);
   const body = await res.json().catch(() => ({}));
   return { status: res.status, body };
+}
+
+async function closeActivity(
+  delegationId: string,
+  status: 'completed' | 'failed' | 'blocked' | 'cancelled',
+  result?: Record<string, unknown>,
+  error?: string
+) {
+  await completeAgentDelegationActivity({
+    delegationId,
+    status,
+    ...(result ? { result } : {}),
+    ...(error ? { error } : {}),
+  }).catch((err) => {
+    console.warn(
+      `[delegation] no se pudo cerrar la actividad de ${delegationId}:`,
+      err instanceof Error ? err.message : String(err)
+    );
+  });
+}
+
+async function settleMission(delegationId: string, missionId: string | null, budget?: {
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+}) {
+  if (!missionId) return;
+  await settleAgentMissionDelegation({
+    delegationId,
+    ...(budget?.inputTokens !== undefined ? { fallbackInputTokens: budget.inputTokens } : {}),
+    ...(budget?.outputTokens !== undefined ? { fallbackOutputTokens: budget.outputTokens } : {}),
+    ...(budget?.costUsd !== undefined ? { fallbackCostUsd: budget.costUsd } : {}),
+  }).catch((error) => {
+    console.warn(
+      `[delegation] settle mission failed for ${delegationId}:`,
+      error instanceof Error ? error.message : String(error)
+    );
+  });
 }
 
 export async function POST(req: Request) {
@@ -109,25 +156,78 @@ export async function POST(req: Request) {
 
   const delegation = await getAgentDelegationForRunner(delegationId);
   if (!delegation) return NextResponse.json({ ok: false, error: 'delegation_not_found' }, { status: 404 });
+
+  /**
+   * Un estado terminal nunca se re-ejecuta. Si la actividad quedó abierta por
+   * una carrera, se cierra con el estado real ya persistido.
+   */
+  if (!['queued', 'running'].includes(delegation.status)) {
+    await closeActivity(
+      delegationId,
+      delegation.status === 'completed'
+        ? 'completed'
+        : delegation.status === 'blocked'
+          ? 'blocked'
+          : delegation.status === 'cancelled'
+            ? 'cancelled'
+            : 'failed',
+      undefined,
+      delegation.error ?? `delegation_${delegation.status}`
+    );
+    await settleMission(delegationId, delegation.missionId);
+    return NextResponse.json({ ok: true, status: delegation.status, duplicate: true });
+  }
+
   if (delegation.status === 'cancelled' || delegation.cancelRequestedAt) {
     if (delegation.status !== 'cancelled') {
       await completeAgentDelegation({ delegationId, status: 'cancelled', error: 'cancel_requested' }).catch(() => {});
     }
-    if (delegation.missionId) {
-      await settleAgentMissionDelegation({ delegationId }).catch(() => {});
-    }
+    await settleMission(delegationId, delegation.missionId);
+    await closeActivity(delegationId, 'cancelled', undefined, 'cancel_requested');
     return NextResponse.json({ ok: true, status: 'cancelled' });
   }
 
   // P3.2: el contexto del run es propio de la delegación (no el chat humano).
-  // Se crea/recupera ANTES del turno para que childChatId quede observable
+  // Se crea/recupera ANTES del claim para que childChatId quede observable
   // aunque el turno falle o el proceso se interrumpa.
-  const runChat = await getOrCreateDelegationChat({
-    sessionId: delegation.sessionId,
-    agentKey: delegation.childAgentKey,
-    delegationId,
-  });
-  await markAgentDelegationRunning({ delegationId, childChatId: runChat.chatId });
+  let runChat: Awaited<ReturnType<typeof getOrCreateDelegationChat>>;
+  let claim: Awaited<ReturnType<typeof markAgentDelegationRunning>>;
+  try {
+    runChat = await getOrCreateDelegationChat({
+      sessionId: delegation.sessionId,
+      agentKey: delegation.childAgentKey,
+      delegationId,
+    });
+    claim = await markAgentDelegationRunning({ delegationId, childChatId: runChat.chatId });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await completeAgentDelegation({ delegationId, status: 'failed', error: message.slice(0, 2_000) }).catch(() => {});
+    await settleMission(delegationId, delegation.missionId);
+    await closeActivity(delegationId, 'failed', undefined, message);
+    return NextResponse.json({ ok: false, error: message.slice(0, 300) }, { status: 500 });
+  }
+
+  // Claim lógico: dos entregas del mismo trabajo no ejecutan dos veces.
+  if (claim.alreadyRunning) {
+    return NextResponse.json({ ok: true, status: 'running', alreadyRunning: true, delegationId });
+  }
+  if (claim.terminal) {
+    await closeActivity(
+      delegationId,
+      claim.status === 'completed'
+        ? 'completed'
+        : claim.status === 'blocked'
+          ? 'blocked'
+          : claim.status === 'cancelled'
+            ? 'cancelled'
+            : 'failed',
+      undefined,
+      claim.error ?? `delegation_${claim.status}`
+    );
+    await settleMission(delegationId, delegation.missionId);
+    return NextResponse.json({ ok: true, status: claim.status, duplicate: true, delegationId });
+  }
+
   await updateOrchestrationAgentStatus({
     sessionId: delegation.sessionId,
     agentKey: delegation.childAgentKey,
@@ -144,6 +244,7 @@ export async function POST(req: Request) {
       delegationBudgetTokens: delegation.childBudgetTokens,
       ...(delegation.missionId ? { missionId: delegation.missionId } : {}),
       delegationId: delegationId,
+      turnId: `delegation:${delegationId}:child`,
     });
 
     await updateOrchestrationAgentStatus({
@@ -151,12 +252,12 @@ export async function POST(req: Request) {
       agentKey: delegation.childAgentKey,
       status: 'idle',
     }).catch(() => {});
+
     const current = await getAgentDelegation(delegationId);
     if (current?.cancelRequestedAt) {
       await completeAgentDelegation({ delegationId, status: 'cancelled', error: 'cancel_requested' });
-      if (delegation.missionId) {
-        await settleAgentMissionDelegation({ delegationId }).catch(() => {});
-      }
+      await settleMission(delegationId, delegation.missionId);
+      await closeActivity(delegationId, 'cancelled', undefined, 'cancel_requested');
       return NextResponse.json({ ok: true, status: 'cancelled' });
     }
 
@@ -179,7 +280,7 @@ export async function POST(req: Request) {
       budget,
     };
 
-    await completeAgentDelegation({
+    const finished = await completeAgentDelegation({
       delegationId,
       status,
       ...(childChatId ? { childChatId } : {}),
@@ -193,20 +294,36 @@ export async function POST(req: Request) {
     });
 
     // Libera la reserva y liquida el consumo real una sola vez.
-    if (delegation.missionId) {
-      await settleAgentMissionDelegation({
-        delegationId,
-        fallbackInputTokens: Number(budget.inputTokens ?? 0),
-        fallbackOutputTokens: Number(budget.outputTokens ?? 0),
-        fallbackCostUsd: Number(budget.costUsd ?? 0),
-      }).catch((error) => {
-        console.warn(`[delegation] settle mission failed for ${delegationId}:`, error instanceof Error ? error.message : String(error));
-      });
+    await settleMission(delegationId, delegation.missionId, {
+      inputTokens: Number(budget.inputTokens ?? 0),
+      outputTokens: Number(budget.outputTokens ?? 0),
+      costUsd: Number(budget.costUsd ?? 0),
+    });
+
+    // La actividad refleja el estado final realmente persistido (no el local).
+    const finalStatus =
+      finished.status === 'completed'
+        ? 'completed'
+        : finished.status === 'cancelled'
+          ? 'cancelled'
+          : finished.status === 'blocked'
+            ? 'blocked'
+            : 'failed';
+    await closeActivity(delegationId, finalStatus, result, ok ? undefined : `child_turn_${child.status}`);
+
+    if (finished.status === 'cancelled') {
+      return NextResponse.json({ ok: true, status: 'cancelled', delegationId });
     }
 
     // Reanudación reactiva: el padre sintetiza el resultado sin polling humano.
-    const currentMission = delegation.missionId ? await getAgentMission(delegation.missionId).catch(() => null) : null;
-    const missionAllowsResume = !currentMission || currentMission.status === 'active';
+    // Solo si la misión sigue activa y con saldo; si no, el resultado queda
+    // persistido y recuperable con get_delegation_result.
+    const currentMission = delegation.missionId
+      ? await getAgentMission(delegation.missionId).catch(() => null)
+      : null;
+    const missionAllowsResume = !currentMission
+      ? true
+      : currentMission.status === 'active' && currentMission.availableTokens > 0;
     let parent: { status: number; body: any } | null = null;
     let parentError: string | null = null;
     for (let attempt = 1; missionAllowsResume && attempt <= 2; attempt += 1) {
@@ -217,13 +334,15 @@ export async function POST(req: Request) {
           message: resumeMessage({
             delegationId,
             childAgentKey: delegation.childAgentKey,
-            status,
+            status: finished.status,
             summary,
             toolCalls: child.body?.toolCalls ?? [],
           }),
           actorAddress: delegation.actorAddress,
           organizationId: delegation.organizationId,
           ...(delegation.missionId ? { missionId: delegation.missionId } : {}),
+          // Estable entre reintentos: el consumo de esta reanudación no se duplica.
+          turnId: `delegation:${delegationId}:parent`,
         });
         if (parent.status === 200) break;
         parentError = `parent_turn_${parent.status}:${String(parent.body?.error?.message ?? '').slice(0, 200)}`;
@@ -234,18 +353,32 @@ export async function POST(req: Request) {
     }
     if (parent?.status === 200) {
       await markParentResumed(delegationId).catch(() => {});
+    } else if (!missionAllowsResume && currentMission) {
+      console.warn(
+        `[delegation] parent resume skipped for ${delegationId}: misión ${currentMission.status} sin saldo (${currentMission.availableTokens}).`
+      );
     } else {
       console.warn(`[delegation] parent resume failed for ${delegationId}: ${parentError ?? 'unknown'}`);
       // El resultado ya está guardado; el padre puede consultarlo con la tool.
     }
 
-    return NextResponse.json({ ok: true, status, delegationId, childChatId, checkpointId: checkpoint?._id ?? null });
+    return NextResponse.json({
+      ok: true,
+      status: finished.status,
+      delegationId,
+      childChatId,
+      checkpointId: checkpoint?._id ?? null,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    await updateOrchestrationAgentStatus({
+      sessionId: delegation.sessionId,
+      agentKey: delegation.childAgentKey,
+      status: 'idle',
+    }).catch(() => {});
     await completeAgentDelegation({ delegationId, status: 'failed', error: message.slice(0, 2_000) }).catch(() => {});
-    if (delegation.missionId) {
-      await settleAgentMissionDelegation({ delegationId }).catch(() => {});
-    }
+    await settleMission(delegationId, delegation.missionId);
+    await closeActivity(delegationId, 'failed', undefined, message);
     return NextResponse.json({ ok: false, error: message.slice(0, 300) }, { status: 500 });
   }
 }

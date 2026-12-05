@@ -126,3 +126,5 @@ También se verificó:
 - Cancelación cooperativa: un run ya en inferencia puede terminar; se ignora y no se resume al padre.
 - El mensaje de reanudación se persiste como mensaje de sistema/humano en el chat del padre; no se inventó un rol nuevo.
 - Sin deploy a producción.
+
+**Actualización P3.2 (S2):** el worker ya no marca `agent_delegate_turn` como `completed` al lanzar el runner. La actividad queda `running` con lease extendido y el runner la cierra con el estado real del run (`completed`/`failed`/`blocked`/`cancelled`). Ver `docs/P3_2_EXECUTION_INTEGRITY.md`.

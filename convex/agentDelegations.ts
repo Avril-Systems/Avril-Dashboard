@@ -1,11 +1,19 @@
 import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { HARNESS_TYPES, isHarnessType } from './lib/harnessActivities';
+import { api } from './_generated/api';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 const MAX_DELEGATION_DEPTH = 1;
 const DEFAULT_GLOBAL_BUDGET = 96_000;
 const DEFAULT_CHILD_BUDGET = 48_000;
+/**
+ * P3.2 — piso del presupuesto de un run hijo. El prompt mínimo (sistema, tools,
+ * cápsula) ya consume varios miles de tokens; reservar menos produciría un
+ * overshoot del primer turno contra la misión. Si se necesita un run más
+ * barato, se reduce la cápsula, no el presupuesto por debajo del piso.
+ */
+const MIN_CHILD_BUDGET = 8_000;
 
 function requireServerSecret(serverSecret: string | undefined) {
   const expected = process.env[SERVER_SECRET_ENV];
@@ -110,7 +118,19 @@ export const createAgentDelegationServer = mutation({
       mission.consumedInputTokens -
       mission.consumedOutputTokens -
       mission.reservedTokens;
-    const childBudgetTokens = Math.max(1, Math.min(Math.trunc(args.childBudgetTokens ?? DEFAULT_CHILD_BUDGET), 48_000));
+    const requestedChildBudget = Math.trunc(args.childBudgetTokens ?? DEFAULT_CHILD_BUDGET);
+    if (requestedChildBudget < MIN_CHILD_BUDGET) {
+      throw new Error(
+        `delegation_budget_too_small:${JSON.stringify({
+          requested: requestedChildBudget,
+          minimum: MIN_CHILD_BUDGET,
+        })}`,
+      );
+    }
+    const childBudgetTokens = Math.max(
+      MIN_CHILD_BUDGET,
+      Math.min(requestedChildBudget, 48_000),
+    );
     if (childBudgetTokens > available) {
       throw new Error(
         `delegation_budget_exceeded:${JSON.stringify({
@@ -258,7 +278,16 @@ export const markAgentDelegationRunningServer = mutation({
     requireServerSecret(args.serverSecret);
     const row = await ctx.db.get(args.delegationId);
     if (!row) throw new Error('delegation_not_found');
-    if (row.status === 'cancelled') return publicDelegation(row);
+    /**
+     * Claim lógico: solo `queued -> running`. Un segundo runner (redelivery,
+     * dos workers) NO ejecuta el mismo trabajo otra vez.
+     */
+    if (row.status === 'running') {
+      return { ...publicDelegation(row), alreadyRunning: true as const };
+    }
+    if (row.status !== 'queued') {
+      return { ...publicDelegation(row), terminal: true as const };
+    }
     const now = new Date().toISOString();
     await ctx.db.patch(args.delegationId, {
       status: 'running',
@@ -266,7 +295,7 @@ export const markAgentDelegationRunningServer = mutation({
       updatedAt: now,
       ...(args.childChatId ? { childChatId: args.childChatId } : {}),
     });
-    return publicDelegation(await ctx.db.get(args.delegationId));
+    return { ...publicDelegation(await ctx.db.get(args.delegationId)), alreadyRunning: false as const };
   },
 });
 
@@ -288,8 +317,18 @@ export const completeAgentDelegationServer = mutation({
     requireServerSecret(args.serverSecret);
     const row = await ctx.db.get(args.delegationId);
     if (!row) throw new Error('delegation_not_found');
-    if (row.status === 'cancelled' && args.status !== 'cancelled') {
-      return publicDelegation(row);
+    /**
+     * P3.2 — Un estado terminal no se reescribe. Si llega un cierre distinto
+     * (p. ej. `failed` después de `completed`), se conserva el primero y se
+     * reporta idempotente: un mensaje tardío no reabre ni cambia el resultado.
+     */
+    const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'blocked']);
+    if (TERMINAL.has(row.status)) {
+      return {
+        ...publicDelegation(row),
+        idempotent: true as const,
+        terminalConflict: row.status !== args.status,
+      };
     }
     const now = new Date().toISOString();
     await ctx.db.patch(args.delegationId, {
@@ -305,7 +344,7 @@ export const completeAgentDelegationServer = mutation({
       ...(args.costUsd !== undefined ? { costUsd: args.costUsd } : {}),
       ...(args.calls !== undefined ? { calls: Math.max(0, Math.trunc(args.calls)) } : {}),
     });
-    return publicDelegation(await ctx.db.get(args.delegationId));
+    return { ...publicDelegation(await ctx.db.get(args.delegationId)), idempotent: false as const };
   },
 });
 
@@ -360,7 +399,214 @@ export const markParentResumedServer = mutation({
   args: { serverSecret: v.string(), delegationId: v.id('agentDelegations') },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
-    await ctx.db.patch(args.delegationId, { parentResumedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-    return true;
+    const row = await ctx.db.get(args.delegationId);
+    if (!row) throw new Error('delegation_not_found');
+    if (row.parentResumedAt) return { resumed: true, idempotent: true as const };
+    const now = new Date().toISOString();
+    await ctx.db.patch(args.delegationId, { parentResumedAt: now, updatedAt: now });
+    return { resumed: true, idempotent: false as const };
+  },
+});
+
+const ACTIVITY_TERMINAL = new Set(['completed', 'failed', 'blocked', 'cancelled']);
+
+async function findDelegationActivity(ctx: any, activityId: string | undefined) {
+  if (!activityId) return null;
+  return await ctx.db
+    .query('harnessActivities')
+    .withIndex('by_activity', (q: any) => q.eq('activityId', activityId))
+    .first();
+}
+
+/**
+ * P3.2 — Cierra la actividad `agent_delegate_turn` con el estado REAL del run.
+ *
+ * El worker la deja `running` (con lease extendido) al lanzar el proceso; este
+ * cierre ocurre cuando el runner termina. Es idempotente: si la actividad ya
+ * está terminal, no se reescribe.
+ */
+export const completeAgentDelegationActivityServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    delegationId: v.id('agentDelegations'),
+    status: v.union(v.literal('completed'), v.literal('failed'), v.literal('blocked'), v.literal('cancelled')),
+    result: v.optional(v.any()),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const delegation = await ctx.db.get(args.delegationId);
+    if (!delegation) throw new Error('delegation_not_found');
+    if (!delegation.activityId) return { ok: false as const, reason: 'no_activity' as const };
+
+    const activity = await findDelegationActivity(ctx, delegation.activityId);
+    if (!activity) return { ok: false as const, reason: 'activity_not_found' as const };
+    if (ACTIVITY_TERMINAL.has(activity.status)) {
+      return { ok: true as const, status: activity.status, idempotent: true as const };
+    }
+    // `queued` también se puede cerrar: si el runner ya conoce el estado final,
+    // la actividad no debe quedarse encolada para siempre.
+    if (activity.status !== 'running' && activity.status !== 'queued') {
+      return { ok: false as const, reason: `activity_${activity.status}` as const };
+    }
+
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const error = args.error?.trim() ? args.error.trim().slice(0, 2_000) : undefined;
+    await ctx.db.patch(activity._id, {
+      status: args.status,
+      ...(args.result !== undefined ? { result: args.result } : {}),
+      ...(error ? { error } : {}),
+      updatedAt: nowIso,
+      finishedAt: nowIso,
+      claimedBy: undefined,
+      leaseExpiresAt: undefined,
+    });
+
+    const eventType =
+      args.status === 'completed'
+        ? 'activity.completed'
+        : args.status === 'blocked'
+          ? 'activity.blocked'
+          : args.status === 'cancelled'
+            ? 'activity.cancelled'
+            : 'activity.failed';
+    await ctx.db.insert('orchestratorEvents', {
+      version: 'v1.0',
+      tenantId: activity.tenantId,
+      workspaceId: activity.workspaceId,
+      runId: activity.runId,
+      eventType,
+      payload: {
+        activityId: activity.activityId,
+        harnessType: activity.harnessType,
+        executionHarnessType: activity.executionHarnessType ?? null,
+        activity: activity.activity,
+        status: args.status,
+        delegationId: delegation._id,
+        summary: resultSummary(error),
+        error,
+        isMock: false,
+      },
+      ack: true,
+      idempotencyKey: `activity_${activity.activityId}_${args.status}`,
+      timestamp: now,
+      humanApprovalRequired: args.status === 'blocked',
+    });
+
+    return { ok: true as const, status: args.status, idempotent: false as const };
+  },
+});
+
+function resultSummary(error: string | undefined): string | undefined {
+  return error ? error.slice(0, 300) : undefined;
+}
+
+/**
+ * P3.2 — Reconcilia delegaciones cuyo proceso murió o cuya actividad ya cerró
+ * sin actualizar la delegación. Conserva el resultado si existe; no re-ejecuta.
+ *
+ * `running` con lease vencido → `blocked` (revisión humana), porque el efecto
+ * externo pudo haberse aplicado a medias. Los terminales nunca se reaniman.
+ */
+export const recoverStaleDelegationsServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    /** Antigüedad mínima de `updatedAt` para considerar un run abandonado. */
+    maxAgeMs: v.optional(v.number()),
+    limit: v.optional(v.number()),
+    /** Dry-run: solo reporta lo que cambiaría. */
+    dryRun: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const take = Math.max(1, Math.min(args.limit ?? 50, 200));
+    const maxAgeMs = Math.max(0, Math.trunc(args.maxAgeMs ?? 20 * 60_000));
+    const now = Date.now();
+    const staleBefore = now - maxAgeMs;
+
+    const running = await ctx.db
+      .query('agentDelegations')
+      .withIndex('by_status', (q) => q.eq('status', 'running'))
+      .take(take);
+    const queued = await ctx.db
+      .query('agentDelegations')
+      .withIndex('by_status', (q) => q.eq('status', 'queued'))
+      .take(take);
+
+    const candidates = [...running, ...queued];
+    const changed: Array<{ delegationId: string; from: string; to: string; reason: string }> = [];
+
+    for (const row of candidates) {
+      const activity = await findDelegationActivity(ctx, row.activityId);
+      let nextStatus: 'completed' | 'failed' | 'blocked' | 'cancelled' | null = null;
+      let reason = '';
+
+      if (activity && ACTIVITY_TERMINAL.has(activity.status)) {
+        nextStatus = activity.status as 'completed' | 'failed' | 'blocked' | 'cancelled';
+        reason = `activity_${activity.status}`;
+      } else if (row.status === 'running' && Date.parse(row.updatedAt) <= staleBefore) {
+        nextStatus = 'blocked';
+        reason = 'lease_expired_requires_human_review';
+      }
+      if (!nextStatus) continue;
+
+      changed.push({ delegationId: row._id, from: row.status, to: nextStatus, reason });
+      if (args.dryRun) continue;
+
+      const nowIso = new Date(now).toISOString();
+      await ctx.db.patch(row._id, {
+        status: nextStatus,
+        finishedAt: nowIso,
+        updatedAt: nowIso,
+        ...(nextStatus === 'completed' ? {} : { error: reason }),
+      });
+
+      // La actividad que quedó abierta (`queued`/`running`) se cierra con el
+      // mismo estado honesto: no se reencola ni se finge éxito.
+      if (activity && (activity.status === 'running' || activity.status === 'queued')) {
+        await ctx.db.patch(activity._id, {
+          status: nextStatus === 'completed' ? 'completed' : nextStatus === 'cancelled' ? 'cancelled' : nextStatus,
+          error: nextStatus === 'completed' ? undefined : reason,
+          updatedAt: nowIso,
+          finishedAt: nowIso,
+          claimedBy: undefined,
+          leaseExpiresAt: undefined,
+        });
+      }
+
+      // Libera la reserva y liquida lo incurrido una sola vez.
+      if (row.missionId && !row.settledAt) {
+        await ctx.runMutation(api.agentMissions.settleAgentMissionDelegationServer, {
+          serverSecret: args.serverSecret,
+          delegationId: row._id,
+        });
+      }
+
+      if (row.activityId) {
+        const activityForEvent = activity ?? null;
+        await ctx.db.insert('orchestratorEvents', {
+          version: 'v1.0',
+          tenantId: activityForEvent?.tenantId ?? process.env.SWARMY_TENANT_ID ?? '',
+          workspaceId: activityForEvent?.workspaceId ?? process.env.SWARMY_WORKSPACE_ID ?? '',
+          runId: row.runId ?? `delegation_${row._id}`,
+          eventType: 'delegation.recovered',
+          payload: {
+            delegationId: row._id,
+            from: row.status,
+            status: nextStatus,
+            reason,
+            activityId: row.activityId,
+            isMock: false,
+          },
+          ack: true,
+          idempotencyKey: `delegation_recovered_${row._id}_${nextStatus}`,
+          timestamp: now,
+          humanApprovalRequired: nextStatus === 'blocked',
+        });
+      }
+    }
+
+    return { scanned: candidates.length, changed: changed.length, dryRun: Boolean(args.dryRun), changes: changed };
   },
 });

@@ -212,6 +212,10 @@ export const getOrCreateDelegationChatServer = mutation({
         chatId: existing._id,
         agent: agentSnapshot(agent),
         delegationId: delegation._id,
+        status: delegation.status,
+        missionId: delegation.missionId ?? null,
+        childBudgetTokens: delegation.childBudgetTokens,
+        reservedTokens: delegation.reservedTokens ?? 0,
         ...chatMemorySnapshot(existing),
       };
     }
@@ -238,6 +242,10 @@ export const getOrCreateDelegationChatServer = mutation({
       chatId,
       agent: agentSnapshot(agent),
       delegationId: delegation._id,
+      status: delegation.status,
+      missionId: delegation.missionId ?? null,
+      childBudgetTokens: delegation.childBudgetTokens,
+      reservedTokens: delegation.reservedTokens ?? 0,
       ...chatMemorySnapshot({}),
     };
   },

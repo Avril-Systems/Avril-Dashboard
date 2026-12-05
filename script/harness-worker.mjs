@@ -93,6 +93,11 @@ const LEASE_MS = Math.max(
 );
 const BATCH_HEARTBEAT = (process.env.WORKER_BATCH_HEARTBEAT ?? 'true') !== 'false';
 const RECLAIM = (process.env.WORKER_RECLAIM ?? 'true') !== 'false';
+/** P3.2 — antigüedad para declarar abandonado un run de delegación. */
+const DELEGATION_STALE_MS = Math.max(
+  60_000,
+  Number(process.env.DELEGATION_STALE_MS) || 20 * 60_000
+);
 const WORKER_ID = (argValue('--worker-id') || process.env.WORKER_ID || `worker-${hostname()}-${process.pid}`)
   .replace(/[^A-Za-z0-9_.:-]/g, '-')
   .slice(0, 128);
@@ -286,6 +291,25 @@ async function requeueExpired(includeOwn = false) {
 }
 
 /**
+ * P3.2 — Reconcilia delegaciones abandonadas (proceso muerto/lease vencido).
+ * No re-ejecuta: marca `blocked` para revisión humana y libera la reserva.
+ */
+async function recoverStaleDelegations() {
+  try {
+    const result = await client.mutation(anyApi.agentDelegations.recoverStaleDelegationsServer, {
+      serverSecret: SERVER_SECRET,
+      maxAgeMs: DELEGATION_STALE_MS,
+      limit: 50,
+    });
+    if (result?.changed) {
+      log('worker', `reconciliadas ${result.changed} delegación(es) abandonada(s).`);
+    }
+  } catch (err) {
+    log('worker', `reconciliación de delegaciones falló: ${sanitizeError(err)}`);
+  }
+}
+
+/**
  * Reconciliación: snapshot de cabezas + recuperación de leases.
  * Es el fallback si el WebSocket se cayó o si una actualización se perdió.
  */
@@ -304,6 +328,7 @@ async function reconcile() {
     }
   }
   await requeueExpired(false);
+  await recoverStaleDelegations();
 }
 
 function startReactiveSubscription() {
@@ -558,12 +583,17 @@ async function processOne(harness) {
       signal: undefined,
     };
     const result = await adapter(activity.input ?? {}, ctx);
-    if (harness === 'prospecting') await emitProspectEvents(activity, result);
-    await finish(activity, 'completed', result);
-    const ms = Date.now() - started;
-    const summary = result?.summary ? JSON.stringify(result.summary) : 'sin summary';
-    log(harness, `completada en ${ms} ms · ${summary}`, activity.activityId);
-    if (harness === 'prospecting' && result?.note) log(harness, `nota: ${result.note}`, activity.activityId);
+    if (result?.deferredActivity === true) {
+      // P3.2 — el runner cierra la actividad con el estado real del run.
+      log(harness, `actividad diferida al runner de la delegación`, activity.activityId);
+    } else {
+      if (harness === 'prospecting') await emitProspectEvents(activity, result);
+      await finish(activity, 'completed', result);
+      const ms = Date.now() - started;
+      const summary = result?.summary ? JSON.stringify(result.summary) : 'sin summary';
+      log(harness, `completada en ${ms} ms · ${summary}`, activity.activityId);
+      if (harness === 'prospecting' && result?.note) log(harness, `nota: ${result.note}`, activity.activityId);
+    }
   } catch (err) {
     const blocked = err instanceof AdapterBlockedError;
     const status = blocked ? 'blocked' : 'failed';

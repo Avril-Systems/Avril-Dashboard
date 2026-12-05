@@ -1037,6 +1037,10 @@ export async function POST(req: Request) {
     let intentionReminder: string | undefined;
     let latestCheckpoint: AgentCheckpoint | null = null;
 
+    let delegationStatus: string | undefined;
+    let delegationMissionId: string | undefined;
+    let delegationBudgetFromRecord: number | undefined;
+
     if (agentTarget) {
       /**
        * P3.2 — Dos identidades de contexto distintas:
@@ -1070,6 +1074,27 @@ export async function POST(req: Request) {
               : 'Failed to resolve the agent conversation.',
           { retryable: !notFound && !mismatch, details: detail }
         );
+      }
+
+      /**
+       * El turno de un run debe pertenecer a una delegación viva y a SU misión.
+       * Un estado terminal no se reanima por un mensaje tardío.
+       */
+      if (delegationTarget) {
+        const runResolved = resolved as Awaited<ReturnType<typeof getOrCreateDelegationChat>>;
+        delegationStatus = runResolved.status;
+        delegationMissionId = runResolved.missionId ?? undefined;
+        delegationBudgetFromRecord = runResolved.childBudgetTokens;
+        if (['completed', 'failed', 'cancelled', 'blocked'].includes(String(delegationStatus))) {
+          return errorResponse(
+            409,
+            'BAD_REQUEST',
+            `La delegación está en estado terminal (${delegationStatus}); no se inicia otro turno.`
+          );
+        }
+        if (body.missionId && delegationMissionId && body.missionId !== delegationMissionId) {
+          return errorResponse(403, 'AGENT_NOT_AUTHORIZED', 'La delegación pertenece a otra misión.');
+        }
       }
 
       chatId = resolved.chatId;
@@ -1481,8 +1506,9 @@ export async function POST(req: Request) {
     let mission = null as Awaited<ReturnType<typeof getAgentMission>> | null;
     if (agentTarget) {
       try {
-        mission = body.missionId
-          ? await getAgentMission(body.missionId)
+        const missionIdForTurn = body.missionId ?? delegationMissionId;
+        mission = missionIdForTurn
+          ? await getAgentMission(missionIdForTurn)
           : await getActiveAgentMission(agentSessionId);
         if (
           mission &&
@@ -1497,11 +1523,14 @@ export async function POST(req: Request) {
     }
     const baseMemoryConfig = readMemoryConfig();
     const delegatedBudget = Number(body.delegationBudgetTokens);
-    const missionBudgetCap = mission && !body.delegationId ? mission.availableTokens : undefined;
+    const missionBudgetCap =
+      mission && !body.delegationId && mission.availableTokens > 0 ? mission.availableTokens : undefined;
     const effectiveBudget =
       Number.isFinite(delegatedBudget) && delegatedBudget > 0
         ? delegatedBudget
-        : missionBudgetCap;
+        : delegationBudgetFromRecord && delegationBudgetFromRecord > 0
+          ? delegationBudgetFromRecord
+          : missionBudgetCap;
     const memoryConfig =
       Number.isFinite(effectiveBudget) && Number(effectiveBudget) > 0
         ? {
@@ -1510,10 +1539,22 @@ export async function POST(req: Request) {
               baseMemoryConfig.turnInputBudgetTokens,
               Math.max(4_000, Math.trunc(Number(effectiveBudget))),
             ),
+            // P3.2 — el presupuesto autorizado acota input + output reales.
+            turnTotalBudgetTokens: Math.max(1, Math.trunc(Number(effectiveBudget))),
             maxInferenceTokens: Math.min(baseMemoryConfig.maxInferenceTokens, 20_000),
           }
         : baseMemoryConfig;
-    const turnId = crypto.randomUUID();
+    const internalSecret = req.headers.get('x-delegation-secret') ?? '';
+    const expectedInternalSecret =
+      process.env.DELEGATION_RUNNER_SECRET || process.env.CONVEX_SERVER_SECRET || '';
+    const internalTurnKey =
+      internalSecret && expectedInternalSecret && internalSecret === expectedInternalSecret
+        ? req.headers.get('x-internal-turn-key')?.trim() ?? ''
+        : '';
+    const turnId =
+      internalTurnKey && /^[A-Za-z0-9_.:-]{8,128}$/.test(internalTurnKey)
+        ? internalTurnKey
+        : crypto.randomUUID();
     const turnStartedAt = Date.now();
     const turnBudget = new TurnBudget(memoryConfig);
     const seenObservations = new Map<string, number>();

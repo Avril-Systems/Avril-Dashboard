@@ -38,7 +38,7 @@ export type ActivityKey = (typeof ACTIVITY_KEYS)[number];
  * `extension_invoke` NO está en READ_ONLY_ACTIVITY_KEYS a propósito: si el worker
  * muere a mitad, la actividad queda `blocked` para revisión humana.
  */
-export const SYSTEM_ACTIVITY_KEYS = ['extension_invoke'] as const;
+export const SYSTEM_ACTIVITY_KEYS = ['extension_invoke', 'agent_delegate_turn'] as const;
 export type SystemActivityKey = (typeof SYSTEM_ACTIVITY_KEYS)[number];
 
 const SYSTEM_ACTIVITY_SET = new Set<string>(SYSTEM_ACTIVITY_KEYS);
@@ -133,13 +133,28 @@ const DEFAULT_SUPPORT_TICKET = JSON.stringify(
   2
 );
 
-const SYSTEM_ACTIVITY_DEF: ActivityDef = {
-  key: 'extension_invoke' as ActivityKey,
-  label: 'Invocar extensión',
-  description: 'Invoca una tool de una capacidad asignada al agente. La ejecuta el worker.',
-  defaultTitle: 'Invocar extensión',
-  origin: 'additional',
-  inputFields: [],
+const SYSTEM_ACTIVITY_DEFS: Record<SystemActivityKey, ActivityDef> = {
+  extension_invoke: {
+    key: 'extension_invoke' as ActivityKey,
+    label: 'Invocar extensión',
+    description: 'Invoca una tool de una capacidad asignada al agente. La ejecuta el worker.',
+    defaultTitle: 'Invocar extensión',
+    origin: 'additional',
+    inputFields: [],
+  },
+  /**
+   * P3.2 — actividad interna del orquestador. No se asigna desde la UI: la
+   * crea `delegate_to_agent` y el runner la cierra cuando termina el run.
+   */
+  agent_delegate_turn: {
+    key: 'agent_delegate_turn' as ActivityKey,
+    label: 'Turno de delegación',
+    description:
+      'Run aislado de un especialista. La crea el orquestador; el worker lanza el runner y el runner cierra la actividad con el estado real.',
+    defaultTitle: 'Turno de delegación',
+    origin: 'additional',
+    inputFields: [],
+  },
 };
 
 export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
@@ -375,7 +390,7 @@ export function isActivityKey(value: unknown): value is ActivityKey {
 export function getActivityDef(harnessType: HarnessType, activity?: string): ActivityDef {
   const harness = HARNESS_CATALOG[harnessType];
   if (!activity) return harness.activities[0];
-  if (isSystemActivity(activity)) return SYSTEM_ACTIVITY_DEF;
+  if (isSystemActivity(activity)) return SYSTEM_ACTIVITY_DEFS[activity];
   const hit = harness.activities.find((a) => a.key === activity);
   if (!hit) throw new Error(`La actividad '${activity}' no existe para el arnés '${harnessType}'.`);
   return hit;

@@ -1021,7 +1021,13 @@ export const claimNextHarnessActivity = mutation({
 
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
-    const leaseExpiresAt = now + leaseMs;
+    /**
+     * P3.2 — `agent_delegate_turn` no la cierra el worker al lanzar el proceso:
+     * vive hasta que el runner reporta el estado real del run (máx. 600 s).
+     * Se extiende el lease para que el barrido no la bloquee durante el run.
+     */
+    const effectiveLeaseMs = next.activity === 'agent_delegate_turn' ? Math.max(leaseMs, 30 * 60_000) : leaseMs;
+    const leaseExpiresAt = now + effectiveLeaseMs;
     const attempt = (next.attempt ?? 0) + 1;
 
     await ctx.db.patch(next._id, {

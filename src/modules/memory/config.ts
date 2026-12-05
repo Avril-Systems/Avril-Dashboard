@@ -20,6 +20,11 @@ export type MemoryConfig = {
   maxInferenceTokens: number;
   /** Tope acumulado de entrada de TODAS las inferencias de un turno. */
   turnInputBudgetTokens: number;
+  /**
+   * P3.2 — Tope acumulado de entrada + salida del turno cuando existe un
+   * presupuesto autorizado externo (misión/delegación). `0` = no aplica.
+   */
+  turnTotalBudgetTokens: number;
   /** Tope de tokens de una observación de herramienta; el resto va a artefacto. */
   observationMaxTokens: number;
   /** Umbral a partir del cual el resultado completo se guarda como artefacto. */
@@ -76,6 +81,7 @@ export function readMemoryConfig(env: NodeJS.ProcessEnv = process.env): MemoryCo
     maxContextTokens,
     maxInferenceTokens,
     turnInputBudgetTokens: Math.max(turnInputBudgetTokens, maxInferenceTokens),
+    turnTotalBudgetTokens: intFromEnv(env, 'MEMORY_TURN_TOTAL_BUDGET', 0, 0, 4_000_000),
     observationMaxTokens: intFromEnv(env, 'MEMORY_OBSERVATION_MAX_TOKENS', 1_500, 300, 20_000),
     artifactThresholdTokens: intFromEnv(env, 'MEMORY_ARTIFACT_THRESHOLD_TOKENS', 2_000, 400, 50_000),
     artifactPreviewChars: intFromEnv(env, 'MEMORY_ARTIFACT_PREVIEW_CHARS', 600, 200, 4_000),

@@ -53,24 +53,52 @@ async function runAgentDelegation(input, ctx) {
   }
 
   ctx.log(`delegación ${delegationId} → ${delegation.childAgentKey} (proceso aislado)`);
-  const child = spawn(
-    process.execPath,
-    ['script/delegation-runner.mjs', `--delegation-id=${delegationId}`],
-    {
-      cwd: process.cwd(),
-      env: { ...process.env },
-      detached: true,
-      stdio: 'ignore',
-    },
-  );
-  child.on('error', (error) => {
-    ctx.log(`delegación ${delegationId}: spawn falló: ${error instanceof Error ? error.message : String(error)}`);
-  });
+  let child;
+  try {
+    child = spawn(
+      process.execPath,
+      ['script/delegation-runner.mjs', `--delegation-id=${delegationId}`],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env },
+        detached: true,
+        stdio: 'ignore',
+      },
+    );
+    // Espera corta: confirma que el proceso existe antes de diferir la actividad.
+    await new Promise((resolve, reject) => {
+      child.once('spawn', resolve);
+      child.once('error', reject);
+    });
+  } catch (error) {
+    const message = `delegation_spawn_failed:${error instanceof Error ? error.message : String(error)}`;
+    // Sin proceso no habrá runner que cierre: se falla la delegación y se libera
+    // la reserva; el worker cierra la actividad como fallida.
+    await ctx.convex
+      .mutation(ctx.anyApi.agentDelegations.completeAgentDelegationServer, {
+        serverSecret: ctx.serverSecret,
+        delegationId,
+        status: 'failed',
+        error: message.slice(0, 2_000),
+      })
+      .catch(() => {});
+    if (delegation.missionId) {
+      await ctx.convex
+        .mutation(ctx.anyApi.agentMissions.settleAgentMissionDelegationServer, {
+          serverSecret: ctx.serverSecret,
+          delegationId,
+        })
+        .catch(() => {});
+    }
+    throw new Error(message);
+  }
   child.unref();
   return {
     summary: { delegationId, status: 'running', childAgentKey: delegation.childAgentKey },
     items: [],
     text: null,
+    /** P3.2 — el runner cierra la actividad cuando termina el run. */
+    deferredActivity: true,
   };
 }
 

@@ -514,7 +514,15 @@ export async function getOrCreateDelegationChat(args: {
   agentKey: string;
   delegationId: string;
 }): Promise<
-  { chatId: string; agent: AgentChatAgent; delegationId: string } & ChatMemorySnapshot
+  {
+    chatId: string;
+    agent: AgentChatAgent;
+    delegationId: string;
+    status: string;
+    missionId: string | null;
+    childBudgetTokens: number;
+    reservedTokens: number;
+  } & ChatMemorySnapshot
 > {
   const client = getClient();
   const serverSecret = requireServerSecret();

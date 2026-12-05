@@ -999,13 +999,17 @@ export default defineSchema({
       v.literal("activity.completed"),
       v.literal("activity.failed"),
       v.literal("activity.blocked"),
+      // P3.2 — cierre cooperativo de una actividad diferida (delegación).
+      v.literal("activity.cancelled"),
       // Recuperación de una actividad legada a un carril de ejecución válido.
       v.literal("activity.recovered"),
       // Resultado real del arnés de prospección (reutiliza el trabajo previo).
       v.literal("prospecto.verificado"),
       v.literal("delegation.created"),
       v.literal("delegation.completed"),
-      v.literal("delegation.resumed")
+      v.literal("delegation.resumed"),
+      // P3.2 — reconciliación de un run abandonado (sin re-ejecutarlo).
+      v.literal("delegation.recovered")
     ),
 
     payload: v.any(),
@@ -1085,6 +1089,7 @@ export default defineSchema({
     taskId: v.optional(v.id('tasks')),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
+    .index("by_activity", ["activityId"])
     .index("by_task", ["taskId"])
     .index("by_session_createdAt", ["sessionId", "createdAt"])
     .index("by_tenant_status", ["tenantId", "status"])

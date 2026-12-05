@@ -162,14 +162,14 @@ async function main() {
     mission,
     objective: `Cerrar el objetivo ${objectiveA}`,
     capsule: { objetivo: objectiveA, criterio: 'solo A', restriccion: 'no usar datos de B' },
-    childBudgetTokens: 6_000,
+    childBudgetTokens: 8_000,
   });
   const delegationB = await createDelegation({
     workspace: org1,
     mission,
     objective: `Cerrar el objetivo ${objectiveB}`,
     capsule: { objetivo: objectiveB, criterio: 'solo B', restriccion: 'no usar datos de A' },
-    childBudgetTokens: 6_000,
+    childBudgetTokens: 8_000,
   });
   assert.notEqual(delegationA._id, delegationB._id);
 
@@ -182,7 +182,7 @@ async function main() {
       model: 'mock',
       missionId: mission._id,
       delegationId: delegationA._id,
-      delegationBudgetTokens: 4_000,
+      delegationBudgetTokens: 8_000,
     }),
   });
   assert.equal(turnA.status, 200, `turno A: HTTP ${turnA.status} ${JSON.stringify(turnA.body).slice(0, 300)}`);
@@ -196,7 +196,7 @@ async function main() {
       model: 'mock',
       missionId: mission._id,
       delegationId: delegationB._id,
-      delegationBudgetTokens: 4_000,
+      delegationBudgetTokens: 8_000,
     }),
   });
   assert.equal(turnB.status, 200, `turno B: HTTP ${turnB.status} ${JSON.stringify(turnB.body).slice(0, 300)}`);
@@ -255,7 +255,7 @@ async function main() {
       model: 'mock',
       missionId: mission._id,
       delegationId: delegationA._id,
-      delegationBudgetTokens: 4_000,
+      delegationBudgetTokens: 8_000,
     }),
   });
   assert.equal(resumeA.status, 200, `reanudar A: HTTP ${resumeA.status}`);

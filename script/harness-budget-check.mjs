@@ -49,3 +49,18 @@ test('sin reserva explícita el comportamiento previo no cambia', () => {
   const decision = budget.reserve(9_000);
   assert.equal(decision.ok, true);
 });
+
+test('P3.2 — el presupuesto autorizado acota input + output del run', () => {
+  const config = { ...readMemoryConfig({}), turnTotalBudgetTokens: 3_000 };
+  const budget = new TurnBudget(config);
+  budget.reserve(1_000);
+  budget.record(1_000, 1_200, 1_000); // total 2.200
+  assert.equal(budget.remainingTotalTokens, 800);
+  // 2.200 + 900 = 3.100 > 3.000: no cabe.
+  assert.equal(budget.reserve(900).ok, false);
+  // 2.200 + 700 = 2.900: cabe.
+  assert.equal(budget.reserve(700).ok, true);
+  budget.record(700, 100, 700); // total 3.000
+  assert.equal(budget.remainingTotalTokens, 0);
+  assert.equal(budget.reserve(1).ok, false);
+});

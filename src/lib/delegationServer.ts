@@ -125,12 +125,29 @@ export async function listAgentDelegations(input: {
 export async function markAgentDelegationRunning(input: {
   delegationId: string;
   childChatId?: string;
-}): Promise<AgentDelegation> {
+}): Promise<AgentDelegation & { alreadyRunning?: boolean; terminal?: boolean }> {
   return (await (client() as any).mutation('agentDelegations:markAgentDelegationRunningServer', {
     serverSecret: SERVER_SECRET,
     delegationId: input.delegationId,
     ...(input.childChatId ? { childChatId: input.childChatId } : {}),
-  })) as AgentDelegation;
+  })) as AgentDelegation & { alreadyRunning?: boolean; terminal?: boolean };
+}
+
+/**
+ * P3.2 — Cierra la actividad `agent_delegate_turn` cuando termina el run.
+ * El worker no la cierra al lanzar el proceso: queda `running` con lease hasta
+ * que el runner reporta el estado real de la delegación.
+ */
+export async function completeAgentDelegationActivity(input: {
+  delegationId: string;
+  status: 'completed' | 'failed' | 'blocked' | 'cancelled';
+  result?: Record<string, unknown>;
+  error?: string;
+}): Promise<{ ok: boolean; status?: string; idempotent?: boolean }> {
+  return (await (client() as any).mutation('agentDelegations:completeAgentDelegationActivityServer', {
+    serverSecret: SERVER_SECRET,
+    ...input,
+  })) as { ok: boolean; status?: string; idempotent?: boolean };
 }
 
 export async function completeAgentDelegation(input: {
