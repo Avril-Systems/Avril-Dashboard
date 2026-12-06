@@ -2828,11 +2828,13 @@ export async function POST(req: Request): Promise<NextResponse> {
          */
         const requestedActivityKey =
           typeof call.args.activity === 'string' ? call.args.activity.trim() : '';
-        const capsuleActivities = Array.isArray(delegationCapsule?.actividades_autorizadas)
-          ? (delegationCapsule!.actividades_autorizadas as unknown[]).filter(
-              (entry): entry is string => typeof entry === 'string',
-            )
-          : [];
+        const capsuleActivities = (
+          Array.isArray(delegationCapsule?.actividades_autorizadas)
+            ? (delegationCapsule!.actividades_autorizadas as unknown[])
+            : Array.isArray(delegationCapsule?.actividades_disponibles)
+              ? (delegationCapsule!.actividades_disponibles as unknown[])
+              : []
+        ).filter((entry): entry is string => typeof entry === 'string');
         const activityAuthorizedByCapsule =
           Boolean(requestedActivityKey) &&
           (delegationCapsule?.actividad_sugerida === requestedActivityKey ||

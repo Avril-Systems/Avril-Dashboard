@@ -39,6 +39,7 @@ function childMessage(objective: string, capsule: unknown): string {
     '- Trabajá con tus tools reales; no inventes resultados.',
     '- Si corresponde, registrá candidatos/resultados verificables en Avril Data.',
     '- Si la cápsula indica una colección de Avril Data: consultá su esquema con `data_get_collection`, deduplicá con `data_query_records` antes de escribir y usá `data_upsert_record`. No dupliques registros existentes.',
+    '- Si la cápsula lista `actividades_disponibles` o `actividad_sugerida`, usá `assign_activity` con la actividad de LECTURA adecuada; el run la ejecuta con el worker real y te devuelve el resultado. Las actividades de escritura seguirán requiriendo propuesta.',
     '- No anuncies pasos futuros: ejecutá la tool en este turno. Si la cápsula pide escribir, completá la escritura antes de cerrar el turno.',
     '- No delegues a otro agente: la profundidad máxima es un salto.',
     '- Al terminar, devolvé un resumen verificable con referencias reales (recordIds, activityIds, URLs). No inventes ids.',

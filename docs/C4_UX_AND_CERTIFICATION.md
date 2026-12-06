@@ -24,9 +24,10 @@
   pausada/agotada/cancelada o sin saldo. Evita seguir consumiendo después del
   tope autorizado.
 - **Actividades de lectura en runs delegados:** si la cápsula autoriza una
-  actividad de lectura (`github_discovery`, etc.), el run hijo la ejecuta con el
-  worker real y espera el resultado; las escrituras/destructivas siguen
-  requiriendo propuesta.
+  actividad de lectura (`github_discovery`, etc.) en `actividad_sugerida`,
+  `actividades_autorizadas` o `actividades_disponibles`, el run hijo la ejecuta
+  con el worker real y espera el resultado; las escrituras/destructivas siguen
+  requiriendo propuesta. El prompt del hijo lo indica explícitamente.
 - **Precondición de colección:** `delegate_to_agent` rechaza una delegación que
   pide persistir en Avril Data si el workspace no tiene ninguna colección, para
   no descubrir datos sin destino.
@@ -107,5 +108,8 @@ modelo/herramientas actuales.
 - El presupuesto del padre puede consumir de más en el primer turno por la
   exención de la primera inferencia; el guard de misión agotada evita seguir,
   pero no recupera el exceso.
+- Las últimas iteraciones de navegador crearon misiones de 60k (el input editable
+  no siempre quedó en 250k) y no llegaron a delegación; la evidencia principal
+  del recorrido completo es la sesión `m979jtv…` con 250k y run real.
 - `chat:ui:check` quedó **17/17** en la última ejecución; el fallo de borradores
   registrado antes no se reprodujo.
