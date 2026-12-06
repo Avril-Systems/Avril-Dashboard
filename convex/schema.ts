@@ -1087,6 +1087,10 @@ export default defineSchema({
     sessionId: v.optional(v.id('orchestrationSessions')),
     /** Tarea operativa a la que pertenece esta ejecución (I06/I07). */
     taskId: v.optional(v.id('tasks')),
+    /** Misión que autoriza el gasto de inferencia de esta actividad (O1). */
+    missionId: v.optional(v.id('agentMissions')),
+    /** Reserva de presupuesto viva mientras la actividad usa inferencia (O1). */
+    budgetReservedTokens: v.optional(v.number()),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
     .index("by_activity", ["activityId"])

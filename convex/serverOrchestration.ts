@@ -854,6 +854,10 @@ function publicActivity(
     leaseExpiresAt?: number;
     attempt?: number;
     taskId?: string;
+    organizationId?: string;
+    sessionId?: string;
+    missionId?: string;
+    budgetReservedTokens?: number;
   },
   includeResult: boolean
 ) {
@@ -868,6 +872,10 @@ function publicActivity(
     title: row.title,
     input: row.input,
     ...(row.taskId ? { taskId: row.taskId } : {}),
+    ...(row.organizationId ? { organizationId: row.organizationId } : {}),
+    ...(row.sessionId ? { sessionId: row.sessionId } : {}),
+    ...(row.missionId ? { missionId: row.missionId } : {}),
+    ...(row.budgetReservedTokens !== undefined ? { budgetReservedTokens: row.budgetReservedTokens } : {}),
     status: row.status,
     summary: resultSummaryOf(result),
     ...(includeResult
@@ -905,6 +913,7 @@ export const assignHarnessActivity = mutation({
     organizationId: v.optional(v.id('organizations')),
     sessionId: v.optional(v.id('orchestrationSessions')),
     taskId: v.optional(v.id('tasks')),
+    missionId: v.optional(v.id('agentMissions')),
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
@@ -922,6 +931,26 @@ export const assignHarnessActivity = mutation({
       }
       if (args.sessionId && task.sessionId && String(task.sessionId) !== String(args.sessionId)) {
         throw new Error('La tarea no pertenece a la sesión.');
+      }
+    }
+
+    // O1: la actividad de descubrimiento hereda la misión activa de la sesión.
+    let missionId = args.missionId;
+    if (!missionId && args.sessionId && args.activity === 'discover_prospects') {
+      const active = await ctx.db
+        .query('agentMissions')
+        .withIndex('by_session_status', (q) => q.eq('sessionId', args.sessionId!).eq('status', 'active'))
+        .first();
+      if (active) missionId = active._id;
+    }
+    if (missionId) {
+      const mission = await ctx.db.get(missionId);
+      if (!mission) throw new Error('Misión no encontrada.');
+      if (!args.organizationId || String(mission.organizationId) !== String(args.organizationId)) {
+        throw new Error('La misión no pertenece a la organización.');
+      }
+      if (args.sessionId && String(mission.sessionId) !== String(args.sessionId)) {
+        throw new Error('La misión no pertenece a la sesión.');
       }
     }
 
@@ -958,6 +987,7 @@ export const assignHarnessActivity = mutation({
       ...(args.organizationId ? { organizationId: args.organizationId } : {}),
       ...(args.sessionId ? { sessionId: args.sessionId } : {}),
       ...(args.taskId ? { taskId: args.taskId } : {}),
+      ...(missionId ? { missionId } : {}),
     });
 
     await ctx.db.insert("orchestratorEvents", {
@@ -973,6 +1003,7 @@ export const assignHarnessActivity = mutation({
         title,
         input: args.input ?? {},
         ...(args.taskId ? { taskId: args.taskId } : {}),
+        ...(missionId ? { missionId } : {}),
         isMock: false,
       },
       ack: true,

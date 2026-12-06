@@ -353,3 +353,170 @@ export const settleAgentMissionDelegationServer = mutation({
     };
   },
 });
+
+/**
+ * O1 — reserva atómica de presupuesto para una actividad que usa inferencia
+ * fuera de un chat delegado. La reserva vive en `harnessActivities` y se
+ * refleja en `agentMissions.reservedTokens`; el adaptador la liquida al cerrar
+ * cada llamada. No crea tablas nuevas.
+ */
+export const reserveAgentMissionActivityServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    activityId: v.string(),
+    missionId: v.id('agentMissions'),
+    estimatedTokens: v.number(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const mission = await ctx.db.get(args.missionId);
+    if (!mission) throw new Error('mission_not_found');
+    const activity = await ctx.db
+      .query('harnessActivities')
+      .withIndex('by_activity', (q) => q.eq('activityId', args.activityId))
+      .first();
+    if (!activity) throw new Error('activity_not_found');
+    if (
+      String(activity.organizationId) !== String(mission.organizationId) ||
+      String(activity.sessionId) !== String(mission.sessionId)
+    ) {
+      throw new Error('activity_mission_scope_mismatch');
+    }
+
+    const already = activity.budgetReservedTokens ?? 0;
+    if (already > 0) {
+      return { reserved: already, idempotent: true, blocked: null, mission: missionPublic(mission) };
+    }
+    if (mission.status !== 'active') {
+      return { reserved: 0, idempotent: false, blocked: `mission_${mission.status}`, mission: missionPublic(mission) };
+    }
+
+    const estimated = Math.max(1, Math.trunc(args.estimatedTokens));
+    const available =
+      mission.authorizedBudgetTokens -
+      mission.consumedInputTokens -
+      mission.consumedOutputTokens -
+      mission.reservedTokens;
+    if (available < estimated) {
+      return {
+        reserved: 0,
+        idempotent: false,
+        blocked: 'mission_budget_exhausted',
+        available: Math.max(0, available),
+        requested: estimated,
+        mission: missionPublic(mission),
+      };
+    }
+
+    const now = new Date().toISOString();
+    await ctx.db.patch(activity._id, { budgetReservedTokens: estimated, updatedAt: now });
+    await ctx.db.patch(mission._id, { reservedTokens: mission.reservedTokens + estimated, updatedAt: now });
+    return {
+      reserved: estimated,
+      idempotent: false,
+      blocked: null,
+      available: Math.max(0, available - estimated),
+      mission: missionPublic({ ...mission, reservedTokens: mission.reservedTokens + estimated }),
+    };
+  },
+});
+
+/** Liquida la reserva de una actividad con el consumo real de una llamada. */
+export const settleAgentMissionActivityServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    activityId: v.string(),
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    costUsd: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const activity = await ctx.db
+      .query('harnessActivities')
+      .withIndex('by_activity', (q) => q.eq('activityId', args.activityId))
+      .first();
+    if (!activity) throw new Error('activity_not_found');
+    if (!activity.missionId) return { settled: false, reason: 'activity_without_mission' as const };
+    const mission = await ctx.db.get(activity.missionId);
+    if (!mission) throw new Error('mission_not_found');
+
+    const turnId = `activity:${args.activityId}`;
+    const existing = await ctx.db
+      .query('agentMissionUsage')
+      .withIndex('by_mission_turn', (q) => q.eq('missionId', activity.missionId!).eq('turnId', turnId))
+      .first();
+    const release = activity.budgetReservedTokens ?? 0;
+    if (existing) {
+      if (release > 0) {
+        await ctx.db.patch(activity._id, { budgetReservedTokens: 0, updatedAt: new Date().toISOString() });
+        await ctx.db.patch(mission._id, {
+          reservedTokens: Math.max(0, mission.reservedTokens - release),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return { settled: true, idempotent: true, mission: missionPublic(await ctx.db.get(mission._id)) };
+    }
+
+    const input = Math.max(0, Math.trunc(args.inputTokens));
+    const output = Math.max(0, Math.trunc(args.outputTokens));
+    const now = new Date().toISOString();
+    await ctx.db.insert('agentMissionUsage', {
+      missionId: activity.missionId,
+      organizationId: mission.organizationId,
+      sessionId: mission.sessionId,
+      turnId,
+      agentKey: activity.agentKey ?? activity.harnessType,
+      kind: 'activity_inference',
+      inputTokens: input,
+      outputTokens: output,
+      costUsd: Number.isFinite(args.costUsd) && Number(args.costUsd) > 0 ? Number(args.costUsd) : 0,
+      createdAt: now,
+    });
+
+    const consumedInput = mission.consumedInputTokens + input;
+    const consumedOutput = mission.consumedOutputTokens + output;
+    const consumed = consumedInput + consumedOutput;
+    await ctx.db.patch(activity._id, { budgetReservedTokens: 0, updatedAt: now });
+    await ctx.db.patch(mission._id, {
+      consumedInputTokens: consumedInput,
+      consumedOutputTokens: consumedOutput,
+      reservedTokens: Math.max(0, mission.reservedTokens - release),
+      status: mission.status === 'active' && consumed >= mission.authorizedBudgetTokens ? 'exhausted' : mission.status,
+      updatedAt: now,
+    });
+    return {
+      settled: true,
+      idempotent: false,
+      inputTokens: input,
+      outputTokens: output,
+      mission: missionPublic(await ctx.db.get(mission._id)),
+    };
+  },
+});
+
+/** Libera una reserva que no llegó a consumirse (fallo o cancelación). */
+export const releaseAgentMissionActivityServer = mutation({
+  args: { serverSecret: v.string(), activityId: v.string() },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const activity = await ctx.db
+      .query('harnessActivities')
+      .withIndex('by_activity', (q) => q.eq('activityId', args.activityId))
+      .first();
+    if (!activity) throw new Error('activity_not_found');
+    const release = activity.budgetReservedTokens ?? 0;
+    if (release <= 0) return { released: 0 };
+    await ctx.db.patch(activity._id, { budgetReservedTokens: 0, updatedAt: new Date().toISOString() });
+    if (activity.missionId) {
+      const mission = await ctx.db.get(activity.missionId);
+      if (mission) {
+        await ctx.db.patch(mission._id, {
+          reservedTokens: Math.max(0, mission.reservedTokens - release),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+    return { released: release };
+  },
+});
