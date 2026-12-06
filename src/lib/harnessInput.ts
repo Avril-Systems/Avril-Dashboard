@@ -217,6 +217,34 @@ export function normalizeActivityInput(
         input: { ...(queries.length ? { queries } : {}), maxCandidates },
       };
     }
+    case 'discover_prospects': {
+      const objective = text(raw.objective);
+      if (objective.length < 10) throw new HarnessInputError('Describe el objetivo de búsqueda (mínimo 10 caracteres).');
+      if (objective.length > 2_000) throw new HarnessInputError('El objetivo no puede superar 2.000 caracteres.');
+      const icp = text(raw.icp).slice(0, 4_000);
+      const entityTypeRaw = text(raw.entityType) || 'person';
+      if (entityTypeRaw !== 'person' && entityTypeRaw !== 'organization' && entityTypeRaw !== 'auto') {
+        throw new HarnessInputError('entityType debe ser person, organization o auto.');
+      }
+      const collectionKey = text(raw.collectionKey);
+      if (!/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(collectionKey)) {
+        throw new HarnessInputError('collectionKey debe ser una clave válida de Avril Data (letras, números, guion o guion bajo).');
+      }
+      const sourceKey = text(raw.sourceKey).slice(0, 80);
+      return {
+        harnessType,
+        input: {
+          objective,
+          entityType: entityTypeRaw,
+          ...(icp ? { icp } : {}),
+          quantity: clampInt(raw.quantity, 1, 10, 3),
+          collectionKey,
+          ...(sourceKey ? { sourceKey } : {}),
+          maxSearches: clampInt(raw.maxSearches, 1, 5, 5),
+          maxCandidates: clampInt(raw.maxCandidates, 1, 20, 20),
+        },
+      };
+    }
     case 'account_qualification': {
       const targetsRaw = splitList(raw.targets, 20, 300, /[\n]+/);
       if (!targetsRaw.length) throw new HarnessInputError('Añade al menos un dominio o URL para calificar.');

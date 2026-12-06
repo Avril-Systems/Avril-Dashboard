@@ -13,11 +13,11 @@ import { ACTIVITY_ADAPTERS } from './harness-activity-adapters.mjs';
 import { HarnessInputError, normalizeActivityInput } from '../src/lib/harnessInput.ts';
 import { extractHtmlSignals } from './harness-adapters.mjs';
 
-test('catálogo: 4 arneses, 8 actividades (original + adicional) y campos declarados', () => {
+test('catálogo: 4 arneses, 9 actividades (original + adicional) y campos declarados', () => {
   assert.equal(HARNESS_TYPES.length, 4);
   const all = HARNESS_TYPES.flatMap((h) => HARNESS_CATALOG[h].activities);
-  assert.equal(all.length, 8);
-  assert.equal(new Set(all.map((a) => a.key)).size, 8);
+  assert.equal(all.length, 9);
+  assert.equal(new Set(all.map((a) => a.key)).size, 9);
   for (const harness of HARNESS_TYPES) {
     const def = HARNESS_CATALOG[harness];
     assert.ok(def.label);

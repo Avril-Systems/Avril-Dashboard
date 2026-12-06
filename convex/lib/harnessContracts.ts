@@ -281,11 +281,11 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
       'Comprar bases de datos o scrapear fuentes no públicas.',
     ],
     domains: [
-      { id: 'discovery', label: 'Descubrimiento de audiencia', description: 'Encontrar candidatos con señales.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original'], capabilities: ['github_discovery', 'github_discovery_original'] },
-      { id: 'verification', label: 'Verificación', description: 'Comprobar actividad y señales reales.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original'], capabilities: ['github_discovery'] },
-      { id: 'prioritization', label: 'Priorización', description: 'Ordenar por encaje y evidencia.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original'], capabilities: ['github_discovery'] },
+      { id: 'discovery', label: 'Descubrimiento de audiencia', description: 'Encontrar candidatos con señales.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original', 'discover_prospects'], capabilities: ['github_discovery', 'github_discovery_original', 'discover_prospects'] },
+      { id: 'verification', label: 'Verificación', description: 'Comprobar actividad y señales reales.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original', 'discover_prospects'], capabilities: ['github_discovery', 'discover_prospects'] },
+      { id: 'prioritization', label: 'Priorización', description: 'Ordenar por encaje y evidencia.', implemented: 'full', activities: ['github_discovery', 'github_discovery_original', 'discover_prospects'], capabilities: ['github_discovery', 'discover_prospects'] },
       { id: 'outreach', label: 'Secuencias de outreach', description: 'Mensajes y seguimiento.', implemented: 'none', activities: [], capabilities: ['email_sequencer'] },
-      { id: 'crm', label: 'CRM interno', description: 'Registrar candidatos y estados en Avril Data.', implemented: 'partial', activities: [], capabilities: ['crm'] },
+      { id: 'crm', label: 'CRM interno', description: 'Registrar candidatos y estados en Avril Data.', implemented: 'partial', activities: ['discover_prospects'], capabilities: ['crm'] },
       { id: 'sources', label: 'Otras fuentes', description: 'LinkedIn, directorios y comunidades.', implemented: 'none', activities: [], capabilities: ['linkedin', 'community_search'] },
     ],
     knowledge: [
@@ -295,6 +295,7 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
     capabilities: [
       { key: 'github_discovery', label: 'Descubrimiento GitHub', kind: 'activity', status: 'implemented', purpose: 'Búsqueda y verificación de perfiles.', activities: ['github_discovery'] },
       { key: 'github_discovery_original', label: 'Prospección original', kind: 'activity', status: 'implemented', purpose: 'Pipeline original con 7 búsquedas.', activities: ['github_discovery_original'] },
+      { key: 'discover_prospects', label: 'Descubrimiento general', kind: 'activity', status: 'implemented', purpose: 'Buscar, verificar y persistir prospectos con una fuente habilitada.', activities: ['discover_prospects'] },
       { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Leer perfiles o páginas públicas.' },
       { key: 'linkedin', label: 'LinkedIn', kind: 'integration', status: 'not_connected', purpose: 'Descubrir perfiles profesionales.' },
       { key: 'crm', label: 'CRM (Avril Data)', kind: 'extension', status: 'implemented', purpose: 'Registrar candidatos y estados en las colecciones del workspace.' },
@@ -304,6 +305,12 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
     inputs: [
       { key: 'queries', label: 'Búsquedas', purpose: 'Términos de GitHub.', source: 'default', defaultLabel: 'búsquedas por defecto del arnés', defaultIsSynthetic: false },
       { key: 'maxCandidates', label: 'Máximo de candidatos', purpose: 'Tope de verificación.', source: 'default', defaultLabel: '20 candidatos', defaultIsSynthetic: false },
+      { key: 'objective', label: 'Objetivo de búsqueda', purpose: 'Qué personas u organizaciones se buscan.', source: 'human' },
+      { key: 'icp', label: 'Criterios de encaje', purpose: 'Criterios positivos y negativos.', source: 'human' },
+      { key: 'entityType', label: 'Tipo de entidad', purpose: 'Persona u organización.', source: 'human' },
+      { key: 'quantity', label: 'Registros nuevos objetivo', purpose: 'Tope de persistencia.', source: 'human' },
+      { key: 'collectionKey', label: 'Colección destino', purpose: 'Destino en Avril Data.', source: 'human' },
+      { key: 'sourceKey', label: 'Fuente de búsqueda', purpose: 'Capacidad habilitada preferida.', source: 'human' },
     ],
     outputs: [
       { key: 'verified_profiles', label: 'Perfiles verificados', description: 'Candidatos con evidencia y prioridad.' },
@@ -315,8 +322,20 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
       'No inventa perfiles, handles ni actividad.',
       'Sin GITHUB_TOKEN el límite de API es bajo; no es bloqueante.',
       'Los defaults de búsqueda no sustituyen el ICP del Blueprint.',
+      'El descubrimiento general solo escribe en la colección autorizada y exige evidencia textual.',
     ],
     activities: [
+      {
+        activity: 'discover_prospects',
+        label: 'Descubrimiento general',
+        purpose: 'Buscar, verificar y persistir prospectos con una fuente habilitada.',
+        knowledge: ['ideal_customer', 'value_proposition'],
+        capabilities: ['discover_prospects'],
+        inputs: ['objective', 'icp', 'entityType', 'quantity', 'collectionKey', 'sourceKey', 'maxCandidates'],
+        configs: [],
+        supportsDefaults: false,
+        defaultDataLabel: 'sin defaults: objetivo y colección son humanos',
+      },
       {
         activity: 'github_discovery',
         label: 'Descubrimiento rápido',
@@ -339,6 +358,14 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
       },
     ],
     dynamicRules: [
+      {
+        id: 'general_discovery',
+        label: 'Prospectos / búsqueda general',
+        whenAny: ['prospecto', 'prospectos', 'allowlist', 'busca', 'buscar', 'descubrir'],
+        activities: ['discover_prospects'],
+        addsKnowledge: ['ideal_customer'],
+        addsInputs: ['objective', 'collectionKey'],
+      },
       {
         id: 'lead_discovery',
         label: 'Leads / perfiles / GitHub',
