@@ -203,7 +203,7 @@ function normalizeFieldValue(field, value) {
  * Valida una propuesta del LLM contra el esquema real de la colección.
  * Rechaza evidencia que no exista en las fuentes leídas.
  */
-export function validateCandidate({ raw, collection, candidatesByUrl, fetchedText }) {
+export function validateCandidate({ raw, collection, candidatesByUrl, fetchedText, defaults = {} }) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'invalid_shape' };
   const sourceUrl = safeCanonicalUrl(raw.sourceUrl ?? raw.source_url ?? raw.url);
   if (!sourceUrl || !candidatesByUrl.has(sourceUrl)) return { ok: false, reason: 'source_url_not_in_results' };
@@ -239,6 +239,14 @@ export function validateCandidate({ raw, collection, candidatesByUrl, fetchedTex
 
   const evidenceField = fields.find((field) => field.key === 'evidence' || field.key === 'evidencia');
   if (evidenceField && !normalized[evidenceField.key]) normalized[evidenceField.key] = evidence;
+
+  // Procedencia y defaults deterministas del servidor: nunca inventan identidad.
+  for (const [key, value] of Object.entries(defaults)) {
+    const field = fieldByKey.get(key);
+    if (!field || value === undefined || value === null || value === '') continue;
+    const parsed = normalizeFieldValue(field, value);
+    if (parsed.ok && (normalized[key] === undefined || normalized[key] === '')) normalized[key] = parsed.value;
+  }
 
   for (const field of fields) {
     if (!field.required) continue;
@@ -507,6 +515,15 @@ export async function runDiscoverProspects(input, ctx) {
     });
     if (!llm.ok) {
       ctx.log(`inferencia falló: ${llm.code} · ${String(llm.message).slice(0, 200)}`);
+      if (llm.usage && reserved > 0) {
+        try {
+          await settleBudget(ctx, llm.usage);
+          settled = true;
+          ctx.log(`usage de fallo liquidado · ${JSON.stringify(llm.usage)}`);
+        } catch (settleError) {
+          ctx.log(`no se pudo liquidar el usage de fallo: ${settleError.message}`);
+        }
+      }
       throw new Error(`inference_failed:${llm.code}:${llm.message}`);
     }
     ctx.log(`inferencia ok · ${String(llm.text).length} chars · ${JSON.stringify(llm.usage ?? null)}`);
@@ -529,6 +546,19 @@ export async function runDiscoverProspects(input, ctx) {
         collection,
         candidatesByUrl,
         fetchedText,
+        defaults: {
+          ...(collection.fields?.some((field) => field.key === 'agent_key') ? { agent_key: agentKey } : {}),
+          ...(collection.fields?.some((field) => field.key === 'activity_id') ? { activity_id: ctx.activityId } : {}),
+          ...(collection.fields?.some((field) => field.key === 'source_query')
+            ? { source_query: `${objective}${input?.icp ? ` | ${input.icp}` : ''}`.slice(0, 2_000) }
+            : {}),
+          ...(collection.fields?.some((field) => field.key === 'captured_at')
+            ? { captured_at: new Date().toISOString() }
+            : {}),
+          ...(collection.fields?.some((field) => field.key === 'qualification')
+            ? { qualification: 'qualified' }
+            : {}),
+        },
       });
       if (!validation.ok) {
         rejected.push({ sourceUrl: raw?.sourceUrl ?? null, reason: validation.reason });

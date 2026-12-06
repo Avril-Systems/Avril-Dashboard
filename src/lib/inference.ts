@@ -70,6 +70,8 @@ export type InferenceResult =
       code: 'INFERENCE_TIMEOUT' | 'INFERENCE_ERROR';
       message: string;
       retryable: boolean;
+      /** Uso real cuando el proveedor respondió pero sin texto útil. */
+      usage?: InferenceUsage;
     };
 
 export function readInferenceConfig(): InferenceConfigResult {
@@ -326,6 +328,7 @@ export async function callOpenAICompatible(input: {
       code: 'INFERENCE_ERROR',
       message: 'Inference no devolvió texto de respuesta.',
       retryable: true,
+      usage: extractUsage(data),
     };
   } catch (err) {
     const aborted = err instanceof Error && err.name === 'AbortError';

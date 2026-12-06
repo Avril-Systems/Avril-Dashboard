@@ -71,7 +71,8 @@
     "genui:copy:check": "node --test script/genui-copy-check.mjs",
     "genui:copy:ui:check": "node script/genui-copy-ui-check.mjs",
     "c4:marketing:smoke": "node script/c4-marketing-smoke.mjs",
-    "prospects:check": "node --test script/prospects-adapter-check.mjs"
+    "prospects:check": "node --test script/prospects-adapter-check.mjs",
+    "inference:usage:check": "node --test script/inference-usage-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",
