@@ -63,7 +63,8 @@
     "delegation:live:check": "node script/delegation-live-check.mjs",
     "turn:closing:check": "node --test script/turn-closing-check.mjs",
     "orchestrator:delegation:check": "node script/orchestrator-delegation-check.mjs",
-    "s4:certify": "node script/s4-certification.mjs"
+    "s4:certify": "node script/s4-certification.mjs",
+    "chat:ux:cat:check": "node --test script/chat-ux-catalog-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",
