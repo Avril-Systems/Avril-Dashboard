@@ -112,9 +112,6 @@ async function main() {
   });
   assert.equal(turn.status, 200, `turno: ${JSON.stringify(turn.body).slice(0, 240)}`);
   const blocks = turn.body?.genui?.blocks ?? [];
-  console.log('reply:', String(turn.body?.reply ?? '').slice(0, 1200));
-  console.log('toolCalls:', JSON.stringify(turn.body?.toolCalls ?? []));
-  console.log('blockTypes:', JSON.stringify(blocks.map((b) => b.type)));
   const approval = blocks.find((block) => block.type === 'approval');
   assert.ok(approval, `no se propuso una acción: ${JSON.stringify(blocks.map((b) => b.type))}`);
   console.log(`PASS  Acción propuesta: ${approval.props.tool}`);
@@ -129,7 +126,6 @@ async function main() {
         confirmProposalId: approval.props.proposalId,
       }),
     });
-    console.log('confirmed body:', JSON.stringify(confirmed.body).slice(0, 1200));
     assert.equal(confirmed.status, 200, `confirmar colección: ${JSON.stringify(confirmed.body).slice(0, 300)}`);
     assert.equal(confirmed.body?.continuation?.ok, true, 'no hubo continuación automática tras la colección');
     const createdCollections = await collections(ctx);

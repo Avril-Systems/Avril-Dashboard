@@ -17,6 +17,7 @@ import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
 import { ArrowDown, AtSign, Check, Copy, FileText, Image as ImageIcon, Mic, Paperclip, Send, Smile, Square, X } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { GeneratedBlocks } from '@/components/generative/generated-blocks';
+import { genUiToPlainText } from '@/src/modules/generativeUi/copyText';
 import { GenUiActionsProvider } from '@/components/generative/actions-context';
 import { buildTeamContinuationMessage } from '@/src/lib/activateNativeAgents';
 import { cn } from '@/lib/utils';
@@ -1164,7 +1165,11 @@ export default function OfficeAgentChat({
                         {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                       <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <CopyButton text={message.content} />
+                        <CopyButton
+                          text={[message.content, genUiToPlainText(message.meta?.genui)]
+                            .filter(Boolean)
+                            .join('\n\n')}
+                        />
                       </span>
                     </div>
                     {!isHuman && message.meta && !message.meta.internalCommunication && (

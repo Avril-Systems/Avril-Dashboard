@@ -67,7 +67,10 @@
     "chat:ux:cat:check": "node --test script/chat-ux-catalog-check.mjs",
     "chat:team:check": "node script/chat-team-activation-check.mjs",
     "chat:mission:check": "node script/chat-mission-check.mjs",
-    "chat:continuity:check": "node script/chat-continuity-check.mjs"
+    "chat:continuity:check": "node script/chat-continuity-check.mjs",
+    "genui:copy:check": "node --test script/genui-copy-check.mjs",
+    "genui:copy:ui:check": "node script/genui-copy-ui-check.mjs",
+    "c4:marketing:smoke": "node script/c4-marketing-smoke.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",

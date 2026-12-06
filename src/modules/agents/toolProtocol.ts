@@ -60,7 +60,16 @@ export function parseToolCall(rawText: string): ParseToolResult {
   if (argsRaw !== null && (typeof argsRaw !== 'object' || Array.isArray(argsRaw))) {
     return invalid('"arguments" debe ser un objeto JSON.');
   }
-  const args = (argsRaw ?? {}) as Record<string, unknown>;
+  let args = (argsRaw ?? {}) as Record<string, unknown>;
+  // Compatibilidad: algunos modelos anidan `{"arguments":{...}}` dentro de arguments.
+  if (
+    Object.keys(args).length === 1 &&
+    args.arguments &&
+    typeof args.arguments === 'object' &&
+    !Array.isArray(args.arguments)
+  ) {
+    args = args.arguments as Record<string, unknown>;
+  }
 
   for (const arg of def.args) {
     const value = args[arg.name];
@@ -130,6 +139,30 @@ export function describeToolProposal(call: ToolCall): string {
     case 'set_my_intention': {
       const body = typeof args.body === 'string' ? args.body.trim() : '';
       return `Actualizar mi intención: ${body || '(vacía)'}`;
+    }
+    case 'propose_mission': {
+      const title = typeof args.title === 'string' ? args.title.trim() : '';
+      const objective = typeof args.objective === 'string' ? args.objective.trim() : '';
+      const criteria = Array.isArray(args.successCriteria)
+        ? args.successCriteria.filter((entry): entry is string => typeof entry === 'string').slice(0, 4)
+        : [];
+      const budget = Number(args.authorizedBudgetTokens);
+      const authorizations = Array.isArray(args.authorizations)
+        ? args.authorizations.filter((entry): entry is string => typeof entry === 'string').slice(0, 4)
+        : [];
+      const restrictions = Array.isArray(args.restrictions)
+        ? args.restrictions.filter((entry): entry is string => typeof entry === 'string').slice(0, 4)
+        : [];
+      return [
+        `Crear misión «${title || 'sin título'}» y autorizar ${Number.isFinite(budget) ? budget.toLocaleString() : '?'} tokens.`,
+        objective ? `- Objetivo: ${objective.slice(0, 500)}` : '',
+        criteria.length ? `- Criterios: ${criteria.join(' · ')}` : '',
+        authorizations.length ? `- Autorizaciones: ${authorizations.join(' · ')}` : '',
+        restrictions.length ? `- Restricciones: ${restrictions.join(' · ')}` : '',
+        'La misión NO existe hasta que confirmes esta tarjeta.',
+      ]
+        .filter(Boolean)
+        .join('\n');
     }
     case 'data_create_collection': {
       const key = typeof args.key === 'string' ? args.key : '?';

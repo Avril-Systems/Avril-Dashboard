@@ -7,6 +7,7 @@
  */
 import {
   GENUI_MAX_BLOCKS,
+  teamPickerPropsSchema,
   GENUI_MAX_BYTES,
   approvalPropsSchema,
   genUiByteLength,
@@ -53,17 +54,39 @@ function uniqueApprovalId(blocks: GenUiBlock[]): string {
 export function buildTurnGenUi(input: {
   blocks: GenUiModelBlock[];
   proposal?: TurnProposalForUi | null;
+  /** C4 — tarjeta de equipo inyectada por estado cuando el modelo no la emitió. */
+  teamPicker?: {
+    title: string;
+    subtitle?: string;
+    options: Array<{ key: 'support' | 'b2b' | 'prospecting' | 'marketing'; name: string; reason?: string; recommended?: boolean }>;
+  } | null;
   rejected?: number;
 }): { doc: GenUiDocument | null; rejected: number } {
   const blocks: GenUiBlock[] = [...input.blocks];
   let rejected = input.rejected ?? 0;
 
-  // La aprobación nunca se descarta por el tope: si hay propuesta, ocupa uno de
-  // los 6 huecos y se recortan bloques del modelo antes de inyectarla.
-  const modelLimit = input.proposal ? GENUI_MAX_BLOCKS - 1 : GENUI_MAX_BLOCKS;
+  // Las tarjetas inyectadas por el servidor no se descartan por el tope.
+  const reserved = (input.proposal ? 1 : 0) + (input.teamPicker ? 1 : 0);
+  const modelLimit = Math.max(0, GENUI_MAX_BLOCKS - reserved);
   while (blocks.length > modelLimit) {
     blocks.pop();
     rejected += 1;
+  }
+
+  if (input.teamPicker) {
+    const parsedPicker = teamPickerPropsSchema.safeParse(input.teamPicker);
+    if (parsedPicker.success) {
+      const idBase = 'equipo';
+      let id = idBase;
+      let index = 1;
+      while (blocks.some((block) => block.id === id)) {
+        id = `${idBase}_${index}`;
+        index += 1;
+      }
+      blocks.push({ id, type: 'team_picker', props: parsedPicker.data });
+    } else {
+      rejected += 1;
+    }
   }
 
   if (input.proposal) {

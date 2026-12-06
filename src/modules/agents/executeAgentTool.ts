@@ -1832,6 +1832,25 @@ export async function executeConfirmedAgentTool(
           call.args.context && typeof call.args.context === 'object' && !Array.isArray(call.args.context)
             ? (call.args.context as Record<string, unknown>)
             : {};
+        /**
+         * C4 — si el objetivo pide persistir en Avril Data, la colección debe
+         * existir antes de delegar. Evita runs que descubren datos y luego no
+         * tienen dónde escribirlos.
+         */
+        const requiresDataPersistence = /data|colecci[oó]n|registr|guardar|persist|allowlist/i.test(
+          `${objective} ${JSON.stringify(contextCapsule)}`,
+        );
+        if (requiresDataPersistence && context.organizationId) {
+          const collections = await listCollections(context.organizationId);
+          if (!collections.length) {
+            return {
+              tool: call.tool,
+              ok: false,
+              error:
+                'collection_required: el objetivo pide persistir resultados en Avril Data, pero el workspace no tiene ninguna colección. Proponé y confirmá `data_create_collection` (con dedup) antes de delegar.',
+            };
+          }
+        }
         const delegation = await createAgentDelegation({
           organizationId: context.organizationId,
           sessionId: context.sessionId,

@@ -54,13 +54,13 @@ import type {
 import { resolveAgentIdentity, resolveExternalSeatRef } from '@/src/modules/agents/agentPersonas';
 import type { ResolvedAgentIdentity } from '@/src/modules/agents/agentPersonas';
 import { callAgentRouter } from '@/src/lib/agentRouter';
-import { listSessionExtensions } from '@/src/lib/swarmyServer';
+import { getHarnessActivityResult, listSessionExtensions } from '@/src/lib/swarmyServer';
 import {
   getAgentTool,
   isToolAllowedForAgent,
   toolsForAgent,
 } from '@/src/modules/agents/toolCatalog';
-import { isActivityForHarness } from '@/convex/lib/harnessActivities';
+import { isActivityForHarness, isReadOnlyActivity } from '@/convex/lib/harnessActivities';
 import { buildTurnMeta } from '@/src/modules/agents/turnMeta';
 import { selectRelevantLessons } from '@/src/modules/metacognition/lessons';
 import type { AgentToolDef } from '@/src/modules/agents/toolCatalog';
@@ -86,6 +86,8 @@ import {
 } from '@/src/lib/checkpointServer';
 import { readMemoryConfig } from '@/src/modules/memory/config';
 import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
+import { listAgentDelegations } from '@/src/lib/delegationServer';
+import { listCollections } from '@/src/lib/dataServer';
 import {
   appendCommunicationEvent,
   createAgentMessage,
@@ -114,6 +116,8 @@ import { extractDraftFromArchitectPayload } from '@/src/modules/avril/extractDra
 import { extractGenUi, hasGenUiFence, stripGenUiBlocks } from '@/src/modules/generativeUi/protocol';
 import { buildTurnGenUi, canDecideProposals } from '@/src/modules/generativeUi/turn';
 import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
+import { recommendHarnesses } from '@/src/modules/team/recommendation';
+import { HARNESS_CATALOG } from '@/convex/lib/harnessActivities';
 import type { GenUiModelBlock } from '@/src/modules/generativeUi/schema';
 import { isFolderAgentBriefMessage } from '@/src/lib/orchestrationSwarmGuardrails';
 
@@ -264,6 +268,24 @@ function buildMockAgentReply(
     '',
     'Esto valida identidad, hilo por agente y persistencia. No valida Venice ni el bridge.',
   ].join('\n');
+}
+
+/**
+ * C4 — algunos modelos envuelven los argumentos nativos como
+ * `{"arguments":{...}}`. Se acepta la forma canónica sin relajar la validación
+ * del contenido real.
+ */
+function unwrapNativeArgs(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length === 1 && keys[0] === 'arguments') {
+    const nested = record.arguments;
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      return nested as Record<string, unknown>;
+    }
+  }
+  return record;
 }
 
 function isContinuationMessage(message: string): boolean {
@@ -1102,6 +1124,10 @@ export async function POST(req: Request): Promise<NextResponse> {
     const mode: PromptMode = agentTarget ? 'agent' : 'architect';
     /** C3 — turno de continuación disparado por una propuesta confirmada. */
     const postApprovalContinuation = message.startsWith('[Sistema · propuesta confirmada]');
+    /** C4 — el usuario pidió misión/presupuesto explícitamente. */
+    const wantsMissionProposal = /misi[oó]n|presupuesto|piloto/i.test(message);
+    /** C4 — continuación automática tras activar equipo desde el chat. */
+    const teamContinuation = message.startsWith('Equipo activo:');
 
     let chatId: string;
     let systemPrompt: string;
@@ -1627,6 +1653,22 @@ export async function POST(req: Request): Promise<NextResponse> {
       });
     }
 
+    /**
+     * C4 — una misión agotada/pausada/cancelada no financia nuevos turnos del
+     * padre. El run hijo conserva su reserva (body.delegationId); el resto debe
+     * ampliar/reanudar la misión o trabajar sin ella.
+     */
+    if (
+      mission &&
+      !body.delegationId &&
+      (mission.status !== 'active' || mission.availableTokens <= 0)
+    ) {
+      return errorResponse(
+        409,
+        'BAD_REQUEST',
+        `La misión «${mission.title}» no tiene saldo autorizado (estado ${mission.status}, disponible ${mission.availableTokens}). Ampliá o reanudá la misión en Team antes de continuar.`
+      );
+    }
     const baseMemoryConfig = readMemoryConfig();
     const delegatedBudget = Number(body.delegationBudgetTokens);
     const missionBudgetCap =
@@ -2235,6 +2277,8 @@ export async function POST(req: Request): Promise<NextResponse> {
       let completionGuardAttempts = 0;
       /** C3 — evita que la continuación cierre sin presentar la siguiente acción. */
       let postApprovalGuardAttempts = 0;
+      let initialMissionGuardAttempts = 0;
+      let nextActionGuardAttempts = 0;
       const rawExpectedWrites = delegationCapsule?.escrituras_minimas;
       const capsuleWrites = Array.isArray(delegationCapsule?.escrituras)
         ? delegationCapsule.escrituras.length
@@ -2307,6 +2351,39 @@ export async function POST(req: Request): Promise<NextResponse> {
         return budgetClosingText(fallback, reason);
       };
 
+      const resolveNextRequiredTool = async (): Promise<string | null> => {
+        if (!mission) return 'propose_mission';
+        const collections = await listCollections(org.organizationId).catch(() => []);
+        if (!collections.length) return 'data_create_collection';
+        const delegations = await listAgentDelegations({ sessionId: agentSessionId, limit: 1 }).catch(() => []);
+        if (!delegations.length) return 'delegate_to_agent';
+        return null;
+      };
+
+      const forceAction = async (tool: string, reason: string): Promise<'ok' | 'stop'> => {
+        loopMessages.push({
+          role: 'assistant',
+          content: currentResult.text.trim() || '[sin tool]',
+        });
+        loopMessages.push({ role: 'user', content: reason });
+        const next = await callModel(
+          { ...input, loopMessages: [...loopMessages] },
+          { kind: 'tool_followup', step, forceTool: tool },
+        );
+        if (next.ok) {
+          currentResult = next;
+          return 'ok';
+        }
+        if ('budgetStop' in next && next.budgetStop) {
+          turnStopReason = next.budgetStop;
+          turnBudget.stop(next.budgetStop);
+          agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
+          return 'stop';
+        }
+        agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el objetivo: ${next.message}`.trim();
+        return 'stop';
+      };
+
       while (true) {
         step += 1;
         const nativeCalls = Array.isArray((currentResult as { toolCalls?: unknown }).toolCalls)
@@ -2335,13 +2412,14 @@ export async function POST(req: Request): Promise<NextResponse> {
               observations.push(`[${nativeCall.name}] Tool desconocida; no se ejecutó.`);
               continue;
             }
-            const validation = validateToolArgs(def, nativeCall.args);
+            const nativeArgs = unwrapNativeArgs(nativeCall.args);
+            const validation = validateToolArgs(def, nativeArgs);
             if (!validation.ok) {
               toolErrorCount += 1;
               observations.push(toolValidationMessage(def, validation));
               continue;
             }
-            const signature = `${def.name}:${JSON.stringify(nativeCall.args)}`;
+            const signature = `${def.name}:${JSON.stringify(nativeArgs)}`;
             if (seenCalls.has(signature)) {
               observations.push(`[${def.name}] Ya se ejecutó con los mismos argumentos; se omite.`);
               continue;
@@ -2354,7 +2432,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             }
             const call = {
               tool: def.name,
-              args: nativeCall.args as Record<string, unknown>,
+              args: nativeArgs,
             };
             const outcome = await executeAgentTool(call, {
               sessionId: agentSessionId,
@@ -2477,7 +2555,8 @@ export async function POST(req: Request): Promise<NextResponse> {
             turnBudget.stop('error');
             break;
           }
-          const validation = validateToolArgs(nativeDef, nativeCall.args);
+          const nativeArgs = unwrapNativeArgs(nativeCall.args);
+          const validation = validateToolArgs(nativeDef, nativeArgs);
           if (!validation.ok) {
             checkpointModelState.lastError = {
               code: 'INVALID_ARGUMENTS',
@@ -2499,7 +2578,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             kind: 'call',
             call: {
               tool: nativeDef.name,
-              args: nativeCall.args as Record<string, unknown>,
+              args: nativeArgs,
             },
           };
         } else {
@@ -2551,6 +2630,74 @@ export async function POST(req: Request): Promise<NextResponse> {
             break;
           }
           /**
+           * C4 — guard de siguiente acción. Después de una aprobación, una
+           * activación de equipo o una petición explícita de misión, el turno
+           * no puede cerrar con texto si el estado real aún exige una acción:
+           * misión → colección → delegación.
+           */
+          if (
+            loopEnabled &&
+            (wantsMissionProposal || postApprovalContinuation || teamContinuation) &&
+            nextActionGuardAttempts < 3
+          ) {
+            nextActionGuardAttempts += 1;
+            const requiredTool = await resolveNextRequiredTool();
+            if (requiredTool) {
+              const reason =
+                requiredTool === 'propose_mission'
+                  ? '[Siguiente acción obligatoria] No hay misión activa. Ejecutá AHORA `propose_mission` con objetivo, criterios, autorizaciones, restricciones y tope concretos. No lo describas: emite la tool.'
+                  : requiredTool === 'data_create_collection'
+                    ? '[Siguiente acción obligatoria] La misión está activa pero no hay ninguna colección de datos. Ejecutá AHORA `data_create_collection` con key, nombre y campos para persistir los resultados. No lo describas: emite la tool.'
+                    : '[Siguiente acción obligatoria] La misión y la colección están listas y no hay delegación. Ejecutá AHORA `delegate_to_agent` al especialista activo con objetivo y cápsula verificable. No pidas “continúa” ni lo describas: emite la tool.';
+              if ((await forceAction(requiredTool, reason)) === 'ok') continue;
+              break;
+            }
+          }
+
+          /**
+           * C4 — el usuario pidió misión/presupuesto y el turno cerró con texto
+           * sin propuesta. Se fuerza `propose_mission` para que la tarjeta real
+           * exista; el modelo no crea nada por sí solo.
+           */
+          if (
+            loopEnabled &&
+            !mission &&
+            wantsMissionProposal &&
+            !pendingProposal &&
+            initialMissionGuardAttempts < 2
+          ) {
+            initialMissionGuardAttempts += 1;
+            loopMessages.push({
+              role: 'assistant',
+              content: currentResult.text.trim() || '[sin tool]',
+            });
+            loopMessages.push({
+              role: 'user',
+              content: [
+                '[Cierre bloqueado] El usuario pidió una misión/presupuesto y no hay misión activa.',
+                'Ejecutá AHORA `propose_mission` con objetivo, criterios, autorizaciones, restricciones y tope concretos.',
+                'No describas la propuesta ni pidas confirmación por texto: emite la tool para que el servidor cree la tarjeta.',
+              ].join(' '),
+            });
+            const next = await callModel(
+              { ...input, loopMessages: [...loopMessages] },
+              { kind: 'tool_followup', step, forceTool: 'propose_mission' },
+            );
+            if (next.ok) {
+              currentResult = next;
+              continue;
+            }
+            if ('budgetStop' in next && next.budgetStop) {
+              turnStopReason = next.budgetStop;
+              turnBudget.stop(next.budgetStop);
+              agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
+              break;
+            }
+            agentFinalText = `${lastObservation ?? ''}\n\nNo pude presentar la misión: ${next.message}`.trim();
+            break;
+          }
+
+          /**
            * C3 — si la continuación de una aprobación cierra con texto y no
            * hay misión activa, se fuerza la propuesta de misión. No se añade
            * un prompt nuevo al flujo normal: es un guard de estado.
@@ -2599,9 +2746,26 @@ export async function POST(req: Request): Promise<NextResponse> {
           break;
         }
 
-        const call = parsedCall.call;
+        const call = { ...parsedCall.call, args: unwrapNativeArgs(parsedCall.call.args) };
         const signature = `${call.tool}:${JSON.stringify(call.args)}`;
         if (seenCalls.has(signature)) {
+          /**
+           * C4 — en una continuación, repetir una consulta no debe cerrar el
+           * turno si el estado real aún exige misión/colección/delegación.
+           */
+          if (
+            loopEnabled &&
+            (wantsMissionProposal || postApprovalContinuation || teamContinuation) &&
+            nextActionGuardAttempts < 3
+          ) {
+            nextActionGuardAttempts += 1;
+            const requiredTool = await resolveNextRequiredTool();
+            if (requiredTool) {
+              const reason = `[Cierre bloqueado] Repetiste ${call.tool} con los mismos argumentos. Ejecutá AHORA ${requiredTool} con argumentos concretos; no repitas la consulta ni pidas “continúa”.`;
+              if ((await forceAction(requiredTool, reason)) === 'ok') continue;
+              break;
+            }
+          }
           /**
            * P3.3 — si el run delegado repite una consulta y aún faltan las
            * escrituras de la cápsula, se fuerza la tool de escritura en lugar
@@ -2653,6 +2817,111 @@ export async function POST(req: Request): Promise<NextResponse> {
         const callDef = getAgentTool(call.tool);
         if (!callDef || !isToolAllowedForAgent(callDef.name, harnessScope, toolScope)) {
           agentFinalText = 'Esa herramienta no está disponible para este agente.';
+          break;
+        }
+
+        /**
+         * C4 — un run delegado puede ejecutar una actividad de LECTURA ya
+         * autorizada por la cápsula/misión sin una segunda aprobación humana.
+         * Usa el worker real, espera el resultado y lo devuelve al loop. Las
+         * actividades de escritura/destructivas siguen pasando por propuesta.
+         */
+        const requestedActivityKey =
+          typeof call.args.activity === 'string' ? call.args.activity.trim() : '';
+        const capsuleActivities = Array.isArray(delegationCapsule?.actividades_autorizadas)
+          ? (delegationCapsule!.actividades_autorizadas as unknown[]).filter(
+              (entry): entry is string => typeof entry === 'string',
+            )
+          : [];
+        const activityAuthorizedByCapsule =
+          Boolean(requestedActivityKey) &&
+          (delegationCapsule?.actividad_sugerida === requestedActivityKey ||
+            capsuleActivities.includes(requestedActivityKey));
+        if (
+          body.delegationId &&
+          call.tool === 'assign_activity' &&
+          isReadOnlyActivity(requestedActivityKey) &&
+          activityAuthorizedByCapsule
+        ) {
+          if (directWriteCount >= AGENT_LOOP_MAX_DIRECT_WRITES) {
+            agentFinalText = 'Detuve el run: se alcanzó el máximo de acciones directas.';
+            turnStopReason = 'max_steps';
+            turnBudget.stop('max_steps');
+            break;
+          }
+          const outcome = await executeConfirmedAgentTool(call, {
+            sessionId: agentSessionId,
+            harnessType: harnessScope,
+            agentKey: agentAuthorId ?? 'agent',
+            organizationId: org.organizationId,
+            actorRole: org.role,
+            ...(actorAddress ? { actorAddress } : {}),
+          });
+          directWriteCount += 1;
+          const activityData = outcome.ok ? (outcome.data as any) : undefined;
+          const activityId = typeof activityData?.activityId === 'string' ? activityData.activityId : '';
+          toolCalls.push({
+            tool: outcome.tool,
+            args: call.args,
+            ok: outcome.ok,
+            ...(outcome.ok ? {} : { error: outcome.error }),
+            ...(typeof activityData?.runId === 'string' ? { runId: activityData.runId } : {}),
+            ...(activityId ? { activityId } : {}),
+          });
+          let activityRow: Awaited<ReturnType<typeof getHarnessActivityResult>> = null;
+          if (outcome.ok && activityId) {
+            const started = Date.now();
+            while (Date.now() - started < 90_000) {
+              activityRow = await getHarnessActivityResult({ activityId }).catch(() => null);
+              if (activityRow && ['completed', 'failed', 'blocked', 'cancelled'].includes(activityRow.status)) {
+                break;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 2_000));
+            }
+          }
+          const activityObservation =
+            activityRow && ['completed', 'failed', 'blocked', 'cancelled'].includes(activityRow.status)
+              ? [
+                  `[Actividad ${activityId} · ${activityRow.status}]`,
+                  JSON.stringify(activityRow.result ?? activityRow.summary ?? {}, null, 2).slice(0, 12_000),
+                ].join('\n')
+              : summarizeConfirmedToolOutcome(outcome);
+          lastObservation = activityObservation;
+          turnObservations.push(activityObservation);
+          try {
+            await recordAgentToolCall({
+              chatId,
+              sessionId: agentSessionId,
+              agentKey: agentAuthorId ?? 'agent',
+              tool: outcome.tool,
+              args: call.args,
+              ok: outcome.ok,
+              error: outcome.ok ? undefined : outcome.error,
+              ...(activityId ? { activityId } : {}),
+            });
+          } catch {
+            // La traza no debe romper el run.
+          }
+          loopMessages.push({
+            role: 'assistant',
+            content: currentResult.text.trim() || `[tool:${call.tool}]`,
+          });
+          loopMessages.push({ role: 'user', content: `${activityObservation}${delegatedNudge}` });
+          const next = await callModel(
+            { ...input, loopMessages: [...loopMessages] },
+            { kind: 'tool_followup', step },
+          );
+          if (next.ok) {
+            currentResult = next;
+            continue;
+          }
+          if ('budgetStop' in next && next.budgetStop) {
+            turnStopReason = next.budgetStop;
+            turnBudget.stop(next.budgetStop);
+            agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
+            break;
+          }
+          agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el run: ${next.message}`.trim();
           break;
         }
 
@@ -3140,10 +3409,35 @@ export async function POST(req: Request): Promise<NextResponse> {
       (block, index, all) => all.findIndex((candidate) => candidate.id === block.id) === index
     );
     const hadUiFence = mode === 'agent' && hasGenUiFence(agentFinalText);
+    const activeHarnessKeysForUi = activeHarnessKeysFromAgents(activeSessionAgents ?? []);
+    const needsServerTeamPicker =
+      mode === 'agent' &&
+      agentIdentity?.persona.kind === 'orchestrator' &&
+      activeSessionAgents !== undefined &&
+      activeHarnessKeysForUi.length === 0 &&
+      (wantsMissionProposal || postApprovalContinuation || teamContinuation) &&
+      !modelUiBlocks.some((block) => block.type === 'team_picker');
+    const serverTeamPicker = needsServerTeamPicker
+      ? {
+          title: 'Activar el equipo para ejecutar',
+          subtitle: 'Sin un especialista activo no se puede delegar el trabajo autorizado.',
+          options: recommendHarnesses(
+            sessionIntentions?.strategic?.trim() || message,
+          )
+            .slice(0, 2)
+            .map((entry, index) => ({
+              key: entry.key,
+              name: HARNESS_CATALOG[entry.key].label,
+              reason: entry.reason,
+              recommended: index === 0,
+            })),
+        }
+      : null;
     const turnGenUi =
       mode === 'agent'
         ? buildTurnGenUi({
             blocks: modelUiBlocks,
+            ...(serverTeamPicker ? { teamPicker: serverTeamPicker } : {}),
             rejected: uiExtraction.rejected,
             proposal: pendingProposal
               ? {
