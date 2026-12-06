@@ -804,3 +804,113 @@ export const listExtensionRunsServer = query({
       });
   },
 });
+
+/**
+ * Resuelve la capacidad de búsqueda habilitada para una actividad operativa.
+ *
+ * Es una lectura server-only para el worker: no confía en IDs que mande el
+ * modelo. Elige de forma determinista entre las asignaciones activas del agente,
+ * priorizando `web_search_exa` y luego `you-search`. No devuelve credenciales.
+ */
+const SEARCH_TOOL_PRIORITY = ['web_search_exa', 'you-search', 'web_search_advanced_exa'] as const;
+const FETCH_TOOL_PRIORITY = ['web_fetch_exa', 'you-extract'] as const;
+
+export const resolveSearchCapabilityServer = query({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.optional(v.string()),
+    preferredKey: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) return { allowed: false as const, code: 'session_not_found' as const };
+    if (String(session.organizationId) !== String(args.organizationId)) {
+      return { allowed: false as const, code: 'session_org_mismatch' as const };
+    }
+
+    const assignments = args.agentKey
+      ? await ctx.db
+          .query('agentExtensionAssignments')
+          .withIndex('by_session_agent', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', args.agentKey!))
+          .collect()
+      : (await ctx.db
+          .query('agentExtensionAssignments')
+          .withIndex('by_org', (q) => q.eq('organizationId', args.organizationId))
+          .collect()).filter((row) => String(row.sessionId) === String(args.sessionId));
+
+    const candidates: Array<{
+      extensionId: string;
+      extensionKey: string;
+      extensionName: string;
+      endpointUrl: string;
+      authMode: 'none' | 'api_key';
+      searchTool: string;
+      fetchTool: string | null;
+      priority: number;
+    }> = [];
+
+    for (const assignment of assignments) {
+      if (!assignment.enabled) continue;
+      const extension = await ctx.db.get(assignment.extensionId);
+      if (!extension || !extension.enabled || extension.type !== 'mcp' || !extension.endpointUrl) continue;
+      const allowed = new Set(assignment.allowedTools);
+      const readTools = extension.tools.filter((tool) => tool.permission === 'read' && allowed.has(tool.name));
+      const search = readTools
+        .map((tool) => ({ name: tool.name, priority: SEARCH_TOOL_PRIORITY.indexOf(tool.name as (typeof SEARCH_TOOL_PRIORITY)[number]) }))
+        .filter((tool) => tool.priority >= 0)
+        .sort((a, b) => a.priority - b.priority)[0];
+      if (!search) continue;
+      const fetch = readTools
+        .map((tool) => ({ name: tool.name, priority: FETCH_TOOL_PRIORITY.indexOf(tool.name as (typeof FETCH_TOOL_PRIORITY)[number]) }))
+        .filter((tool) => tool.priority >= 0)
+        .sort((a, b) => a.priority - b.priority)[0];
+      candidates.push({
+        extensionId: String(extension._id),
+        extensionKey: extension.key,
+        extensionName: extension.name,
+        endpointUrl: extension.endpointUrl,
+        authMode: extension.authMode === 'api_key' ? 'api_key' : 'none',
+        searchTool: search.name,
+        fetchTool: fetch?.name ?? null,
+        priority: search.priority,
+      });
+    }
+
+    if (!candidates.length) {
+      return {
+        allowed: false as const,
+        code: 'search_capability_unavailable' as const,
+        message: 'El agente no tiene una capacidad de búsqueda habilitada (web_search_exa o you-search).',
+      };
+    }
+
+    const preferred = args.preferredKey?.trim()
+      ? candidates.filter((row) => row.extensionKey === args.preferredKey?.trim())
+      : [];
+    const chosen = (preferred.length ? preferred : candidates).sort(
+      (a, b) => a.priority - b.priority || a.extensionKey.localeCompare(b.extensionKey),
+    )[0];
+
+    if (chosen.authMode === 'api_key') {
+      return {
+        allowed: false as const,
+        code: 'search_auth_required' as const,
+        message: `La capacidad ${chosen.extensionKey} requiere una credencial; usa una fuente keyless o configura el gestor de secretos.`,
+      };
+    }
+
+    return {
+      allowed: true as const,
+      extensionId: chosen.extensionId,
+      extensionKey: chosen.extensionKey,
+      extensionName: chosen.extensionName,
+      endpointUrl: chosen.endpointUrl,
+      searchTool: chosen.searchTool,
+      fetchTool: chosen.fetchTool,
+    };
+  },
+});

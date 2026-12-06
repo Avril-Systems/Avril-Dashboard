@@ -3,6 +3,7 @@ import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/m
 import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
+import { runDiscoverProspects } from './harness-prospects-adapter.mjs';
 import {
   runOriginalB2B,
   runOriginalMarketing,
@@ -18,6 +19,7 @@ export const ACTIVITY_ADAPTERS = {
   marketing_campaign: runOriginalMarketing,
   // Adicionales (capacidades que ya funcionaban en el Dashboard)
   github_discovery: runProspecting,
+  discover_prospects: runDiscoverProspects,
   account_qualification: runB2B,
   site_audit: runMarketing,
   incident_triage: runSupport,
