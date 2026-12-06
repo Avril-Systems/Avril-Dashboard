@@ -672,7 +672,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         type: 'string',
         required: true,
         description:
-          'Clave exacta del catálogo: support_ticket_triage | incident_triage | b2b_intake_original | account_qualification | github_discovery_original | github_discovery | marketing_campaign | site_audit.',
+          'Clave exacta del catálogo: support_ticket_triage | incident_triage | b2b_intake_original | account_qualification | github_discovery_original | github_discovery | discover_prospects | marketing_campaign | site_audit.',
       },
       { name: 'input', type: 'object', description: 'Input de la actividad según su definición (sin secretos).' },
       { name: 'title', type: 'string', description: 'Título corto opcional para el run.' },

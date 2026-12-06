@@ -37,6 +37,8 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
     title: '',
     objective: '',
     criteria: '',
+    authorizations: '',
+    restrictions: '',
     budget: '80000',
   });
 
@@ -65,10 +67,14 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
     setCreating(true);
     setError(null);
     try {
-      const criteria = form.criteria
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean);
+      const lines = (value: string) =>
+        value
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean);
+      const criteria = lines(form.criteria);
+      const authorizations = lines(form.authorizations);
+      const restrictions = lines(form.restrictions);
       const budget = Number(form.budget);
       if (!form.objective.trim()) throw new Error('El objetivo es obligatorio.');
       if (!Number.isFinite(budget) || budget < 4_000) throw new Error('El presupuesto debe ser ≥ 4.000 tokens.');
@@ -82,8 +88,8 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
           title: form.title.trim() || form.objective.trim().slice(0, 100),
           objective: form.objective.trim(),
           successCriteria: criteria,
-          authorizations: [],
-          restrictions: [],
+          authorizations,
+          restrictions,
           authorizedBudgetTokens: Math.trunc(budget),
         }),
       });
@@ -91,7 +97,7 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
       if (!res.ok || body?.ok !== true) {
         throw new Error(body?.error?.message ?? body?.error ?? 'No se pudo crear la misión.');
       }
-      setForm({ title: '', objective: '', criteria: '', budget: '80000' });
+      setForm({ title: '', objective: '', criteria: '', authorizations: '', restrictions: '', budget: '80000' });
       setShowCreate(false);
       await load();
     } catch (err) {
@@ -161,6 +167,20 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
             value={form.criteria}
             onChange={(event) => setForm((current) => ({ ...current, criteria: event.target.value }))}
             placeholder="Criterios de éxito (uno por línea)"
+            rows={2}
+            className="w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
+          />
+          <textarea
+            value={form.authorizations}
+            onChange={(event) => setForm((current) => ({ ...current, authorizations: event.target.value }))}
+            placeholder="Autorizaciones (una por línea): leer fuentes públicas, escribir en la colección…"
+            rows={2}
+            className="w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
+          />
+          <textarea
+            value={form.restrictions}
+            onChange={(event) => setForm((current) => ({ ...current, restrictions: event.target.value }))}
+            placeholder="Restricciones (una por línea): no contactar, no publicar…"
             rows={2}
             className="w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
           />

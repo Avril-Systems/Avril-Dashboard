@@ -14,6 +14,7 @@ import AgentMissionsPanel from '@/src/components/office/AgentMissionsPanel';
 import BlueprintSidebar from '@/src/components/office/BlueprintSidebar';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
 import TeamSetupCard from '@/src/components/office/TeamSetupCard';
+import OperationPrepCard from '@/src/components/office/OperationPrepCard';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
 import { Eyebrow } from '@/components/patterns/eyebrow';
@@ -952,6 +953,19 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 </p>
               )}
             </div>
+
+            <OperationPrepCard
+              sessionId={sessionId}
+              agents={agents.map((agent) => ({
+                agentKey: agent.agentKey,
+                name: agent.name,
+                role: agent.role ?? '',
+                status: agent.status,
+              }))}
+              onOpenBlueprint={() => setView('blueprint')}
+              onOpenTeam={() => setView('team')}
+              onAskOrchestrator={askOrchestrator}
+            />
 
             <div className={cn('space-y-4', showOperational && 'hidden')}>
             <TeamSetupCard

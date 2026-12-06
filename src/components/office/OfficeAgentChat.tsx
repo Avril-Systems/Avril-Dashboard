@@ -565,7 +565,8 @@ export default function OfficeAgentChat({
       return;
     }
     const stored = readDraft(currentDraftKey);
-    setInput(stored ?? starterDraft ?? draft ?? '');
+    // Un borrador explícito de la página (p. ej. CTA de preparación) manda sobre el starter.
+    setInput(draft?.trim() ? draft : stored ?? starterDraft ?? '');
     // Solo al cambiar de hilo: no pisar lo que el usuario escribe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentDraftKey]);

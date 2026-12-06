@@ -93,6 +93,16 @@ export type AgentPromptContext = {
     role?: string | null;
     status?: string | null;
   }>;
+  /** Colecciones de Avril Data disponibles en el workspace (contexto de recursos). */
+  resources?: {
+    collections: Array<{
+      key: string;
+      name: string;
+      agentAccess: string;
+      dedup?: { fields: string[]; mode: string } | null;
+      recordCount?: number;
+    }>;
+  } | null;
 };
 
 function bullets(items: string[]): string {
@@ -231,6 +241,7 @@ function buildDelegationProtocolBlock(): string {
   return [
     'Protocolo de coordinación (eres el orquestador):',
     '- El trabajo especializado se ejecuta con `delegate_to_agent`. Tú coordinas; no lo haces tú ni lo simulas.',
+    '- Excepción de receta conocida: para descubrimiento general de prospectos usá `assign_activity` (prospecting/discover_prospects) con una colección autorizada; esa actividad la ejecuta el worker y no requiere un chat hijo.',
     '- Una tarea de Kanban, un mensaje de inbox o decir “delegué” NO crean un run. Solo `delegate_to_agent` crea una delegación real.',
     '- Antes de delegar: el especialista debe estar activo en el equipo y debe existir una misión activa con saldo. Consultá `get_mission_state`; si no hay misión, proponé una con `propose_mission` (objetivo, criterios, autorizaciones, restricciones y tope fundamentado) y esperá la aprobación. Sin presupuesto no hay run: nunca inventes ni amplíes el tope.',
     '- Cápsula mínima: objetivo concreto y medible, criterio de éxito verificable, entradas/referencias explícitas (URLs, ids, datos), restricciones y qué NO hacer.',
@@ -241,6 +252,22 @@ function buildDelegationProtocolBlock(): string {
     '- Si el usuario pide activar o configurar el equipo, emití una tarjeta `team_picker` con los agentes concretos; no afirmes que los activaste sin confirmación.',
     '- Después de una aprobación, el servidor te reanuda automáticamente: continuá el objetivo original, no pidas “continúa” y no repitas la acción confirmada.',
     '- Profundidad máxima 1: el especialista no delega a otro agente.',
+  ].join('\n');
+}
+
+function buildResourcesBlock(resources: NonNullable<AgentPromptContext['resources']>): string {
+  if (!resources.collections.length) {
+    return 'Recursos de Avril Data: no hay colecciones en este workspace. Si necesitás persistir, pedí crear una colección antes de ejecutar.';
+  }
+  return [
+    'Recursos de Avril Data (workspace):',
+    ...resources.collections.map((collection) => {
+      const dedup = collection.dedup?.fields?.length
+        ? `dedup ${collection.dedup.fields.join('+')} (${collection.dedup.mode})`
+        : 'sin dedup';
+      return `- ${collection.key} · ${collection.name} · agente:${collection.agentAccess} · ${dedup} · registros:${collection.recordCount ?? 0}`;
+    }),
+    'Para descubrimiento de prospectos usá `assign_activity` con una colección con agente:read_write. No inventes claves ni crees colecciones desde esta receta.',
   ].join('\n');
 }
 
@@ -368,6 +395,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     buildAssignedCapabilitiesBlock(context.capabilities),
     ...(context.mission ? [buildMissionBlock(context.mission)] : []),
     ...(persona.kind === 'orchestrator' && context.mission === null ? [buildNoMissionBlock()] : []),
+    ...(context.resources ? [buildResourcesBlock(context.resources)] : []),
     buildIntentionsBlock(persona, context.intentions),
     ...(context.companyBlueprint !== undefined
       ? [
