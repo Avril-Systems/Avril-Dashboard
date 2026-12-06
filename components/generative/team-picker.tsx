@@ -117,15 +117,20 @@ export function TeamPicker({ block }: { block: TeamPickerBlock }) {
       )}
 
       {inactiveOptions.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => void activate()}
-          disabled={!canContinue || selected.length === 0}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-brand/15 px-3 py-1 text-[11px] text-brand disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {busy && <Loader2 size={11} className="animate-spin" aria-hidden />}
-          {busy ? 'Activando…' : 'Activar y continuar'}
-        </button>
+        <>
+          <p className="mt-2 text-[9px] text-muted-foreground">
+            La activación incluye la capacidad existente de lectura web (`fetch_url`) para investigar con fuentes públicas; no habilita escrituras externas.
+          </p>
+          <button
+            type="button"
+            onClick={() => void activate()}
+            disabled={!canContinue || selected.length === 0}
+            className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-brand/40 bg-brand/15 px-3 py-1 text-[11px] text-brand disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {busy && <Loader2 size={11} className="animate-spin" aria-hidden />}
+            {busy ? 'Activando…' : 'Activar y continuar'}
+          </button>
+        </>
       ) : (
         <button
           type="button"

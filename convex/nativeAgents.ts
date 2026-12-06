@@ -11,6 +11,7 @@
 import { mutation } from './_generated/server';
 import { v } from 'convex/values';
 import { atLeast, resolveActorRole } from './lib/extensionAccess';
+import { ensureWebFetchCapability } from './lib/onboarding';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 
@@ -82,6 +83,24 @@ export const addNativeAgentServer = mutation({
     });
 
     await ctx.db.patch(args.sessionId, { updatedAt: now });
+
+    /**
+     * C1 — un especialista activado necesita la lectura web EXISTENTE
+     * (`web-fetch/fetch_url`) para investigar con fuentes públicas. No se crea
+     * una integración nueva ni se aprovisiona infraestructura: se reutiliza la
+     * capacidad de onboarding de la organización. La activación del agente es
+     * la confirmación humana; la capacidad es de solo lectura.
+     */
+    if (args.kind !== 'orchestrator') {
+      await ensureWebFetchCapability(
+        ctx,
+        session.organizationId,
+        args.sessionId,
+        agentKey,
+        address,
+        now
+      );
+    }
 
     return { agentKey, created: true as const };
   },
