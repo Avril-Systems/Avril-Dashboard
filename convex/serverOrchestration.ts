@@ -934,12 +934,15 @@ export const assignHarnessActivity = mutation({
       }
     }
 
-    // O1: la actividad de descubrimiento hereda la misión activa de la sesión.
+    // O1/O2: la actividad de descubrimiento hereda la misión activa MÁS RECIENTE
+    // de la sesión (mismo criterio que getActiveAgentMissionServer). Sin `desc`
+    // Convex devolvía la más antigua y el gasto se atribuía a otra autorización.
     let missionId = args.missionId;
     if (!missionId && args.sessionId && args.activity === 'discover_prospects') {
       const active = await ctx.db
         .query('agentMissions')
         .withIndex('by_session_status', (q) => q.eq('sessionId', args.sessionId!).eq('status', 'active'))
+        .order('desc')
         .first();
       if (active) missionId = active._id;
     }

@@ -1000,7 +1000,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             error?: string;
           }
         | undefined;
-      if (outcome.ok) {
+      if (outcome.ok && claim.proposal.tool !== 'assign_activity') {
         try {
           const recent = await listRecentMessages({
             chatId: claim.proposal.chatId,
@@ -1123,7 +1123,7 @@ export async function POST(req: Request): Promise<NextResponse> {
      */
     const mode: PromptMode = agentTarget ? 'agent' : 'architect';
     /** C3 — turno de continuación disparado por una propuesta confirmada. */
-    const postApprovalContinuation = message.startsWith('[Sistema · propuesta confirmada]');
+    const postApprovalContinuation = message.includes('[Sistema · propuesta confirmada]');
     /** C4 — el usuario pidió misión/presupuesto explícitamente. */
     const wantsMissionProposal = /misi[oó]n|presupuesto|piloto/i.test(message);
     /** C4 — continuación automática tras activar equipo desde el chat. */
@@ -1167,6 +1167,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     let delegationBudgetFromRecord: number | undefined;
     let delegationCapsule: Record<string, unknown> | null = null;
     let mission = null as Awaited<ReturnType<typeof getAgentMission>> | null;
+    let availableCollections: Awaited<ReturnType<typeof listCollections>> = [];
 
     if (agentTarget) {
       /**
@@ -1452,6 +1453,13 @@ export async function POST(req: Request): Promise<NextResponse> {
         mission = null;
       }
 
+      // Recursos reales del workspace para que el orquestador no invente colecciones.
+      try {
+        availableCollections = await listCollections(org.organizationId);
+      } catch {
+        availableCollections = [];
+      }
+
       if (externalSeatRef) {
         // Agente externo: su fuente de verdad es el MCP, no el prompt nativo.
         systemPrompt = buildExternalAgentSystemPrompt(identity, {
@@ -1471,6 +1479,15 @@ export async function POST(req: Request): Promise<NextResponse> {
           intentions: sessionIntentions,
           metacognitionLessons,
           ...(mission ? { mission } : {}),
+          resources: {
+            collections: availableCollections.map((collection) => ({
+              key: collection.key,
+              name: collection.name,
+              agentAccess: collection.agentAccess,
+              dedup: collection.dedup,
+              recordCount: collection.recordCount,
+            })),
+          },
         });
       }
       intentionReminder = buildIntentionReminder(identity, sessionIntentions) ?? undefined;
@@ -2212,7 +2229,60 @@ export async function POST(req: Request): Promise<NextResponse> {
       };
     };
 
-    const result = await callModel(input, { kind: 'chat', step: 1 });
+    // O2 — receta conocida: la propuesta de descubrimiento se construye antes de
+    // la inferencia. Evita que el modelo gaste el presupuesto en lecturas y no
+    // emita la tarjeta. Sigue siendo una propuesta: requiere aprobación humana.
+    const wantsDiscovery = /prospect|psic[oó]log|allowlist|\bleads?\b|founders list/i.test(
+      `${message} ${sessionIntentions?.strategic ?? ''}`,
+    );
+    const discoveryActionRequested = /asigna|ejecuta|busca|encuentra|lanza|prop[oó]n|quiero que/i.test(message);
+    const discoveryWritable = availableCollections.filter((collection) => collection.agentAccess === 'read_write');
+    const discoveryCollection =
+      discoveryWritable.find((collection) => /psic|prospect|lead|allowlist/i.test(`${collection.key} ${collection.name}`)) ??
+      discoveryWritable[0];
+    const discoveryProspectingActive = (activeSessionAgents ?? []).some(
+      (agent) => agent.agentKey === 'prospecting' || agent.role === 'prospecting',
+    );
+    const autoDiscoveryArgs =
+      agentIdentity?.persona.kind === 'orchestrator' &&
+      !body.delegationId &&
+      !postApprovalContinuation &&
+      !message.includes('Acción confirmada:') &&
+      wantsDiscovery &&
+      discoveryActionRequested &&
+      mission &&
+      discoveryCollection &&
+      discoveryProspectingActive
+        ? (() => {
+            const quantityMatch = message.match(/\b(10|[1-9])\b/);
+            const quantity = quantityMatch ? Math.min(10, Math.max(1, Number(quantityMatch[1]))) : 3;
+            const criteria = [...(mission.successCriteria ?? []), ...(mission.restrictions ?? [])].join('; ').slice(0, 2_000);
+            return {
+              harnessType: 'prospecting',
+              activity: 'discover_prospects',
+              title: `Descubrimiento · ${mission.title}`.slice(0, 120),
+              input: {
+                objective: mission.objective,
+                entityType: 'person',
+                ...(criteria ? { icp: criteria } : {}),
+                quantity,
+                collectionKey: discoveryCollection.key,
+                maxSearches: 5,
+                maxCandidates: 20,
+              },
+            };
+          })()
+        : null;
+
+    const result: Awaited<ReturnType<typeof callModel>> = autoDiscoveryArgs
+      ? ({
+          ok: true,
+          text: 'Preparé la actividad de descubrimiento con la colección autorizada. Revisá y confirmá la tarjeta para que el worker la ejecute; no se ejecutó nada todavía.',
+          toolCalls: [{ id: `auto_discovery_${Date.now()}`, name: 'assign_activity', args: autoDiscoveryArgs }],
+          estimatedPromptTokens: 0,
+          latencyMs: 0,
+        } as unknown as Awaited<ReturnType<typeof callModel>>)
+      : await callModel(input, { kind: 'chat', step: 1 });
 
     if (!result.ok) {
       return errorResponse(502, result.code as ApiErrorCode, result.message, {
@@ -2353,11 +2423,42 @@ export async function POST(req: Request): Promise<NextResponse> {
 
       const resolveNextRequiredTool = async (): Promise<string | null> => {
         if (!mission) return 'propose_mission';
-        const collections = await listCollections(org.organizationId).catch(() => []);
-        if (!collections.length) return 'data_create_collection';
+        if (!availableCollections.length) return 'data_create_collection';
+        const prospectingActive = (activeSessionAgents ?? []).some(
+          (agent) => agent.agentKey === 'prospecting' || agent.role === 'prospecting',
+        );
+        const writable = availableCollections.filter((collection) => collection.agentAccess === 'read_write');
+        if (wantsDiscovery && prospectingActive && writable.length) return 'assign_activity';
         const delegations = await listAgentDelegations({ sessionId: agentSessionId, limit: 1 }).catch(() => []);
         if (!delegations.length) return 'delegate_to_agent';
         return null;
+      };
+
+      /** Propuesta determinista para la receta conocida de descubrimiento. */
+      const buildDiscoveryAssignment = () => {
+        if (!mission) return null;
+        const writable = availableCollections.filter((collection) => collection.agentAccess === 'read_write');
+        const preferred =
+          writable.find((collection) => /psic|prospect|lead|allowlist/i.test(`${collection.key} ${collection.name}`)) ??
+          writable[0];
+        if (!preferred) return null;
+        const quantityMatch = message.match(/\b(10|[1-9])\b/);
+        const quantity = quantityMatch ? Math.min(10, Math.max(1, Number(quantityMatch[1]))) : 3;
+        const criteria = [...(mission.successCriteria ?? []), ...(mission.restrictions ?? [])].join('; ').slice(0, 2_000);
+        return {
+          harnessType: 'prospecting',
+          activity: 'discover_prospects',
+          title: `Descubrimiento · ${mission.title}`.slice(0, 120),
+          input: {
+            objective: mission.objective,
+            entityType: 'person',
+            ...(criteria ? { icp: criteria } : {}),
+            quantity,
+            collectionKey: preferred.key,
+            maxSearches: 5,
+            maxCandidates: 20,
+          },
+        };
       };
 
       const forceAction = async (tool: string, reason: string): Promise<'ok' | 'stop'> => {
@@ -2637,18 +2738,54 @@ export async function POST(req: Request): Promise<NextResponse> {
            */
           if (
             loopEnabled &&
-            (wantsMissionProposal || postApprovalContinuation || teamContinuation) &&
+            (wantsMissionProposal || postApprovalContinuation || teamContinuation || wantsDiscovery) &&
             nextActionGuardAttempts < 3
           ) {
             nextActionGuardAttempts += 1;
             const requiredTool = await resolveNextRequiredTool();
+            if (requiredTool === 'assign_activity' && !pendingProposal) {
+              const proposalArgs = buildDiscoveryAssignment();
+              if (proposalArgs) {
+                try {
+                  const summary = describeToolProposal({ tool: 'assign_activity', args: proposalArgs });
+                  const createdProposal = await createAgentToolProposal({
+                    chatId,
+                    agentKey: agentAuthorId ?? '',
+                    tool: 'assign_activity',
+                    args: proposalArgs,
+                    summary,
+                  });
+                  pendingProposal = {
+                    id: createdProposal.proposalId,
+                    expiresAt: createdProposal.expiresAt,
+                    tool: 'assign_activity',
+                    arguments: proposalArgs,
+                    summary,
+                  };
+                  agentFinalText =
+                    'Preparé la actividad de descubrimiento con la colección autorizada. Revisá y confirmá la tarjeta para que el worker la ejecute; no se ejecutó nada todavía.';
+                  turnStopReason = 'final';
+                  turnBudget.stop('final');
+                  break;
+                } catch (err) {
+                  agentFinalText = `No pude preparar la propuesta de descubrimiento: ${
+                    err instanceof Error ? err.message : String(err)
+                  }`;
+                  turnStopReason = 'error';
+                  turnBudget.stop('error');
+                  break;
+                }
+              }
+            }
             if (requiredTool) {
               const reason =
                 requiredTool === 'propose_mission'
                   ? '[Siguiente acción obligatoria] No hay misión activa. Ejecutá AHORA `propose_mission` con objetivo, criterios, autorizaciones, restricciones y tope concretos. No lo describas: emite la tool.'
                   : requiredTool === 'data_create_collection'
                     ? '[Siguiente acción obligatoria] La misión está activa pero no hay ninguna colección de datos. Ejecutá AHORA `data_create_collection` con key, nombre y campos para persistir los resultados. No lo describas: emite la tool.'
-                    : '[Siguiente acción obligatoria] La misión y la colección están listas y no hay delegación. Ejecutá AHORA `delegate_to_agent` al especialista activo con objetivo y cápsula verificable. No pidas “continúa” ni lo describas: emite la tool.';
+                    : requiredTool === 'assign_activity'
+                      ? '[Siguiente acción obligatoria] La misión y una colección con agente:read_write están listas. Para esta receta de descubrimiento, emití AHORA `assign_activity` con harnessType "prospecting", activity "discover_prospects" e input con objective, entityType, icp, quantity, collectionKey de la lista de recursos y maxSearches/maxCandidates. No uses `delegate_to_agent` para esta receta ni pidas “continúa”.'
+                      : '[Siguiente acción obligatoria] La misión y la colección están listas y no hay delegación. Ejecutá AHORA `delegate_to_agent` al especialista activo con objetivo y cápsula verificable. No pidas “continúa” ni lo describas: emite la tool.';
               if ((await forceAction(requiredTool, reason)) === 'ok') continue;
               break;
             }
@@ -2755,7 +2892,7 @@ export async function POST(req: Request): Promise<NextResponse> {
            */
           if (
             loopEnabled &&
-            (wantsMissionProposal || postApprovalContinuation || teamContinuation) &&
+            (wantsMissionProposal || postApprovalContinuation || teamContinuation || wantsDiscovery) &&
             nextActionGuardAttempts < 3
           ) {
             nextActionGuardAttempts += 1;
