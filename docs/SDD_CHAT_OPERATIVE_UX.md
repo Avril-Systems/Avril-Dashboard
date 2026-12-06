@@ -116,7 +116,7 @@ Preservar cambios ajenos (incluido trabajo en workflows), no force push, reset d
 | C0 | PASS | baseline reproducido; `chat:ux:cat:check` 4/4 en rojo (faltan tools de misión) · `docs/C0_UX_BASELINE.md` | (este commit) |
 | C1 | PASS | `chat:team:check` C1 OK; team_picker + activación idempotente + lectura web · `docs/C1_TEAM_FROM_CHAT.md` | (este commit) |
 | C2 | PASS | `chat:mission:check` C2 OK; `chat:ux:cat:check` 4/4 · `docs/C2_MISSIONS_AND_BUDGET.md` | (este commit) |
-| C3 | Pendiente | — | — |
+| C3 | PASS | `chat:continuity:check` C3 OK (colección→misión sin “continúa”) · `docs/C3_CONTINUITY.md` | (este commit) |
 | C4 | Pendiente | — | — |
 
 **Entrega:** reporte consolidado con commits, HEAD remoto, pruebas PASS/FAIL/BLOCKED, evidencia UI/worker/Data y máximo cinco pasos para que Gerry reproduzca el caso desde una sesión nueva con una instrucción natural. Indicar cualquier limitación real. No hacer merge a main ni despliegue. Gerry valida el producto final, no cada implementación.

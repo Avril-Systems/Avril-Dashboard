@@ -129,6 +129,8 @@ const MAX_CHAT_MESSAGE_CHARS = 4_000;
 /** Folder-card “Agent brief” can be long markdown. */
 const MAX_AGENT_BRIEF_CHARS = 56 * 1024;
 const RESPOND_MAX_BODY_BYTES = 128 * 1024;
+/** C3 — la confirmación puede incluir la continuación del orquestador. */
+export const maxDuration = 300;
 
 type RequestBody = {
   /** Architect mode: the founder chat. */
@@ -960,6 +962,87 @@ export async function POST(req: Request): Promise<NextResponse> {
         }`;
       }
 
+      /**
+       * C3 — continuación automática. El usuario aprobó una acción real; el
+       * orquestador retoma el objetivo original sin pedir “continúa”. El
+       * resultado ya está persistido, así que un fallo de continuación no
+       * invalida la acción confirmada.
+       */
+      let continuation:
+        | {
+            ok: boolean;
+            reply?: string;
+            chatId?: string;
+            requiresConfirmation?: boolean;
+            proposal?: unknown;
+            error?: string;
+          }
+        | undefined;
+      if (outcome.ok) {
+        try {
+          const recent = await listRecentMessages({
+            chatId: claim.proposal.chatId,
+            limit: 20,
+          }).catch(() => []);
+          const originalObjective =
+            [...(recent ?? [])]
+              .reverse()
+              .find(
+                (message: any) =>
+                  message?.authorType === 'human' &&
+                  typeof message.content === 'string' &&
+                  message.content.trim() &&
+                  !message.content.startsWith('Confirmo:') &&
+                  !message.content.startsWith('[Sistema')
+              )?.content ?? '';
+          const continuationMessage = [
+            '[Sistema · propuesta confirmada]',
+            `Acción confirmada: ${call.tool}.`,
+            `Resultado real: ${reply.slice(0, 4_000)}`,
+            '',
+            originalObjective
+              ? `Objetivo original del usuario: ${String(originalObjective).slice(0, 4_000)}`
+              : 'Objetivo original: el de la conversación.',
+            '',
+            'Continuá AHORA el objetivo autorizado. No repitas la acción confirmada. ' +
+              'Si falta otra autorización, presentá la siguiente propuesta; si ya hay equipo/misión/colección, ' +
+              'ejecutá el siguiente paso o delegá el trabajo. No pidas “continúa”.',
+          ].join('\n');
+          const cookie = req.headers.get('cookie') ?? '';
+          const continuationReq = new Request(req.url, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              ...(cookie ? { cookie } : {}),
+            },
+            body: JSON.stringify({
+              sessionId: claim.proposal.sessionId,
+              agentKey: claim.proposal.agentKey,
+              message: continuationMessage,
+            }),
+          });
+          const continuationRes = await POST(continuationReq);
+          const continuationBody = await continuationRes.json().catch(() => ({}));
+          continuation = continuationRes.ok
+            ? {
+                ok: true,
+                reply: String(continuationBody?.reply ?? ''),
+                chatId: continuationBody?.chatId,
+                requiresConfirmation: Boolean(continuationBody?.requiresConfirmation),
+                ...(continuationBody?.proposal ? { proposal: continuationBody.proposal } : {}),
+              }
+            : {
+                ok: false,
+                error: `No se pudo continuar el turno (HTTP ${continuationRes.status}).`,
+              };
+        } catch (err) {
+          continuation = {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+
       return NextResponse.json({
         ok: true,
         mode: 'agent',
@@ -981,6 +1064,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           },
         ],
         meta,
+        ...(continuation ? { continuation } : {}),
         ...(warning ? { warning } : {}),
       });
     }
@@ -1016,6 +1100,8 @@ export async function POST(req: Request): Promise<NextResponse> {
      *   - architect: flujo Avril de siempre (entrevista founder + ignition draft), sin cambios.
      */
     const mode: PromptMode = agentTarget ? 'agent' : 'architect';
+    /** C3 — turno de continuación disparado por una propuesta confirmada. */
+    const postApprovalContinuation = message.startsWith('[Sistema · propuesta confirmada]');
 
     let chatId: string;
     let systemPrompt: string;
@@ -2147,6 +2233,8 @@ export async function POST(req: Request): Promise<NextResponse> {
       /** P3.3 — escrituras exitosas y guard de cierre para runs delegados. */
       let successfulWrites = 0;
       let completionGuardAttempts = 0;
+      /** C3 — evita que la continuación cierre sin presentar la siguiente acción. */
+      let postApprovalGuardAttempts = 0;
       const rawExpectedWrites = delegationCapsule?.escrituras_minimas;
       const capsuleWrites = Array.isArray(delegationCapsule?.escrituras)
         ? delegationCapsule.escrituras.length
@@ -2460,6 +2548,47 @@ export async function POST(req: Request): Promise<NextResponse> {
               break;
             }
             agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el run: ${next.message}`.trim();
+            break;
+          }
+          /**
+           * C3 — si la continuación de una aprobación cierra con texto y no
+           * hay misión activa, se fuerza la propuesta de misión. No se añade
+           * un prompt nuevo al flujo normal: es un guard de estado.
+           */
+          if (
+            loopEnabled &&
+            postApprovalContinuation &&
+            !mission &&
+            postApprovalGuardAttempts < 2
+          ) {
+            postApprovalGuardAttempts += 1;
+            loopMessages.push({
+              role: 'assistant',
+              content: currentResult.text.trim() || '[sin tool]',
+            });
+            loopMessages.push({
+              role: 'user',
+              content: [
+                '[Cierre bloqueado] No hay misión activa y el objetivo autorizado aún no empezó.',
+                'Ejecutá AHORA `propose_mission` con título, objetivo, criterios de éxito, autorizaciones, restricciones y tope de tokens concretos.',
+                'No describas la propuesta ni pidas confirmación por texto: emite la tool para que el servidor cree la tarjeta real.',
+              ].join(' '),
+            });
+            const next = await callModel(
+              { ...input, loopMessages: [...loopMessages] },
+              { kind: 'tool_followup', step, forceTool: 'propose_mission' },
+            );
+            if (next.ok) {
+              currentResult = next;
+              continue;
+            }
+            if ('budgetStop' in next && next.budgetStop) {
+              turnStopReason = next.budgetStop;
+              turnBudget.stop(next.budgetStop);
+              agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
+              break;
+            }
+            agentFinalText = `${lastObservation ?? ''}\n\nNo pude presentar la misión: ${next.message}`.trim();
             break;
           }
           agentFinalText = stripToolBlocks(currentResult.text);

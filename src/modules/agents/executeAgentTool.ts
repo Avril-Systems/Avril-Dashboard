@@ -51,7 +51,7 @@ import {
   updateTask,
 } from '@/src/lib/tasksServer';
 import { aggregateRecords, createCollection, getCollection, listCollections, measureObjective, queryRecords, updateRecord, upsertRecord } from '@/src/lib/dataServer';
-import { slugifyDataKey, type DataFilter } from '@/convex/lib/dataTypes';
+import { isDataFieldType, slugifyDataKey, type DataFieldType, type DataFilter } from '@/convex/lib/dataTypes';
 import { connectMcp } from '@/src/lib/mcpClient';
 import type { McpTool } from '@/src/lib/mcpClient';
 import {
@@ -2314,13 +2314,28 @@ export async function executeConfirmedAgentTool(
               : undefined;
             // Whitelist: el modelo agrega claves (p. ej. `name`) que el validador
             // de Convex rechaza. Solo se conservan los campos del contrato.
+            const rawType =
+              typeof field.type === 'string' ? field.type.trim().toLowerCase() : '';
+            const typeAliases: Record<string, DataFieldType> = {
+              string: 'text',
+              str: 'text',
+              varchar: 'text',
+              integer: 'number',
+              int: 'number',
+              float: 'number',
+              bool: 'boolean',
+              timestamp: 'datetime',
+            };
+            const fieldType: DataFieldType = isDataFieldType(rawType)
+              ? rawType
+              : (typeAliases[rawType] ?? 'text');
             return {
               key: fieldKey,
               label:
                 typeof field.label === 'string' && field.label.trim()
                   ? field.label.trim()
                   : fieldKey || 'Campo',
-              type: typeof field.type === 'string' ? field.type : 'text',
+              type: fieldType,
               required: field.required === true,
               indexed: field.indexed === true,
               ...(options?.length ? { options } : {}),

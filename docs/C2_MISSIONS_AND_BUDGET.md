@@ -60,6 +60,13 @@ Las opcionales se recortan primero. `load_tools` incorpora como máximo 6 tools 
 reporta `denied`, `unknown` y `notSelected` por separado. Así una tool permitida
 solicitada no desaparece silenciosamente por el `maxTools=14`.
 
+### 5.1 Normalización de colecciones
+
+`data_create_collection` normaliza tipos comunes del modelo (`string`, `integer`,
+`bool`, etc.) a los tipos reales de Avril Data y descarta claves extra. Sin esto,
+un `type:"string"` del modelo hacía fallar la creación de la colección y detenía
+la secuencia de aprobaciones (detectado en C3).
+
 ## 6. Evidencia
 
 `npm run chat:mission:check` → **C2 OK**:
