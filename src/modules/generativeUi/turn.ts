@@ -19,12 +19,20 @@ export type TurnProposalForUi = {
   tool: string;
   summary: string;
   expiresAt?: number;
+  /** C2 — datos editables de una misión antes de aprobar. */
+  mission?: {
+    budget: number;
+    objective: string;
+    criteria: string[];
+  } | null;
 };
 
 const APPROVAL_TITLES: Record<string, string> = {
   assign_activity: 'Asignar una actividad',
   request_control: 'Solicitar control del agente',
   set_my_intention: 'Cambiar la intención del agente',
+  propose_mission: 'Crear misión y autorizar presupuesto',
+  data_create_collection: 'Crear colección de datos',
 };
 
 export function approvalTitleForTool(tool: string): string {
@@ -65,6 +73,13 @@ export function buildTurnGenUi(input: {
       title: approvalTitleForTool(input.proposal.tool),
       summary: input.proposal.summary,
       ...(typeof input.proposal.expiresAt === 'number' ? { expiresAt: input.proposal.expiresAt } : {}),
+      ...(input.proposal.mission
+        ? {
+            missionBudget: input.proposal.mission.budget,
+            missionObjective: input.proposal.mission.objective,
+            missionCriteria: input.proposal.mission.criteria,
+          }
+        : {}),
       destructive: input.proposal.tool === 'request_control',
     });
     if (approval.success) {

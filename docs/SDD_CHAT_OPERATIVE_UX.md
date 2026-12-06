@@ -115,7 +115,7 @@ Preservar cambios ajenos (incluido trabajo en workflows), no force push, reset d
 |---|---|---|---|
 | C0 | PASS | baseline reproducido; `chat:ux:cat:check` 4/4 en rojo (faltan tools de misión) · `docs/C0_UX_BASELINE.md` | (este commit) |
 | C1 | PASS | `chat:team:check` C1 OK; team_picker + activación idempotente + lectura web · `docs/C1_TEAM_FROM_CHAT.md` | (este commit) |
-| C2 | Pendiente | — | — |
+| C2 | PASS | `chat:mission:check` C2 OK; `chat:ux:cat:check` 4/4 · `docs/C2_MISSIONS_AND_BUDGET.md` | (este commit) |
 | C3 | Pendiente | — | — |
 | C4 | Pendiente | — | — |
 

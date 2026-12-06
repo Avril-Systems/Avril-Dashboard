@@ -31,6 +31,14 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
   const [missions, setMissions] = useState<Mission[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({
+    title: '',
+    objective: '',
+    criteria: '',
+    budget: '80000',
+  });
 
   const load = useCallback(async () => {
     try {
@@ -52,6 +60,46 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
     const timer = setInterval(() => void load(), 4_000);
     return () => clearInterval(timer);
   }, [load]);
+
+  const createMission = async () => {
+    setCreating(true);
+    setError(null);
+    try {
+      const criteria = form.criteria
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const budget = Number(form.budget);
+      if (!form.objective.trim()) throw new Error('El objetivo es obligatorio.');
+      if (!Number.isFinite(budget) || budget < 4_000) throw new Error('El presupuesto debe ser ≥ 4.000 tokens.');
+      const res = await fetch('/api/orchestration/missions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'create',
+          sessionId,
+          title: form.title.trim() || form.objective.trim().slice(0, 100),
+          objective: form.objective.trim(),
+          successCriteria: criteria,
+          authorizations: [],
+          restrictions: [],
+          authorizedBudgetTokens: Math.trunc(budget),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body?.ok !== true) {
+        throw new Error(body?.error?.message ?? body?.error ?? 'No se pudo crear la misión.');
+      }
+      setForm({ title: '', objective: '', criteria: '', budget: '80000' });
+      setShowCreate(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo crear la misión.');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const act = async (missionId: string, action: 'pause' | 'resume' | 'increase' | 'cancel') => {
     setBusy(true);
@@ -81,10 +129,64 @@ export default function AgentMissionsPanel({ sessionId }: { sessionId: string })
 
   return (
     <section className="space-y-2 rounded-lg border border-border/60 bg-background/40 p-3">
-      <div>
-        <p className="text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">Misiones</p>
-        <p className="text-[10px] text-muted-foreground">Presupuesto autorizado, consumido, reservado y disponible.</p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-xs font-heading uppercase tracking-[0.12em] text-muted-foreground">Misiones</p>
+          <p className="text-[10px] text-muted-foreground">Presupuesto autorizado, consumido, reservado y disponible.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreate((value) => !value)}
+          className="rounded border border-border px-2 py-0.5 text-[9px] text-muted-foreground hover:text-foreground"
+        >
+          {showCreate ? 'Cerrar' : 'Nueva misión'}
+        </button>
       </div>
+      {showCreate ? (
+        <div className="space-y-1.5 rounded border border-border/50 bg-background/30 p-2">
+          <input
+            value={form.title}
+            onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+            placeholder="Título (opcional)"
+            className="w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
+          />
+          <textarea
+            value={form.objective}
+            onChange={(event) => setForm((current) => ({ ...current, objective: event.target.value }))}
+            placeholder="Objetivo verificable"
+            rows={2}
+            className="w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
+          />
+          <textarea
+            value={form.criteria}
+            onChange={(event) => setForm((current) => ({ ...current, criteria: event.target.value }))}
+            placeholder="Criterios de éxito (uno por línea)"
+            rows={2}
+            className="w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
+          />
+          <label className="block text-[9px] text-muted-foreground">
+            Tope de tokens
+            <input
+              type="number"
+              min={4_000}
+              max={4_000_000}
+              step={1_000}
+              value={form.budget}
+              onChange={(event) => setForm((current) => ({ ...current, budget: event.target.value }))}
+              className="mt-0.5 w-full rounded border border-border/60 bg-background/60 px-2 py-1 text-[10px] text-foreground"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => void createMission()}
+            className="rounded border border-brand/40 bg-brand/15 px-2 py-1 text-[10px] text-brand disabled:opacity-50"
+          >
+            {creating ? 'Creando…' : 'Crear misión autorizada'}
+          </button>
+          <p className="text-[9px] text-muted-foreground">Requiere rol admin/owner; el modelo no puede crear ni ampliar este presupuesto.</p>
+        </div>
+      ) : null}
       {error ? <p className="text-[11px] text-danger-text">{error}</p> : null}
       {!error && missions.length === 0 ? <p className="text-[11px] text-muted-foreground">Sin misiones en esta sesión.</p> : null}
       <div className="space-y-2">

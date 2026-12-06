@@ -142,6 +142,8 @@ type RequestBody = {
   model?: 'auto' | 'openai' | 'codex' | 'opus' | 'venice' | 'mock';
   /** Confirmación ligada a una propuesta persistida (punto 2). */
   confirmProposalId?: string;
+  /** C2 — presupuesto revisado por el operador antes de aprobar una misión. */
+  proposalBudgetTokens?: number;
   /** Cancelación de una propuesta pendiente. */
   cancelProposalId?: string;
   /** Menciones estructuradas (I05): identidad real, no solo texto. */
@@ -677,7 +679,7 @@ function toolCallDetail(tool: string, args: unknown): string | undefined {
   return undefined;
 }
 
-export async function POST(req: Request) {
+export async function POST(req: Request): Promise<NextResponse> {
   try {
     /** Wallet verificada por cookie firmada; null si no hay sesión. */
     const actorAddress = readSession(req)?.address ?? null;
@@ -877,13 +879,22 @@ export async function POST(req: Request) {
         return errorResponse(400, 'BAD_REQUEST', 'La propuesta usa una herramienta no disponible para este arnés.');
       }
 
-      const call: ToolCall = { tool: def.name, args: claim.proposal.args };
+      let confirmArgs: Record<string, unknown> = claim.proposal.args;
+      if (def.name === 'propose_mission' && body.proposalBudgetTokens !== undefined) {
+        const budget = Math.trunc(Number(body.proposalBudgetTokens));
+        if (!Number.isFinite(budget) || budget < 4_000 || budget > 4_000_000) {
+          return errorResponse(400, 'BAD_REQUEST', 'El presupuesto debe estar entre 4.000 y 4.000.000 tokens.');
+        }
+        confirmArgs = { ...confirmArgs, authorizedBudgetTokens: budget };
+      }
+      const call: ToolCall = { tool: def.name, args: confirmArgs };
       const outcome = await executeConfirmedAgentTool(call, {
         sessionId: claim.proposal.sessionId,
         harnessType: confirmHarness,
         agentKey: claim.proposal.agentKey,
         organizationId: org.organizationId,
         actorRole: org.role,
+        ...(actorAddress ? { actorAddress } : {}),
       });
 
       try {
@@ -3011,6 +3022,19 @@ export async function POST(req: Request) {
                   tool: pendingProposal.tool,
                   summary: pendingProposal.summary,
                   expiresAt: pendingProposal.expiresAt,
+                  ...(pendingProposal.tool === 'propose_mission'
+                    ? {
+                        mission: {
+                          budget: Math.max(0, Math.trunc(Number(pendingProposal.arguments.authorizedBudgetTokens) || 0)),
+                          objective: String(pendingProposal.arguments.objective ?? ''),
+                          criteria: Array.isArray(pendingProposal.arguments.successCriteria)
+                            ? (pendingProposal.arguments.successCriteria as unknown[]).filter(
+                                (entry): entry is string => typeof entry === 'string',
+                              )
+                            : [],
+                        },
+                      }
+                    : {}),
                 }
               : null,
           })

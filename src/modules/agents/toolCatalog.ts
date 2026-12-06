@@ -40,6 +40,8 @@ export type AgentToolName =
   | 'get_delegation_result'
   | 'cancel_delegation'
   | 'get_operating_state'
+  | 'get_mission_state'
+  | 'propose_mission'
   | 'propose_plan'
   | 'create_task'
   | 'update_task'
@@ -306,6 +308,36 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       { name: 'includeDone', type: 'string', description: 'Incluir tareas Done (default true).' },
       { name: 'objectiveId', type: 'string', description: 'Filtrar por objetivo.' },
+    ],
+  },
+  {
+    name: 'get_mission_state',
+    kind: 'read',
+    description:
+      'Lee el estado REAL de las misiones de esta sesión: misión activa, presupuesto autorizado/consumido/reservado/disponible, criterios, autorizaciones y restricciones. Plan y objetivos NO son una misión ni autorizan gasto.',
+    args: [
+      { name: 'missionId', type: 'string', description: 'Misión concreta; si se omite devuelve la activa y las recientes.' },
+    ],
+  },
+  {
+    name: 'propose_mission',
+    kind: 'write',
+    description:
+      'Propone crear una misión operativa que autoriza presupuesto. NO la crea: requiere confirmación explícita del operador. Incluye objetivo medible, criterios de éxito, autorizaciones, restricciones y un tope de tokens fundamentado en la tarea. El modelo nunca crea ni amplía presupuesto por su cuenta.',
+    preconditions: [
+      'Debe existir un objetivo concreto del usuario y un especialista/equipo capaz de ejecutarlo.',
+      'El presupuesto propuesto debe estar justificado por la tarea y ser revisable por el operador.',
+      'La misión queda pendiente hasta que el operador confirme la tarjeta.',
+    ],
+    args: [
+      { name: 'title', type: 'string', required: true, description: 'Título corto de la misión.' },
+      { name: 'objective', type: 'string', required: true, description: 'Objetivo verificable y acotado.' },
+      { name: 'successCriteria', type: 'object', required: true, description: 'Lista de criterios de éxito medibles.' },
+      { name: 'authorizations', type: 'object', required: true, description: 'Lista de acciones autorizadas (p. ej. leer y escribir en una colección).' },
+      { name: 'restrictions', type: 'object', required: true, description: 'Lista de restricciones (p. ej. no contactar, no publicar).' },
+      { name: 'authorizedBudgetTokens', type: 'number', required: true, description: 'Tope de tokens a autorizar (el operador puede ajustarlo antes de aprobar).' },
+      { name: 'planId', type: 'string', description: 'Plan relacionado, si existe. Opcional: una misión no requiere plan.' },
+      { name: 'objectiveId', type: 'string', description: 'Objetivo del plan relacionado, si existe. Opcional.' },
     ],
   },
   {
@@ -743,6 +775,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'list_agent_messages',
   'request_delegation',
   'get_operating_state',
+  'get_mission_state',
   'propose_plan',
   'create_task',
   'update_task',

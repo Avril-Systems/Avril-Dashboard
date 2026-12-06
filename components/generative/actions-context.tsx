@@ -6,7 +6,7 @@ export type GenUiActions = {
   /** null = todavía no sabemos qué propuestas siguen pendientes. */
   pendingProposalIds: Set<string> | null;
   busyProposalId: string | null;
-  onConfirmProposal: (proposalId: string) => void;
+  onConfirmProposal: (proposalId: string, overrides?: { budget?: number }) => void;
   onCancelProposal: (proposalId: string) => void;
   /** Sesión activa para acciones acotadas, como activar el equipo desde el chat. */
   sessionId: string | null;

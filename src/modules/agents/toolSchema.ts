@@ -73,6 +73,22 @@ function specialSchema(name: string): JsonSchema | null {
     );
   }
 
+  if (name === 'propose_mission') {
+    return strictObject(
+      {
+        title: string('Título corto de la misión.'),
+        objective: string('Objetivo verificable y acotado.'),
+        successCriteria: { type: 'array', minItems: 1, maxItems: 20, items: string() },
+        authorizations: { type: 'array', maxItems: 20, items: string() },
+        restrictions: { type: 'array', maxItems: 20, items: string() },
+        authorizedBudgetTokens: { type: 'number', minimum: 4_000, maximum: 4_000_000 },
+        planId: string('Plan relacionado (opcional).'),
+        objectiveId: string('Objetivo relacionado (opcional).'),
+      },
+      ['title', 'objective', 'successCriteria', 'authorizations', 'restrictions', 'authorizedBudgetTokens'],
+    );
+  }
+
   if (name === 'load_tools') {
     return strictObject(
       {

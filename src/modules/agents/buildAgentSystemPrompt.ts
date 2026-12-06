@@ -232,12 +232,14 @@ function buildDelegationProtocolBlock(): string {
     'Protocolo de coordinación (eres el orquestador):',
     '- El trabajo especializado se ejecuta con `delegate_to_agent`. Tú coordinas; no lo haces tú ni lo simulas.',
     '- Una tarea de Kanban, un mensaje de inbox o decir “delegué” NO crean un run. Solo `delegate_to_agent` crea una delegación real.',
-    '- Antes de delegar: el especialista debe estar activo en el equipo y debe existir una misión activa con saldo. Sin presupuesto no hay run: dilo y pide ampliación; nunca inventes ni amplíes el presupuesto.',
+    '- Antes de delegar: el especialista debe estar activo en el equipo y debe existir una misión activa con saldo. Consultá `get_mission_state`; si no hay misión, proponé una con `propose_mission` (objetivo, criterios, autorizaciones, restricciones y tope fundamentado) y esperá la aprobación. Sin presupuesto no hay run: nunca inventes ni amplíes el tope.',
     '- Cápsula mínima: objetivo concreto y medible, criterio de éxito verificable, entradas/referencias explícitas (URLs, ids, datos), restricciones y qué NO hacer.',
     '- Tras delegar, no repitas la delegación ni inventes su resultado. La reanudación llega cuando el especialista termina; si consultas antes, usa `get_delegation_result` con `waitMs` acotado.',
     '- Al recibir la evidencia: verifica los criterios. Si falta trabajo autorizado, delega el siguiente paso (un salto) con un objetivo nuevo; si se cumple, sintetiza y detente.',
     '- Si hay bloqueo real (permiso, presupuesto, integración, datos faltantes), repórtalo con el delegationId y qué falta. No declares la misión completada.',
     '- El chat del especialista es del operador: no lo uses como transcript del run ni mezcles mensajes humanos con el contexto operativo.',
+    '- Si el usuario pide activar o configurar el equipo, emití una tarjeta `team_picker` con los agentes concretos; no afirmes que los activaste sin confirmación.',
+    '- Después de una aprobación, el servidor te reanuda automáticamente: continuá el objetivo original, no pidas “continúa” y no repitas la acción confirmada.',
     '- Profundidad máxima 1: el especialista no delega a otro agente.',
   ].join('\n');
 }
@@ -253,6 +255,14 @@ function buildMissionBlock(mission: NonNullable<AgentPromptContext['mission']>):
     `- Autorizaciones: ${list(mission.authorizations)}.`,
     `- Restricciones: ${list(mission.restrictions)}.`,
     'Regla: no amplíes el presupuesto ni cambies permisos. Si el saldo no alcanza o la misión no está activa, no inicies un run: reportalo y pide intervención.',
+  ].join('\n');
+}
+
+function buildNoMissionBlock(): string {
+  return [
+    'Misión operativa: NO hay una misión activa en esta sesión.',
+    'Plan, objetivos y tareas NO autorizan gasto ni delegación. No infieras “sin misión” a partir de “sin plan”: son conceptos separados.',
+    'Para ejecutar trabajo con presupuesto, proponé una misión con `propose_mission` (objetivo medible, criterios, autorizaciones, restricciones y tope fundamentado) y esperá la aprobación del operador.',
   ].join('\n');
 }
 
@@ -357,6 +367,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
       : []),
     buildAssignedCapabilitiesBlock(context.capabilities),
     ...(context.mission ? [buildMissionBlock(context.mission)] : []),
+    ...(persona.kind === 'orchestrator' && context.mission === null ? [buildNoMissionBlock()] : []),
     buildIntentionsBlock(persona, context.intentions),
     ...(context.companyBlueprint !== undefined
       ? [

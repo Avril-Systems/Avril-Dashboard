@@ -22,6 +22,12 @@ import { isHarnessKey } from '@/convex/lib/harnessContracts';
 import type { OrchestratorRequirement } from '@/src/modules/harness/readiness';
 import { consultAgent } from '@/src/modules/communication/consult';
 import {
+  createAgentMission,
+  getActiveAgentMission,
+  getAgentMission,
+  listAgentMissions,
+} from '@/src/lib/missionServer';
+import {
   cancelAgentDelegation,
   createAgentDelegation,
   getAgentDelegation,
@@ -74,6 +80,7 @@ import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } fr
 import { summarizeStrategyChange } from './intentionResults.ts';
 import { formatHarnessContracts } from './harnessContractSummary.ts';
 import { getAgentTool, toolsForAgent } from './toolCatalog';
+import { MAX_LOADED_TOOLS } from './toolSelection.ts';
 import { toolInputSchema } from './toolSchema';
 import { readToolArtifact } from '../memory/toolArtifacts.ts';
 import type { ToolCall } from './toolProtocol';
@@ -773,6 +780,10 @@ export async function executeAgentTool(
         }
         if (!includeDone) tasks = tasks.filter((task) => !task.isTerminal);
         if (objectiveId) tasks = tasks.filter((task) => task.objectiveId === objectiveId);
+        const [activeMission, missions] = await Promise.all([
+          getActiveAgentMission(context.sessionId).catch(() => null),
+          listAgentMissions(context.sessionId, 5).catch(() => []),
+        ]);
         return {
           tool: call.tool,
           ok: true,
@@ -783,11 +794,32 @@ export async function executeAgentTool(
             plans: board.plans.slice(0, 5),
             objectives: board.objectives,
             agents: board.agents,
+            // C2 — misión y presupuesto son un concepto separado de plan/objetivos.
+            mission: activeMission,
+            missions,
             legacyTaskCount: board.legacyTasks.length,
           },
         };
       }
-    case 'get_company_blueprint': {
+    case 'get_mission_state': {
+        const missionId = asString(call.args.missionId, 80);
+        const activeMission = await getActiveAgentMission(context.sessionId).catch(() => null);
+        const missions = missionId
+          ? [await getAgentMission(missionId).catch(() => null)].filter(Boolean)
+          : await listAgentMissions(context.sessionId, 10).catch(() => []);
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            sessionId: context.sessionId,
+            active: activeMission,
+            missions,
+            count: missions.length,
+            note:
+              'Plan y objetivos no autorizan gasto. Solo una misión activa con saldo permite delegar trabajo.',
+          },
+        };
+      }    case 'get_company_blueprint': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         return {
           tool: call.tool,
@@ -896,15 +928,25 @@ export async function executeAgentTool(
       }
       case 'load_tools': {
         const raw = call.args.tools;
-        const names = Array.isArray(raw)
-          ? raw.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim())
-          : [];
+        const names = Array.from(
+          new Set(
+            Array.isArray(raw)
+              ? raw.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim())
+              : [],
+          ),
+        );
         if (!names.length) throw new Error('Falta tools con al menos un nombre.');
         const allowed = new Set(
           toolsForAgent(context.harnessType ?? null, { orchestrator: !context.harnessType }).map((tool) => tool.name),
         );
-        const unique = Array.from(new Set(names)).slice(0, 12);
-        const loaded = unique
+        // C2 — el set seleccionado reserva cupo para estas tools. El tope evita
+        // desplazar a las esenciales del rol.
+        const requested = names.slice(0, MAX_LOADED_TOOLS);
+        const notSelected = names.slice(MAX_LOADED_TOOLS);
+        const known = names.filter((name) => Boolean(getAgentTool(name)));
+        const denied = known.filter((name) => !allowed.has(name as any));
+        const unknown = names.filter((name) => !getAgentTool(name));
+        const loaded = requested
           .filter((name) => allowed.has(name as any))
           .map((name) => getAgentTool(name))
           .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
@@ -918,8 +960,16 @@ export async function executeAgentTool(
               args: tool.args,
               inputSchema: toolInputSchema(tool),
             })),
-            missing: unique.filter((name) => !loaded.some((tool) => tool.name === name)),
-            note: 'Esquemas cargados. En la siguiente inferencia estarán disponibles con sus argumentos exactos.',
+            requested: names,
+            missing: names.filter((name) => !loaded.some((tool) => tool.name === name)),
+            denied,
+            unknown,
+            notSelected,
+            note:
+              'Esquemas cargados. La siguiente inferencia los incluye con prioridad sobre tools opcionales. ' +
+              (notSelected.length
+                ? `No seleccionadas por el límite del turno: ${notSelected.join(', ')}.`
+                : ''),
           },
         };
       }
@@ -1086,8 +1136,14 @@ export function summarizeToolOutcome(
       const tasks = Array.isArray(data.tasks) ? data.tasks : [];
       const plans = Array.isArray(data.plans) ? data.plans : [];
       const objectives = Array.isArray(data.objectives) ? data.objectives : [];
+      const mission = data.mission;
       return [
         `Plan: ${plans[0] ? `v${plans[0].version} ${plans[0].title} (${plans[0].status})` : 'sin plan'}.`,
+        `Misión: ${
+          mission
+            ? `${mission.title} (${mission.status}) · ${mission.availableTokens}/${mission.authorizedBudgetTokens} tokens disponibles`
+            : 'sin misión activa (plan/objetivos no autorizan gasto)'
+        }.`,
         `Objetivos: ${objectives.map((objective: any) => `${objective.title} ${objective.metric?.current ?? 0}/${objective.metric?.target ?? 0} ${objective.metric?.unit ?? ''}${objective.metric?.measurementStatus === 'unavailable' ? ' (sin fuente)' : ''}`).join(' · ') || 'ninguno'}.`,
         `Tareas (${tasks.length}):`,
         ...tasks.slice(0, 25).map((task: any) => {
@@ -1095,6 +1151,24 @@ export function summarizeToolOutcome(
           const blockers = (task.blockers ?? []).filter((blocker: any) => !blocker.resolved).length;
           return `- ${task._id} · ${task.columnId} · ${task.title} · ${assignee}${blockers ? ` · ${blockers} bloqueo(s)` : ''}`;
         }),
+      ].join('\n');
+    }
+    case 'get_mission_state': {
+      const active = data.active;
+      const missions = Array.isArray(data.missions) ? data.missions : [];
+      return [
+        `Misión activa: ${
+          active
+            ? `${active.title} (${active.status}) · ${active.availableTokens}/${active.authorizedBudgetTokens} disponibles · reservado ${active.reservedTokens}`
+            : 'ninguna'
+        }.`,
+        `Misiones recientes (${missions.length}): ${
+          missions
+            .slice(0, 5)
+            .map((mission: any) => `${mission.title} [${mission.status}] ${mission.availableTokens}/${mission.authorizedBudgetTokens}`)
+            .join(' · ') || 'ninguna'
+        }.`,
+        `Criterios de la activa: ${(active?.successCriteria ?? []).join(' · ') || 'sin criterios'}.`,
       ].join('\n');
     }
     case 'get_company_blueprint': {
@@ -1459,6 +1533,46 @@ export async function executeConfirmedAgentTool(
           data: {
             message,
             note: 'Solicitud de delegación registrada. NO se encoló ni ejecutó: requiere confirmación humana con assign_activity.',
+          },
+        };
+      }
+      case 'propose_mission': {
+        if (context.harnessType) throw new Error('Solo el orquestador puede proponer misiones.');
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        if (!context.actorAddress) throw new Error('Falta la identidad del operador que confirma.');
+        const title = asString(call.args.title, 160);
+        const objective = asString(call.args.objective, 4_000);
+        const successCriteria = asStringArrayValue(call.args.successCriteria, 20);
+        const authorizations = asStringArrayValue(call.args.authorizations, 20);
+        const restrictions = asStringArrayValue(call.args.restrictions, 20);
+        const budget = Math.trunc(Number(call.args.authorizedBudgetTokens));
+        if (!title || !objective) throw new Error('Faltan title y objective.');
+        if (!successCriteria.length) throw new Error('La misión necesita al menos un criterio de éxito.');
+        if (!Number.isFinite(budget) || budget < 4_000) {
+          throw new Error('authorizedBudgetTokens debe ser un número ≥ 4.000.');
+        }
+        const planId = asString(call.args.planId, 80);
+        const objectiveId = asString(call.args.objectiveId, 80);
+        const mission = await createAgentMission({
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          parentAgentKey: context.agentKey ?? 'swarm-strategy',
+          title,
+          objective,
+          successCriteria,
+          authorizations,
+          restrictions,
+          authorizedBudgetTokens: budget,
+          actorAddress: context.actorAddress,
+          ...(planId ? { planId } : {}),
+          ...(objectiveId ? { objectiveId } : {}),
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            mission,
+            note: 'Misión creada con el presupuesto aprobado. El modelo no puede ampliarla.',
           },
         };
       }
@@ -2325,6 +2439,15 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
         `Solicitud de delegación para @${message.toAgentKey ?? '?'} registrada (${message.status ?? 'sent'}).`,
         `messageId ${message._id ?? '?'} · threadId ${message.threadId ?? '?'}.`,
         'NO se encoló ni ejecutó: la delegación real requiere confirmación humana con assign_activity.',
+      ].join(' ');
+    }
+    case 'propose_mission': {
+      const mission = data.mission ?? {};
+      return [
+        `Misión creada: ${mission.title ?? '?'} (${mission.status ?? 'active'}).`,
+        `Presupuesto autorizado: ${Number(mission.authorizedBudgetTokens ?? 0).toLocaleString()} tokens.`,
+        `Criterios: ${(mission.successCriteria ?? []).join(' · ') || 'sin criterios'}.`,
+        'El modelo no puede ampliar este tope; la ampliación es una acción del operador.',
       ].join(' ');
     }
     case 'propose_plan': {

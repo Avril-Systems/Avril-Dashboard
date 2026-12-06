@@ -827,7 +827,7 @@ export default function OfficeAgentChat({
 
   /** Confirmación por id: la usan tanto el banner como las tarjetas del mensaje. */
   const confirmProposalById = useCallback(
-    async (proposalId: string) => {
+    async (proposalId: string, overrides?: { budget?: number }) => {
       if (!proposalId || !activeAgent || !sessionId || sending) return;
       setSending(true);
       setBusyProposalId(proposalId);
@@ -837,7 +837,12 @@ export default function OfficeAgentChat({
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json', ...authHeaders },
-          body: JSON.stringify({ sessionId, agentKey: activeAgent.agentKey, confirmProposalId: proposalId }),
+          body: JSON.stringify({
+            sessionId,
+            agentKey: activeAgent.agentKey,
+            confirmProposalId: proposalId,
+            ...(overrides?.budget !== undefined ? { proposalBudgetTokens: overrides.budget } : {}),
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data?.ok === false) {
@@ -1094,7 +1099,7 @@ export default function OfficeAgentChat({
             value={{
               pendingProposalIds,
               busyProposalId,
-              onConfirmProposal: (proposalId) => void confirmProposalById(proposalId),
+              onConfirmProposal: (proposalId, overrides) => void confirmProposalById(proposalId, overrides),
               onCancelProposal: (proposalId) => void cancelProposalById(proposalId),
               sessionId,
               activeAgentKeys: agents.map((agent) => agent.agentKey),

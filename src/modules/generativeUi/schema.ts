@@ -230,6 +230,10 @@ export const approvalPropsSchema = z.object({
   summary: z.string().max(2_000),
   expiresAt: z.number().int().positive().optional(),
   destructive: z.boolean().optional(),
+  /** C2 — misión: el operador puede revisar/editar el tope antes de aprobar. */
+  missionBudget: z.number().int().min(4_000).max(4_000_000).optional(),
+  missionObjective: z.string().max(2_000).optional(),
+  missionCriteria: z.array(z.string().max(500)).max(20).optional(),
 });
 
 export const approvalBlockSchema = z.object({

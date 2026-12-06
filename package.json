@@ -65,7 +65,8 @@
     "orchestrator:delegation:check": "node script/orchestrator-delegation-check.mjs",
     "s4:certify": "node script/s4-certification.mjs",
     "chat:ux:cat:check": "node --test script/chat-ux-catalog-check.mjs",
-    "chat:team:check": "node script/chat-team-activation-check.mjs"
+    "chat:team:check": "node script/chat-team-activation-check.mjs",
+    "chat:mission:check": "node script/chat-mission-check.mjs"
   },
   "dependencies": {
     "@human.tech/passport-embed": "^0.3.4",

@@ -9,6 +9,8 @@ import type { AgentToolDef } from './toolCatalog.ts';
 
 const ORCHESTRATOR_BASE = [
   'get_operating_state',
+  'get_mission_state',
+  'propose_mission',
   'get_company_blueprint',
   'save_company_blueprint',
   'invoke_extension',
@@ -21,8 +23,24 @@ const ORCHESTRATOR_BASE = [
   'data_list_collections',
   'data_query_records',
   'data_upsert_record',
+  'data_create_collection',
   'load_tools',
 ];
+
+/**
+ * C2 — cupo reservado. Las tools esenciales del rol y las que el modelo pidió
+ * con `load_tools` nunca se descartan por el recorte de `maxTools`.
+ */
+const ORCHESTRATOR_ESSENTIAL = new Set([
+  'get_operating_state',
+  'get_mission_state',
+  'propose_mission',
+  'delegate_to_agent',
+  'get_delegation_result',
+  'data_upsert_record',
+  'data_create_collection',
+  'load_tools',
+]);
 
 const HARNESS_BASE = [
   'get_my_intention',
@@ -31,11 +49,24 @@ const HARNESS_BASE = [
   'get_activity_result',
   'get_operating_state',
   'get_company_blueprint',
+  'get_mission_state',
   'data_list_collections',
   'data_query_records',
   'data_upsert_record',
   'load_tools',
 ];
+
+const HARNESS_ESSENTIAL = new Set([
+  'invoke_extension',
+  'get_activity_result',
+  'data_query_records',
+  'data_upsert_record',
+  'data_create_collection',
+  'load_tools',
+]);
+
+/** Cupo máximo de tools que `load_tools` puede incorporar al set seleccionado. */
+export const MAX_LOADED_TOOLS = 6;
 
 export function selectAgentTools(input: {
   allTools: AgentToolDef[];
@@ -46,21 +77,26 @@ export function selectAgentTools(input: {
   maxTools?: number;
 }): AgentToolDef[] {
   const allowed = new Map<string, AgentToolDef>(input.allTools.map((tool) => [tool.name, tool]));
-  const names = new Set<string>(
-    input.harnessType ? HARNESS_BASE : input.orchestrator ? ORCHESTRATOR_BASE : [],
-  );
-  for (const name of input.loaded ?? []) names.add(name);
-  for (const name of input.recent ?? []) names.add(name);
+  const base = input.harnessType ? HARNESS_BASE : input.orchestrator ? ORCHESTRATOR_BASE : [];
+  const essential = input.harnessType ? HARNESS_ESSENTIAL : ORCHESTRATOR_ESSENTIAL;
+  const loaded = new Set(Array.from(input.loaded ?? []).filter((name) => allowed.has(name)));
+  const recent = new Set(Array.from(input.recent ?? []).filter((name) => allowed.has(name)));
+  const names = new Set<string>(base);
+  for (const name of loaded) names.add(name);
+  for (const name of recent) names.add(name);
   if (allowed.has('load_tools')) names.add('load_tools');
 
-  const selected: AgentToolDef[] = [];
-  for (const name of names) {
-    const tool = allowed.get(name);
-    if (!tool) continue;
-    selected.push(tool);
-  }
   // Respeta el orden del catálogo para mantener la caché de prompt estable.
-  const order = new Map(input.allTools.map((tool, index) => [tool.name, index]));
-  selected.sort((a, b) => (order.get(a.name) ?? 0) - (order.get(b.name) ?? 0));
-  return selected.slice(0, Math.max(1, input.maxTools ?? 14));
+  const ordered = input.allTools.filter((tool) => names.has(tool.name));
+  const cap = Math.max(1, input.maxTools ?? 14);
+
+  // 1) esenciales + tools cargadas: nunca se recortan antes que las opcionales.
+  const required = ordered.filter((tool) => essential.has(tool.name) || loaded.has(tool.name));
+  const selected = required.slice(0, cap);
+  // 2) recientes y base completan los huecos hasta el límite deliberado.
+  for (const tool of ordered) {
+    if (selected.length >= cap) break;
+    if (!selected.some((entry) => entry.name === tool.name)) selected.push(tool);
+  }
+  return selected;
 }
