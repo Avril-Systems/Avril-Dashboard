@@ -677,6 +677,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'input', type: 'object', description: 'Input de la actividad según su definición (sin secretos).' },
       { name: 'title', type: 'string', description: 'Título corto opcional para el run.' },
       { name: 'taskId', type: 'string', description: 'Tarea del tablero a la que se vincula esta ejecución.' },
+      { name: 'missionId', type: 'string', description: 'Misión activa autorizada por el operador. Obligatoria para discover_prospects; el servidor no la sustituye por la última activa.' },
     ],
   },
   {

@@ -2260,6 +2260,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             return {
               harnessType: 'prospecting',
               activity: 'discover_prospects',
+              missionId: mission._id,
               title: `Descubrimiento · ${mission.title}`.slice(0, 120),
               input: {
                 objective: mission.objective,
@@ -2448,6 +2449,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         return {
           harnessType: 'prospecting',
           activity: 'discover_prospects',
+          missionId: mission._id,
           title: `Descubrimiento · ${mission.title}`.slice(0, 120),
           input: {
             objective: mission.objective,

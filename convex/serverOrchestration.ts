@@ -934,11 +934,15 @@ export const assignHarnessActivity = mutation({
       }
     }
 
-    // O1/O2: la actividad de descubrimiento hereda la misión activa MÁS RECIENTE
-    // de la sesión (mismo criterio que getActiveAgentMissionServer). Sin `desc`
-    // Convex devolvía la más antigua y el gasto se atribuía a otra autorización.
+    // O1/O2/O3: descubrimiento exige una misión explícita. El servidor no la
+    // sustituye por la última activa: la autorización debe ser la que el
+    // operador aprobó en la propuesta. Otras actividades conservan el fallback
+    // histórico para no romper sus flujos.
+    if (args.activity === 'discover_prospects' && !args.missionId) {
+      throw new Error('mission_required_for_discovery: envía el missionId autorizado en la propuesta.');
+    }
     let missionId = args.missionId;
-    if (!missionId && args.sessionId && args.activity === 'discover_prospects') {
+    if (!missionId && args.sessionId && args.activity !== 'discover_prospects') {
       const active = await ctx.db
         .query('agentMissions')
         .withIndex('by_session_status', (q) => q.eq('sessionId', args.sessionId!).eq('status', 'active'))

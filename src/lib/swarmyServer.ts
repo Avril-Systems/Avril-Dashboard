@@ -225,6 +225,7 @@ export async function assignHarnessActivity(input: {
   organizationId?: string;
   sessionId?: string;
   taskId?: string;
+  missionId?: string;
   harnessType: string;
   activity: string;
   title?: string;
@@ -240,6 +241,7 @@ export async function assignHarnessActivity(input: {
     ...(input.organizationId ? { organizationId: input.organizationId } : {}),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     ...(input.taskId ? { taskId: input.taskId } : {}),
+    ...(input.missionId ? { missionId: input.missionId } : {}),
     harnessType: input.harnessType,
     activity: input.activity,
     title: input.title,

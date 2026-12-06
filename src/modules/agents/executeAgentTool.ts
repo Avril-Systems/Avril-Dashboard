@@ -2202,10 +2202,12 @@ export async function executeConfirmedAgentTool(
         const title = asString(call.args.title, 120);
         const normalized = normalizeActivityInput(harnessType, activity, call.args.input ?? {});
         const taskId = asString(call.args.taskId, 80);
+        const missionId = asString(call.args.missionId, 80);
         const assigned = await assignHarnessActivity({
           organizationId: context.organizationId ?? undefined,
           sessionId: context.sessionId,
           ...(taskId ? { taskId } : {}),
+          ...(missionId ? { missionId } : {}),
           harnessType: normalized.harnessType,
           activity: activity as string,
           title: title || undefined,

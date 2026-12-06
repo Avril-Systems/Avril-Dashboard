@@ -64,6 +64,7 @@ export async function GET(req: Request) {
 
 type AssignBody = {
   sessionId?: unknown;
+  missionId?: unknown;
   harnessType?: unknown;
   activity?: unknown;
   title?: unknown;
@@ -90,6 +91,7 @@ export async function POST(req: Request) {
     const assigned = await assignHarnessActivity({
       organizationId: org.organizationId,
       sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+      ...(typeof body.missionId === 'string' ? { missionId: body.missionId } : {}),
       harnessType: normalized.harnessType as HarnessType,
       activity: body.activity as string,
       title: title || undefined,
