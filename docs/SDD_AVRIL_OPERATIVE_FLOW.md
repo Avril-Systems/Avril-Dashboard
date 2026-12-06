@@ -170,3 +170,56 @@ Pruebas baratas primero: tests puros para contrato, fuente, validación, cancel/
 ## 9. Decisiones posteriores (fuera de este SDD)
 
 Después de demostrar operación básica: ampliar catálogo bajo demanda vía extensiones existentes. Evaluar Jev únicamente como clasificador intercambiable para intenciones, selección de herramientas o calificación; medir contra baseline en precisión, costo y latencia. No es requisito de orquestación. A continuación separar Avril Workflows/producción de contenido con Venice; no introducir motor DAG para resolver prospección.
+
+---
+
+## 10. Estado real de implementación y certificación (2026-12-06)
+
+**Estado global: PARTIAL.** O1 y O2 quedaron aprobados funcionalmente; O3 cerró con build/typecheck PASS y resultados reales, pero la certificación A1–A10 no es total. No se mergeó a `main`, no se desplegó a producción y no se amplió el alcance.
+
+### Resultados operativos demostrados
+
+| Contexto | Actividad | Resultado | Evidencia |
+|---|---|---|---|
+| Avril Lab | `act_mxbfti5t_5enbau` | 3 AI builders nuevos, URLs 200, 5.367 tokens | `o1-evidence.json`, `o1-data.png` |
+| MotusDAO | `act_mxbh1wh5_hdxpbv` | 3 psicólogos nuevos (Puebla/Querétaro), URLs 200, 6.797 tokens de actividad | `o2-evidence.json`, `o2-data.png` |
+
+La colección `prospects` pasó de 10 a 15: +2 en `act_mxbgweam_4deoj9`, +3 en `act_mxbh1wh5_hdxpbv`; los duplicados se actualizaron por `profile_url`. La actividad final reporta 3; el incremento total de O2 es 5.
+
+### A1–A10
+
+| ID | Estado | Nota |
+|---|---|---|
+| A1 | PASS | Blueprint, equipo, misión y colección desde UI; persistencia en Convex. |
+| A2 | PARTIAL | Orquestador → `assign_activity` → worker; chat directo del especialista no re-ejecutado live. |
+| A3 | PASS | Avril 3 / Motus 3 nuevos; datos reales, no fixtures. |
+| A4 | PASS | IDs, URLs, procedencia y conteo en `/data`; O1 conserva 3. |
+| A5 | PASS | Dedup 409, cross-org rechazado y aprobación idempotente (segundo confirm 409). |
+| A6 | PARTIAL | Pausa/reanudación y cancelación de misión bloquean reserva; pausa/kill de run no re-ejecutados. |
+| A7 | PARTIAL | Presupuesto insuficiente y fuente no disponible bloquean; no se repitieron todos los límites. |
+| A8 | PASS | Resolver `web_search_exa`/`you-search`; dos ICPs con búsqueda general; sin fallback secreto. |
+| A9 | PARTIAL | `data:check` 25/25, `chat:isolation` 8/8, `chat:ui` 17/17; chats directos Marketing/Orquestador no re-ejecutados. |
+| A10 | PARTIAL | Typecheck/build PASS local; `harness:native` falla igual en `e437f6e` (preexistente); Vercel PENDING. |
+
+### Enforcement de presupuesto: límites reales
+
+- La reserva de actividad ahora se calcula con prompt real + salida máxima + margen y se exige antes de inferir.
+- Si el consumo real excede la reserva, se registra y liquida el real; la misión puede superar el tope y quedar `exhausted` después del hecho. No hay corte del proveedor ni reserva atómica compartida con el chat.
+- La continuación automática de un `assign_activity` se omite; antes provocó un consumo de 31.202 tokens en una misión de 30.000.
+- Pausar/cancelar una misión impide la reserva, pero el claim de una actividad ya encolada no consulta la misión; el bloqueo ocurre al ejecutar. No hay cancelación instantánea de una inferencia en curso ni borrado de registros parciales.
+- El histórico exacto de las inferencias fallidas O1 no es recuperable; la corrección aplica hacia adelante.
+
+### Reproducción
+
+1. `npm run dev` y `npm run harness:worker:reactive`.
+2. Avril: sesión `m9797szwk5c54nmbya9e0d14h18kgnwh`, colección `o1_prospectos_piloto`, actividad `act_mxbfti5t_5enbau`.
+3. Motus: sesión `m97974pbgvgvpc356qvjdjkd7h8kksnw`, colección `prospects`, actividad `act_mxbh1wh5_hdxpbv`; preparación y aprobación desde Office.
+4. Fixtures sin inferencia: aprobación dos veces → 409; pausar `sh75j01...` → reserva `mission_paused`; cancelar `sh72c7...` → reserva `mission_cancelled`.
+5. `npm run typecheck`, `npm run build`, y la regresión seleccionada de la sección 8.
+
+### Pendientes explícitos
+
+- Vercel: logs inaccesibles por token inválido; no declarar resuelto ni desplegar.
+- `harness:native:check` 3/4: `data_query_records` queda fuera de la selección mínima; preexistente en el baseline.
+- A2, A6, A7, A9 requieren repetir los flujos live indicados para certificación total.
+- No se modifican `main`, otras ramas ni `docs/P2_AVRIL_WORKFLOWS.md`.

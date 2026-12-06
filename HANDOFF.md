@@ -288,3 +288,64 @@ Además: `tsc --noEmit` 0, `lint` 0, `next build` OK.
 - Al crear una sesión se crea el orquestador nativo; los especialistas se recomiendan y se activan por selección.
 - Office muestra Intención → Empresa → Equipo → Estrategia/Kanban → operación.
 - Auto usa `deepseek-v4-1-flash-1017` vía Venice; identificador verificado y modelo visible.
+
+---
+
+## Cierre SDD Operative Flow (O1–O3, 2026-12-06)
+
+**Rama:** `feat/operational-simplification` (basada en `feat/progressive-onboarding` @ `e437f6e`).
+**Estado:** O1 y O2 aprobados funcionalmente; O3 **PARTIAL**. Sin merge a `main`, sin deploy, sin Avril Workflows.
+
+### Qué quedó implementado
+
+- Actividad `discover_prospects` por la cola/worker existente, con búsqueda general (Exa/You.com) resuelta por capacidad habilitada, evidencia textual, dedup en Avril Data y procedencia `sourceActivityId`.
+- Reserva de presupuesto por actividad, liquidación idempotente y corrección del usage en inferencias fallidas.
+- Preparación operativa en Office: Blueprint, misión, equipo y colección reales; misión con autorizaciones/restricciones; propuesta determinista `assign_activity` con aprobación humana.
+- `missionId` explícito para `discover_prospects`; el servidor ya no sustituye la autorización por la última misión activa.
+- Se omite la continuación automática tras `assign_activity` para evitar duplicados y consumo innecesario.
+
+### Commits locales
+
+```text
+f95016a fix(o3): reservar el máximo de inferencia antes de invocar al proveedor
+9338244 fix(o3): exigir la misión explícita autorizada en discover_prospects
+922ce44 feat(o2): asignación determinista desde el orquestador y misión vigente
+f157460 feat(o2): preparación operativa con blueprint, misión, equipo y recursos
+3c2ff4c fix(o1): contabilizar tokens de inferencias fallidas
+1eed78c feat(o1): misión, presupuesto y contexto por actividad
+817141c feat(o1): descubrimiento general con capacidad de búsqueda y Data
+a4dfb58 feat(o1): contrato discover_prospects y validación server-side
+```
+
+### Evidencia
+
+- Avril Lab: `act_mxbfti5t_5enbau`, 3 AI builders, 5.367 tokens; `.harness-runs/o1-evidence.json` y `o1-data.png`.
+- MotusDAO: `act_mxbh1wh5_hdxpbv`, 3 psicólogos nuevos, 6.797 tokens; `.harness-runs/o2-evidence.json` y `o2-data.png`.
+- Motus `prospects`: 10 → 15 (+2 en `act_mxbgweam_4deoj9`, +3 en `act_mxbh1wh5_hdxpbv`); duplicados actualizados por `profile_url`.
+- Fixtures O3: aprobación dos veces → segunda 409 `PROPOSAL_NOT_PENDING`; pausa `sh75j01...` → `mission_paused`; cancelación `sh72c7...` → `mission_cancelled`; sin inferencia.
+- Build: PASS, 93 páginas, 10 warnings preexistentes. Typecheck: 0.
+
+### Pruebas ejecutadas
+
+`harness:check` 14/14 · `harness:budget:check` 4/4 · `data:tools:check` 6/6 · `chat:ux:cat:check` 4/4 · `turn:closing:check` 4/4 · `harness:delegation:check` 5/5 · `mcp:security:check` 5/5 · `genui:copy:check` 3/3 · `prospects:check` 7/7 · `inference:usage:check` 1/1 · `data:check` 25/25 · `chat:isolation:check` 8/8 · `chat:ui:check` 17/17.
+
+`harness:native:check` 3/4: falla igual en `e437f6e` (`data_query_records` fuera de la selección mínima). No es regresión de O1–O3.
+
+### Límites y pendientes
+
+- **Vercel PENDING:** token local inválido; no hay logs; no se desplegó.
+- El consumo real puede superar la reserva (se reporta y liquida); no hay corte del proveedor ni reserva única compartida con el chat.
+- Pausa/cancelación bloquean la reserva, no el claim; no interrumpen una inferencia en curso.
+- Histórico de tokens de los dos fallos O1 no recuperable; no se inventó.
+- A2, A6, A7 y A9 quedan PARTIAL; se requiere repetir los flujos live para certificación total.
+- `docs/P2_AVRIL_WORKFLOWS.md` permanece untracked e intacto; no se tocaron otras ramas.
+
+### Reproducción
+
+```sh
+npm run dev
+npm run harness:worker:reactive
+# Office → sesión MotusDAO → preparación → propuesta → Confirmar
+npm run typecheck
+npm run build
+```
