@@ -21,7 +21,6 @@ const MAX_FETCH_URLS = 8;
 const MAX_TEXT_PER_CANDIDATE = 600;
 const MAX_OBJECTIVE_CHARS = 400;
 const DEFAULT_LLM_MAX_TOKENS = 6_000;
-const RESERVE_TOKENS = 10_000;
 
 function normalizeWhitespace(value) {
   return String(value ?? '')
@@ -155,6 +154,18 @@ export function buildSearchQuery(input) {
 
 function estimateTokens(value) {
   return Math.max(1, Math.ceil(String(value ?? '').length / 4));
+}
+
+/**
+ * Reserva conservadora para una llamada: prompt estimado (chars/3) + salida
+ * máxima + margen. Se exige ANTES de invocar al proveedor. Si no cabe, la
+ * actividad se bloquea sin iniciar inferencia.
+ */
+export function computeInferenceReservation(promptChars, maxOutputTokens = DEFAULT_LLM_MAX_TOKENS) {
+  const chars = Math.max(0, Number(promptChars) || 0);
+  const output = Math.max(1, Math.trunc(Number(maxOutputTokens) || DEFAULT_LLM_MAX_TOKENS));
+  const promptTokens = Math.ceil(chars / 3);
+  return Math.max(1, promptTokens + output + 1_000);
 }
 
 function parseJsonObject(raw) {
@@ -328,18 +339,19 @@ async function resolveCollection(ctx, collectionKey) {
   return collection;
 }
 
-async function reserveBudget(ctx) {
+async function reserveBudget(ctx, estimatedTokens) {
+  const required = Math.max(1, Math.trunc(estimatedTokens));
   const result = await ctx.convex.mutation(ctx.anyApi.agentMissions.reserveAgentMissionActivityServer, {
     serverSecret: ctx.serverSecret,
     activityId: ctx.activityId,
     missionId: ctx.missionId,
-    estimatedTokens: RESERVE_TOKENS,
+    estimatedTokens: required,
   });
   if (result?.blocked) {
     throw new AdapterBlockedError(
       result.blocked === 'mission_budget_exhausted'
-        ? `discover_prospects: presupuesto insuficiente (disponible ${result.available ?? 0}, requerido ${result.requested ?? RESERVE_TOKENS}).`
-        : `discover_prospects: la misión no permite consumo (${result.blocked}).`,
+        ? `discover_prospects: presupuesto insuficiente (disponible ${result.available ?? 0}, requerido ${result.requested ?? required}). No se inició inferencia.`
+        : `discover_prospects: la misión no permite consumo (${result.blocked}). No se inició inferencia.`,
     );
   }
   return result?.reserved ?? 0;
@@ -480,29 +492,31 @@ export async function runDiscoverProspects(input, ctx) {
     );
   }
 
-  const reserved = await reserveBudget(ctx);
+  const systemPrompt = [
+    'Eres un investigador de prospección. Trabajas SOLO con la evidencia textual entregada.',
+    'Devuelve JSON estricto, sin markdown: {"candidates":[{"values":{},"sourceUrl":"","evidence":"","confidence":0.0}]}.',
+    'Reglas:',
+    '- No inventes URLs, nombres, cargos ni señales. Si un dato no está en la fuente, omítelo.',
+    '- sourceUrl debe ser exactamente una de las URLs entregadas.',
+    '- evidence debe ser una cita textual (20+ caracteres) copiada de la fuente de ese sourceUrl.',
+    '- Descarta repositorios, organizaciones, listados y páginas que no sean el perfil de una persona cuando entityType=person.',
+    '- No incluyas emails, teléfonos ni datos de contacto. No contactes a nadie.',
+    `- Devuelve como máximo ${Math.min(quantity * 3, 12)} candidatos; prioriza los que cumplan mejor el ICP.`,
+    '- Si no hay evidencia suficiente, devuelve {"candidates":[]}.',
+  ].join('\n');
+  const userPrompt = JSON.stringify({
+    objective,
+    icp: input?.icp ?? '',
+    entityType,
+    collection: collection.key,
+    fields: collectionPromptPayload(collection),
+    sources: reviewPool.map(candidatePromptPayload),
+  });
+  const reservation = computeInferenceReservation(systemPrompt.length + userPrompt.length, DEFAULT_LLM_MAX_TOKENS);
+  const reserved = await reserveBudget(ctx, reservation);
+  ctx.log(`reserva de inferencia ${reserved} tokens (prompt ${systemPrompt.length + userPrompt.length} chars, salida ${DEFAULT_LLM_MAX_TOKENS})`);
   let settled = false;
   try {
-    const systemPrompt = [
-      'Eres un investigador de prospección. Trabajas SOLO con la evidencia textual entregada.',
-      'Devuelve JSON estricto, sin markdown: {"candidates":[{"values":{},"sourceUrl":"","evidence":"","confidence":0.0}]}.',
-      'Reglas:',
-      '- No inventes URLs, nombres, cargos ni señales. Si un dato no está en la fuente, omítelo.',
-      '- sourceUrl debe ser exactamente una de las URLs entregadas.',
-      '- evidence debe ser una cita textual (20+ caracteres) copiada de la fuente de ese sourceUrl.',
-      '- Descarta repositorios, organizaciones, listados y páginas que no sean el perfil de una persona cuando entityType=person.',
-      '- No incluyas emails, teléfonos ni datos de contacto. No contactes a nadie.',
-      `- Devuelve como máximo ${Math.min(quantity * 3, 12)} candidatos; prioriza los que cumplan mejor el ICP.`,
-      '- Si no hay evidencia suficiente, devuelve {"candidates":[]}.',
-    ].join('\n');
-    const userPrompt = JSON.stringify({
-      objective,
-      icp: input?.icp ?? '',
-      entityType,
-      collection: collection.key,
-      fields: collectionPromptPayload(collection),
-      sources: reviewPool.map(candidatePromptPayload),
-    });
     const llm = await callOpenAICompatible({
       config: inference.config,
       messages: [
@@ -532,6 +546,9 @@ export async function runDiscoverProspects(input, ctx) {
       completionTokens: estimateTokens(llm.text),
       totalTokens: estimateTokens(`${systemPrompt}\n${userPrompt}`) + estimateTokens(llm.text),
     };
+    if (usage.totalTokens > reserved) {
+      ctx.log(`INCIDENTE: consumo real ${usage.totalTokens} > reserva ${reserved}; se reporta sin ocultarlo.`);
+    }
     await settleBudget(ctx, usage);
     settled = true;
 

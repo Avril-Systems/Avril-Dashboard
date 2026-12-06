@@ -4,6 +4,7 @@ import {
   buildSearchArgs,
   buildSearchQuery,
   canonicalProfileUrl,
+  computeInferenceReservation,
   isPersonProfileUrl,
   parseSearchResults,
   validateCandidate,
@@ -139,4 +140,13 @@ test('validateCandidate: exige evidencia textual y URL de la fuente', () => {
   });
   assert.equal(repo.ok, false);
   assert.match(repo.reason, /not_a_person_profile/);
+});
+
+
+test('reserva de inferencia: cubre prompt + salida máxima y bloquea el caso 9.802/10.000', () => {
+  const reservation = computeInferenceReservation(12_000, 6_000);
+  assert.ok(reservation >= 4_000 + 6_000 + 1_000);
+  // El caso real de O2 tenía 9.802 disponibles; la reserva conservadora no cabe.
+  assert.equal(reservation <= 9_802, false);
+  assert.ok(computeInferenceReservation(3_000, 1_000) < reservation);
 });
