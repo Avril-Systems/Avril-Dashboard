@@ -21,6 +21,7 @@ import { genUiToPlainText } from '@/src/modules/generativeUi/copyText';
 import { GenUiActionsProvider } from '@/components/generative/actions-context';
 import { buildTeamContinuationMessage } from '@/src/lib/activateNativeAgents';
 import { cn } from '@/lib/utils';
+import { shouldApplyChatResponse } from '@/src/lib/chatTurnIsolation';
 import { displayAgentKeyName, displayAgentName, displayAgentRole } from '@/src/lib/agentDisplay';
 import type { GenUiDocument } from '@/src/modules/generativeUi/schema';
 import ReactMarkdown from 'react-markdown';
@@ -302,7 +303,7 @@ export default function OfficeAgentChat({
   starterPrompt?: string | null;
   onDraftConsumed?: () => void;
   /** Contexto de una revisión: el siguiente envío va en modo conversacional. */
-  conversationContext?: { activityId: string } | null;
+  conversationContext?: { activityId: string; agentKey?: string } | null;
   onConversationContextConsumed?: () => void;
   /** Aísla borradores por workspace (la página pasa `org:session`). */
   draftScope?: string;
@@ -338,6 +339,9 @@ export default function OfficeAgentChat({
   const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sendingRef = useRef(false);
+  /** S2 — invalida respuestas de un turno que ya no pertenece al hilo visible. */
+  const sendSeqRef = useRef(0);
+  const threadKeyRef = useRef<string | null>(null);
 
   /**
    * Si el agente seleccionado desaparece un instante del poll de la sesión, NO
@@ -549,6 +553,18 @@ export default function OfficeAgentChat({
   // Solo un cambio REAL de hilo limpia el historial y enciende "Cargando".
   // Un `threadKey` null transitorio no borra nada; el mismo hilo se refresca
   // en segundo plano sin reiniciar loading ni desmontar los bloques.
+  // S2 — al cambiar de agente/sesión se aborta el envío en vuelo y se invalida
+  // su secuencia: una respuesta de A nunca se aplica al hilo B.
+  useEffect(() => {
+    if (threadKeyRef.current === threadKey) return;
+    threadKeyRef.current = threadKey;
+    sendSeqRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    sendingRef.current = false;
+    setSending(false);
+  }, [threadKey]);
+
   useEffect(() => {
     if (!threadKey) return;
 
@@ -701,6 +717,13 @@ export default function OfficeAgentChat({
     async (text: string, mentions: Array<{ agentKey: string; name: string }> = []) => {
       const clean = text.trim();
       if (!clean || !activeAgent || !sessionId || sendingRef.current) return;
+      const requestedThreadKey = threadKey;
+      const requestId = ++sendSeqRef.current;
+      const reviewContext =
+        conversationContext &&
+        (!conversationContext.agentKey || conversationContext.agentKey === activeAgent.agentKey)
+          ? conversationContext
+          : null;
       sendingRef.current = true;
       consumeStarter();
       const startedAt = Date.now();
@@ -729,16 +752,28 @@ export default function OfficeAgentChat({
             message: clean,
             model,
             ...(mentions.length ? { mentions } : {}),
-            ...(conversationContext
+            ...(reviewContext
               ? {
                   interactionMode: 'conversation',
-                  reviewActivityId: conversationContext.activityId,
+                  reviewActivityId: reviewContext.activityId,
                 }
               : {}),
           }),
         });
         abortRef.current = null;
         const data = await res.json().catch(() => ({}));
+        // La respuesta pertenece al hilo que la pidió; si el operador cambió
+        // de agente, se descarta y el poll del nuevo hilo manda.
+        if (
+          !shouldApplyChatResponse({
+            requestedThreadKey,
+            currentThreadKey: threadKeyRef.current,
+            requestSeq: requestId,
+            currentSeq: sendSeqRef.current,
+          })
+        ) {
+          return;
+        }
 
         if (!res.ok || data?.ok === false) {
           // ¿Se guardó el mensaje aunque fallara la respuesta? Evita reenviar y duplicar.
@@ -769,7 +804,7 @@ export default function OfficeAgentChat({
 
         if (typeof data.chatId === 'string') setChatId(data.chatId);
         if (typeof data.model === 'string') setModelUsed(data.model);
-        if (conversationContext) onConversationContextConsumed?.();
+        if (reviewContext) onConversationContextConsumed?.();
 
         const rawProposal = data?.proposal;
         if (
@@ -798,6 +833,9 @@ export default function OfficeAgentChat({
           );
         }
       } catch (caught) {
+        // Un cambio de hilo ya invalidó este envío: no se pinta su error ni su
+        // aviso en el hilo nuevo.
+        if (sendSeqRef.current !== requestId) return;
         if (caught instanceof DOMException && caught.name === 'AbortError') {
           // Dejamos de esperar: el agente puede seguir procesando en el servidor.
           setPending(null);
@@ -824,10 +862,12 @@ export default function OfficeAgentChat({
         }
         setPending(null);
       } finally {
-        sendingRef.current = false;
-        setSending(false);
-        void load();
-        inputRef.current?.focus();
+        if (sendSeqRef.current === requestId) {
+          sendingRef.current = false;
+          setSending(false);
+          void load();
+          inputRef.current?.focus();
+        }
       }
     },
     [
@@ -840,6 +880,7 @@ export default function OfficeAgentChat({
       consumeStarter,
       conversationContext,
       onConversationContextConsumed,
+      threadKey,
     ]
   );
 

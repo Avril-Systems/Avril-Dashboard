@@ -17,9 +17,10 @@ const STATUSES: HarnessActivityRow['status'][] = ['queued', 'running', 'complete
 
 /**
  * GET  /api/orchestration/harness/activities
- *      ?runId=&harnessType=&status=&includeResult=true&limit=
+ *      ?sessionId=&runId=&harnessType=&status=&agentKey=&before=&limit=
+ *      ?activityId=  → resultado completo de UNA actividad (a demanda)
  * POST /api/orchestration/harness/activities
- *      { harnessType, activity, title?, input? }
+ *      { sessionId?, agentKey?, harnessType, activity, missionId?, title?, input? }
  *
  * El tenant/workspace SIEMPRE salen de la configuración del servidor
  * (SWARMY_TENANT_ID / SWARMY_WORKSPACE_ID); el cliente no los elige.

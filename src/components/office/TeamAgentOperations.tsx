@@ -14,6 +14,7 @@ import { Pill } from '@/src/components/office/SwarmyPanels';
 import { displayAgentName } from '@/src/lib/agentDisplay';
 import { humanActivityName } from '@/src/lib/activityDisplay';
 import { pickAgentActivities, pickCurrentAndLastResult } from '@/src/lib/activityAttribution';
+import TeamActivityPreflight from '@/src/components/office/TeamActivityPreflight';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -58,7 +59,6 @@ export default function TeamAgentOperations({
   agents,
   activities,
   activitiesError,
-  onOpenActivities,
   onOpenRuns,
 }: {
   sessionId: string;
@@ -78,7 +78,6 @@ export default function TeamAgentOperations({
   /** S1 — lectura compartida por la página (scope ya validado en servidor). */
   activities: HarnessActivityItem[];
   activitiesError?: string;
-  onOpenActivities: () => void;
   onOpenRuns: () => void;
 }) {
   const harness = agentHarness(agent);
@@ -86,10 +85,12 @@ export default function TeamAgentOperations({
   const [error, setError] = useState('');
   const [tab, setTab] = useState<OperationTab>('work');
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+  const [preflightActivity, setPreflightActivity] = useState<string | null>(null);
 
   useEffect(() => {
     setTab('work');
     setSelectedResultId(null);
+    setPreflightActivity(null);
   }, [agent.agentKey]);
 
   useEffect(() => {
@@ -158,6 +159,7 @@ export default function TeamAgentOperations({
   ];
 
   return (
+    <>
     <GlassPanel className="space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -211,9 +213,7 @@ export default function TeamAgentOperations({
           <section>
             <div className="flex items-center justify-between gap-2">
               <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">Disponibles</p>
-              <button type="button" onClick={onOpenActivities} className="text-[10px] text-brand hover:underline">
-                Iniciar actividad
-              </button>
+              <span className="text-[10px] text-muted-foreground">Elige una para revisar el preflight</span>
             </div>
             {availableActivities.length ? (
               <ul className="mt-1 space-y-1">
@@ -225,7 +225,12 @@ export default function TeamAgentOperations({
                         label={ACTIVITY_STATUS_LABEL[activity.status] ?? activity.status}
                         tone={activity.status === 'startable' ? 'success' : activity.status === 'needs_human' ? 'danger' : 'neutral'}
                       />
-                      <button type="button" onClick={onOpenActivities} className="text-[10px] text-brand hover:underline">
+                      <button
+                        type="button"
+                        onClick={() => setPreflightActivity(activity.activity)}
+                        disabled={!harness}
+                        className="text-[10px] text-brand hover:underline disabled:opacity-40"
+                      >
                         Iniciar
                       </button>
                     </span>
@@ -341,5 +346,16 @@ export default function TeamAgentOperations({
         </div>
       ) : null}
     </GlassPanel>
+    {preflightActivity && harness ? (
+      <TeamActivityPreflight
+        sessionId={sessionId}
+        agentKey={agent.agentKey}
+        agentName={displayAgentName(agent)}
+        harnessType={harness}
+        activityKey={preflightActivity}
+        onClose={() => setPreflightActivity(null)}
+      />
+    ) : null}
+    </>
   );
 }

@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils';
 import { HARNESS_CATALOG, isHarnessType } from '@/convex/lib/harnessActivities';
 import { Pill } from '@/src/components/office/SwarmyPanels';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
-import { HandoffChainPanel } from '@/src/components/office/SwarmyPanels';
+import { HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
+import AgentDelegationsPanel from '@/src/components/office/AgentDelegationsPanel';
 import type { HarnessActivityItem } from '@/src/components/office/HarnessActivityPanel';
 import { displayAgentName } from '@/src/lib/agentDisplay';
 import { humanActivityLabel } from '@/src/lib/activityDisplay';
@@ -28,6 +29,8 @@ type AgentLite = {
   agentKey: string;
   name: string;
   role?: string;
+  status: string;
+  meta?: unknown;
 };
 
 function formatDate(value: string): string {
@@ -246,6 +249,17 @@ export default function RunsOverview({
             <SessionTimeline events={events} />
           </div>
           <HandoffChainPanel events={events} />
+        </div>
+      </details>
+
+      {/* S2 — delegaciones y diagnóstico técnico viven en trazabilidad, no en Team. */}
+      <details className="rounded-xl border border-border/50 bg-background/20">
+        <summary className="cursor-pointer px-3 py-2 text-[11px] text-muted-foreground">
+          Delegaciones y diagnóstico técnico
+        </summary>
+        <div className="grid grid-cols-1 gap-4 border-t border-border/50 p-3 lg:grid-cols-2">
+          <AgentDelegationsPanel sessionId={sessionId} />
+          <HarnessPanel agents={agents} />
         </div>
       </details>
     </div>

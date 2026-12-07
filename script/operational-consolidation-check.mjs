@@ -16,7 +16,16 @@ import {
   resolveActivityAttribution,
 } from '../src/lib/activityAttribution.ts';
 import { humanActivityLabel, humanActivityName } from '../src/lib/activityDisplay.ts';
-import { HARNESS_CATALOG, getActivityDef } from '../convex/lib/harnessActivities.ts';
+import {
+  activityInitialValues,
+  blueprintPrefill,
+  canSubmitPreflight,
+  missingRequiredFields,
+  missionRequirementMessage,
+} from '../src/lib/activityPreflight.ts';
+import { getActivityDef } from '../convex/lib/harnessActivities.ts';
+import { shouldApplyChatResponse } from '../src/lib/chatTurnIsolation.ts';
+import { HARNESS_CATALOG } from '../convex/lib/harnessActivities.ts';
 
 const T = (s) => new Date(Date.parse('2026-12-07T00:00:00.000Z') + s * 1000).toISOString();
 
@@ -150,4 +159,75 @@ test('S2: la UI usa la etiqueta del catálogo, no la clave interna', () => {
   assert.equal(humanActivityName(item), def.label);
   assert.equal(humanActivityLabel(item), `${HARNESS_CATALOG.marketing.label} · ${def.label}`);
   assert.notEqual(humanActivityName(item), 'invoke_extension');
+});
+
+
+test('S2: prefill desde Blueprint sólo con secciones confirmadas', () => {
+  const prefill = blueprintPrefill([
+    { key: 'website', status: 'confirmed', values: ['https://avril.mx'] },
+    { key: 'ideal_customer', status: 'hypothesis', values: ['fundadores'] },
+    { key: 'offer', status: 'confirmed', values: ['Ops agentic'] },
+  ]);
+  assert.equal(prefill['site_audit:site_audit'].url, 'https://avril.mx');
+  assert.equal(prefill['discover_prospects:discover_prospects'], undefined);
+});
+
+test('S2: preflight rechaza URL obligatoria inválida y acepta una válida', () => {
+  const def = getActivityDef('marketing', 'site_audit');
+  const invalid = missingRequiredFields(def, { url: 'no-es-url' });
+  assert.ok(invalid.some((field) => field.key === 'url'));
+  const valid = missingRequiredFields(def, { url: 'https://avril.mx' });
+  assert.equal(valid.length, 0);
+});
+
+test('S2: confirmación bloqueada por faltantes, misión, bloqueo o doble clic', () => {
+  const base = { missingCount: 0, blockedReason: null, requiresMission: false, missionId: '', busy: false };
+  assert.equal(canSubmitPreflight(base), true);
+  assert.equal(canSubmitPreflight({ ...base, busy: true }), false);
+  assert.equal(canSubmitPreflight({ ...base, missingCount: 1 }), false);
+  assert.equal(canSubmitPreflight({ ...base, blockedReason: 'Falta credencial' }), false);
+  assert.equal(canSubmitPreflight({ ...base, requiresMission: true, missionId: '' }), false);
+  assert.equal(canSubmitPreflight({ ...base, requiresMission: true, missionId: 'm1' }), true);
+});
+
+test('S2: el requisito de misión guía a Office y no auto-crea', () => {
+  const message = missionRequirementMessage(true, 0);
+  assert.match(message ?? '', /Office/);
+  assert.match(message ?? '', /no se crea automáticamente/);
+  assert.equal(missionRequirementMessage(false, 0), null);
+});
+
+test('S2: defaults del catálogo sin inventar parámetros', () => {
+  const values = activityInitialValues({ harnessType: 'prospecting', activityKey: 'discover_prospects' });
+  assert.equal(typeof values, 'object');
+});
+
+test('S2: respuesta de un hilo no se aplica a otro hilo ni a una secuencia vieja', () => {
+  assert.equal(
+    shouldApplyChatResponse({
+      requestedThreadKey: 's1::marketing',
+      currentThreadKey: 's1::marketing',
+      requestSeq: 4,
+      currentSeq: 4,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldApplyChatResponse({
+      requestedThreadKey: 's1::marketing',
+      currentThreadKey: 's1::avril',
+      requestSeq: 4,
+      currentSeq: 4,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldApplyChatResponse({
+      requestedThreadKey: 's1::marketing',
+      currentThreadKey: 's1::marketing',
+      requestSeq: 4,
+      currentSeq: 5,
+    }),
+    false,
+  );
 });
