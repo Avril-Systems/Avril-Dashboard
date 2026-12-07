@@ -52,4 +52,3 @@ export function decideMissionReservation(
   }
   return { ok: true, available: available - requested, reserved: requested };
 }
-

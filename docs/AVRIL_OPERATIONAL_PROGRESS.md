@@ -1,8 +1,8 @@
 # Avril — Progreso de consolidación operativa
 
-**SDD:** `docs/SDD_AVRIL_OPERATIONAL_CONSOLIDATION.md`  
-**Rama:** `feat/operational-simplification`  
-**Baseline inicial:** `f009006` (SDD recuperado de `origin` en `cdd89ac`)  
+**SDD:** `docs/SDD_AVRIL_OPERATIONAL_CONSOLIDATION.md`
+**Rama:** `feat/operational-simplification`
+**Baseline inicial:** `f009006` (SDD recuperado de `origin` en `cdd89ac`)
 **Última actualización:** 2026-12-07 · S1–S4 implementados, validación integral pendiente
 
 > Registro breve de implementación. No es una transcripción del chat. La
