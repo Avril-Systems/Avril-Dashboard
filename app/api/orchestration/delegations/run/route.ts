@@ -13,7 +13,8 @@ import { getAgentMission, settleAgentMissionDelegation } from '@/src/lib/mission
 import { getLatestAgentCheckpoint } from '@/src/lib/checkpointServer';
 import { getOrCreateDelegationChat, updateOrchestrationAgentStatus } from '@/src/lib/convexServer';
 
-export const maxDuration = 600;
+// Límite de Vercel Hobby: máximo 300 s por función serverless.
+export const maxDuration = 300;
 
 function requireRunnerSecret(req: Request): boolean {
   const expected = process.env.DELEGATION_RUNNER_SECRET || process.env.CONVEX_SERVER_SECRET || '';
