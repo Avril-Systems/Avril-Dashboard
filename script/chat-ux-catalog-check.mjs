@@ -25,7 +25,7 @@ test('C2: la selección mínima del orquestador conserva misión y delegación b
   const selected = selectAgentTools({ allTools: all, harnessType: null, orchestrator: true });
   const names = selected.map((tool) => tool.name);
   assert.ok(selected.length <= 14, `seleccionó ${selected.length} tools`);
-  for (const required of ['get_mission_state', 'propose_mission', 'delegate_to_agent', 'get_delegation_result', 'load_tools']) {
+  for (const required of ['get_mission_state', 'propose_mission', 'delegate_to_agent', 'get_delegation_result', 'save_company_blueprint', 'load_tools']) {
     assert.ok(names.includes(required), `falta ${required} en la selección: ${names.join(', ')}`);
   }
 });
@@ -36,7 +36,7 @@ test('C2: una tool cargada por load_tools no se descarta por el límite', () => 
   const selected = selectAgentTools({ allTools: all, harnessType: null, orchestrator: true, loaded });
   const names = selected.map((tool) => tool.name);
   for (const name of loaded) assert.ok(names.includes(name), `load_tools perdió ${name}`);
-  assert.ok(selected.length <= 14);
+  assert.ok(selected.length <= 15);
 });
 
 test('C2: la aprobación de misión presenta presupuesto y título concretos', () => {

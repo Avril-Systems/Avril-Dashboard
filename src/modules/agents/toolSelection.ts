@@ -11,16 +11,15 @@ const ORCHESTRATOR_BASE = [
   'get_operating_state',
   'get_mission_state',
   'get_company_blueprint',
-  'propose_mission',
-  'get_company_blueprint',
   'save_company_blueprint',
+  'propose_mission',
   'invoke_extension',
-  'list_extensions',
-  'list_extension_tools',
   'get_activity_result',
   'delegate_to_agent',
   'get_delegation_result',
   'cancel_delegation',
+  'list_extensions',
+  'list_extension_tools',
   'data_list_collections',
   'data_query_records',
   'data_upsert_record',
@@ -36,6 +35,7 @@ const ORCHESTRATOR_ESSENTIAL = new Set([
   'get_operating_state',
   'get_mission_state',
   'get_company_blueprint',
+  'save_company_blueprint',
   'propose_mission',
   'delegate_to_agent',
   'get_delegation_result',
@@ -108,11 +108,23 @@ export function selectAgentTools(input: {
 
   // 1) esenciales + tools cargadas: nunca se recortan antes que las opcionales.
   const required = ordered.filter((tool) => essential.has(tool.name) || loaded.has(tool.name));
-  const selected = required.slice(0, cap);
-  // 2) recientes y base completan los huecos hasta el límite deliberado.
-  for (const tool of ordered) {
+  // Las tools esenciales y las cargadas explícitamente por `load_tools` no se
+  // descartan. Si su suma supera el cupo base, el set crece sólo lo necesario
+  // para conservarlas; las opcionales siguen limitadas por `cap`.
+  const selected = required.slice(0, Math.max(cap, required.length));
+  // 2) recientes y base completan los huecos. El orden de `base` prioriza las
+  // tools del rol sobre las puramente opcionales.
+  const baseRank = new Map(base.map((name, index) => [name, index]));
+  const optional = [...ordered].sort((a, b) => {
+    const ar = baseRank.get(a.name) ?? Number.MAX_SAFE_INTEGER;
+    const br = baseRank.get(b.name) ?? Number.MAX_SAFE_INTEGER;
+    return ar - br;
+  });
+  for (const tool of optional) {
     if (selected.length >= cap) break;
     if (!selected.some((entry) => entry.name === tool.name)) selected.push(tool);
   }
-  return selected;
+  // 3) Orden estable de catálogo para el prompt.
+  const selectedNames = new Set(selected.map((tool) => tool.name));
+  return ordered.filter((tool) => selectedNames.has(tool.name));
 }
