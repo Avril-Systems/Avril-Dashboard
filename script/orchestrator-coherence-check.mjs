@@ -148,7 +148,7 @@ test('El contrato formatea arnés inactivo y capacidad no desarrollada', () => {
   });
   assert.match(text, /SIN AGENTE ACTIVO/);
   assert.match(text, /No desarrolladas .*CRM/);
-  assert.match(text, /Existentes \/ implementadas: Descubrimiento GitHub/);
+  assert.match(text, /Implementadas \(estáticas\): Descubrimiento GitHub/);
 });
 
 test('Las tools de escritura declaran sus precondiciones', () => {

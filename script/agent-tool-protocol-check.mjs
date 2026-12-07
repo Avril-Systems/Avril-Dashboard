@@ -142,6 +142,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
     'get_activity_result',
     'get_company_blueprint',
     'get_harness_contract',
+    'get_mission_state',
     'get_my_intention',
     'get_operating_state',
     'invoke_extension',

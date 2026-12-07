@@ -10,6 +10,7 @@ import type { AgentToolDef } from './toolCatalog.ts';
 const ORCHESTRATOR_BASE = [
   'get_operating_state',
   'get_mission_state',
+  'get_company_blueprint',
   'propose_mission',
   'get_company_blueprint',
   'save_company_blueprint',
@@ -34,11 +35,14 @@ const ORCHESTRATOR_BASE = [
 const ORCHESTRATOR_ESSENTIAL = new Set([
   'get_operating_state',
   'get_mission_state',
+  'get_company_blueprint',
   'propose_mission',
   'delegate_to_agent',
   'get_delegation_result',
+  'data_query_records',
   'data_upsert_record',
-  'data_create_collection',
+  'get_activity_result',
+  'invoke_extension',
   'load_tools',
 ]);
 

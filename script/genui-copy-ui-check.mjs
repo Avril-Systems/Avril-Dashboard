@@ -80,7 +80,9 @@ await page.addInitScript(() => {
 await page.goto(`${BASE}/agents/office?sessionId=${SESSION}`, { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2_000);
 await page.locator('nav[aria-label="Agent Office sections"]').waitFor({ timeout: 30_000 });
-await page.getByRole('button', { name: 'Chat', exact: true }).click();
+await page.getByRole('button', { name: 'Team', exact: true }).click();
+const chatButton = page.getByRole('button', { name: 'Chat', exact: true });
+if (await chatButton.count()) await chatButton.click();
 await page.getByText('Allowlist Avril Lab').first().waitFor({ timeout: 30_000 });
 await page.getByRole('button', { name: 'Copiar' }).last().click({ force: true });
 await page.waitForTimeout(500);

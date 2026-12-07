@@ -265,7 +265,9 @@ await context.route('**/api/chat/respond', async (route) => {
 
 const page = await context.newPage();
 await page.goto(`${BASE}/agents/office?sessionId=${SESSION}`, { waitUntil: 'domcontentloaded' });
-await page.getByRole('button', { name: 'Chat', exact: true }).click();
+await page.getByRole('button', { name: 'Team', exact: true }).click();
+const chatButton = page.getByRole('button', { name: 'Chat', exact: true });
+if (await chatButton.count()) await chatButton.click();
 await page.locator('#office-agent-chat').waitFor({ timeout: 30_000 });
 await page.locator('[data-genui="1"]').first().waitFor({ timeout: 30_000 });
 
