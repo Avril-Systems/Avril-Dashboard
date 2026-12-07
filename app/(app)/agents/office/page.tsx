@@ -4,8 +4,8 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronsLeft, ChevronsRight } from 'lucide-react';
-import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
+import RunsOverview from '@/src/components/office/RunsOverview';
 import TasksBoard from '@/src/components/office/TasksBoard';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
 import AgentDelegationsPanel from '@/src/components/office/AgentDelegationsPanel';
@@ -20,7 +20,7 @@ import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
 import DataWorkspace from '@/src/components/data/DataWorkspace';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
-import { HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
+import { HarnessPanel } from '@/src/components/office/SwarmyPanels';
 import { Eyebrow } from '@/components/patterns/eyebrow';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { SectionBackdrop } from '@/components/patterns/section-backdrop';
@@ -313,15 +313,12 @@ function OfficeEmptyState({
     </div>
   );
 }
-type OfficeView = 'office' | 'team' | 'intentions' | 'blueprint' | 'data' | 'tasks' | 'runs';
+type OfficeView = 'office' | 'team' | 'data' | 'runs';
 
 const OFFICE_VIEWS: Array<{ id: OfficeView; label: string }> = [
   { id: 'office', label: 'Office' },
   { id: 'team', label: 'Team' },
-  { id: 'intentions', label: 'Intentions' },
-  { id: 'blueprint', label: 'Blueprint' },
   { id: 'data', label: 'Data' },
-  { id: 'tasks', label: 'Tasks' },
   { id: 'runs', label: 'Runs' },
 ];
 const WIZARD_STEPS = [
@@ -967,6 +964,15 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               </div>
             ) : null}
 
+            <details className="rounded-xl border border-border/50 bg-background/20">
+              <summary className="cursor-pointer px-3 py-2 text-[11px] text-muted-foreground">
+                Configuración avanzada: Blueprint, misiones y presupuestos
+              </summary>
+              <div className="space-y-4 border-t border-border/50 p-3">
+                <BlueprintWorkspace sessionId={sessionId} />
+                <AgentMissionsPanel sessionId={sessionId} />
+              </div>
+            </details>
             </div>
           </div>
         )}
@@ -1143,119 +1149,14 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
           </div>
         )}
 
-        {view === 'intentions' && (
-          <div className="mx-auto w-full max-w-3xl space-y-4 p-4 md:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className={cn(avrilTypography.card, 'text-sm')}>Intenciones de la sesión</h4>
-              <button
-                type="button"
-                onClick={() => void loadIntentions()}
-                className="rounded-full border border-border/70 px-3 py-1 text-[11px] text-muted-foreground hover:text-foreground"
-              >
-                Actualizar
-              </button>
-            </div>
-
-            {intentionsError && (
-              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{intentionsError}</p>
-            )}
-
-            {intentionsLoading && <p className="text-xs text-muted-foreground">Cargando intenciones…</p>}
-
-            {!intentionsLoading && intentions && (
-              <>
-                <GlassPanel className="space-y-2 p-4">
-                  <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">Intención estratégica</p>
-                  <p className="text-sm text-foreground">
-                    {intentions.strategic?.trim() || 'Sin definir. Pídesela a Avril en el chat.'}
-                  </p>
-                </GlassPanel>
-
-                <GlassPanel className="space-y-3 p-4">
-                  <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">Intenciones por arnés</p>
-                  {Object.keys(intentions.harness).length === 0 ? (
-                    <p className="text-xs text-muted-foreground">Ningún arnés tiene intención propia todavía.</p>
-                  ) : (
-                    <ul className="space-y-2">
-                      {Object.entries(intentions.harness).map(([harness, body]) => (
-                        <li key={harness} className="rounded-xl border border-border/60 bg-surface/40 p-3">
-                          <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{harness}</p>
-                          <p className="text-sm text-foreground">{body}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </GlassPanel>
-
-                <p className="text-[11px] text-muted-foreground">
-                  Las intenciones se editan desde el chat: «fija la intención estratégica…» o «define la intención de Soporte…».
-                </p>
-              </>
-            )}
-          </div>
-        )}
-
-        {view === 'blueprint' && (
-          <div className="p-4 md:p-5">
-            <BlueprintWorkspace sessionId={sessionId} />
-          </div>
-        )}
-
         {view === 'data' && (
           <div className="p-4 md:p-5">
             <DataWorkspace />
           </div>
         )}
 
-        {view === 'tasks' && (
-          <div className="h-full min-h-0">
-            {sessionId ? (
-              <TasksBoard sessionId={sessionId} />
-            ) : (
-              <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
-                <GlassPanel className="space-y-2 p-6">
-                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Operaciones</h4>
-                  <p className="text-xs text-muted-foreground">Abre o crea una sesión para usar el tablero.</p>
-                </GlassPanel>
-              </div>
-            )}
-          </div>
-        )}
-
         {view === 'runs' && (
-          <div className="grid grid-cols-1 gap-4 p-4 md:p-5 xl:grid-cols-2">
-            <div className="space-y-4">
-              <GlassPanel className="space-y-2 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Timeline de la sesión</h4>
-                  <Link
-                    href="/agents/swarmy"
-                    className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1 font-heading text-[11px] text-brand hover:bg-brand/25"
-                  >
-                    Abrir consola de Runs
-                  </Link>
-                </div>
-                <div className="h-[420px]">
-                  <SessionTimeline events={events} />
-                </div>
-              </GlassPanel>
-            </div>
-            <div className="space-y-4">
-              <HandoffChainPanel events={events} />
-              <GlassPanel className="space-y-2 p-4">
-                <h4 className={cn(avrilTypography.card, 'text-sm')}>Actividades y evidencias</h4>
-                <p className="text-xs text-muted-foreground">
-                  La consola de Runs reúne actividades, aprobaciones, ejecuciones y resultados de esta sesión.
-                </p>
-                <Link
-                  href="/agents/swarmy"
-                  className="inline-flex rounded-full border border-border/70 px-3 py-1.5 font-heading text-[11px] text-muted-foreground hover:text-foreground"
-                >
-                  Ver actividades
-                </Link>
-              </GlassPanel>
-            </div>
-          </div>
+          <RunsOverview sessionId={sessionId} agents={agents} events={events} />
         )}
       </div>
 
