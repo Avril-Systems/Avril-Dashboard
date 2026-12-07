@@ -320,11 +320,14 @@ function renderCheckpointBlock(checkpoint: Pick<AgentCheckpoint, 'runtime' | 'mo
   const runtime = checkpoint.runtime;
   const model = checkpoint.modelState;
   const completed = runtime.completedToolCalls.slice(-12).map((entry) => {
+    // `artifactRef` puede venir de checkpoints antiguos con un storageId.
+    // Para `read_artifact` la referencia válida es el id de la llamada.
+    const artifactReadRef = entry.agentToolCallId ?? entry.artifactRef;
     const refs = [
       entry.activityId ? `activityId ${entry.activityId}` : null,
       entry.runId ? `runId ${entry.runId}` : null,
       entry.agentToolCallId ? `agentToolCallId ${entry.agentToolCallId}` : null,
-      entry.artifactRef ? `artifact ${entry.artifactRef}` : null,
+      artifactReadRef ? `artifact ${artifactReadRef}` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -3059,7 +3062,13 @@ export async function POST(req: Request): Promise<NextResponse> {
             agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el run: ${next.message}`.trim();
             break;
           }
-          agentFinalText = 'Detuve el loop: la misma herramienta se repitió con los mismos argumentos sin progreso.';
+          agentFinalText = [
+            `Detuve el loop porque \`${call.tool}\` se repitió con los mismos argumentos para evitar un bucle.`,
+            lastObservation ? `Último resultado real: ${lastObservation}` : '',
+            'No volví a ejecutar la herramienta. Revisa la referencia o el estado del recurso antes de reintentar.',
+          ]
+            .filter(Boolean)
+            .join('\n\n');
           break;
         }
         seenCalls.add(signature);
@@ -3290,7 +3299,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             ok: outcome.ok,
             ...(typeof readData?.activityId === 'string' ? { activityId: readData.activityId } : {}),
             ...(typeof readData?.runId === 'string' ? { runId: readData.runId } : {}),
-            ...(artifact ? { artifactRef: artifact.storageId } : {}),
+            ...(artifact && callId ? { artifactRef: callId } : {}),
             summary: summaryObservation.slice(0, 500),
           });
 
@@ -3476,7 +3485,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             ok: outcome.ok,
             ...(typeof writeData?.activityId === 'string' ? { activityId: writeData.activityId } : {}),
             ...(typeof writeData?.runId === 'string' ? { runId: writeData.runId } : {}),
-            ...(artifact ? { artifactRef: artifact.storageId } : {}),
+            ...(artifact && callId ? { artifactRef: callId } : {}),
             summary: fullObservation.slice(0, 500),
           });
 

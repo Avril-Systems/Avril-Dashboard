@@ -117,7 +117,7 @@ export async function POST(req: Request) {
       organizationId: null,
       role: null,
     });
-    const res = NextResponse.json({ ok: true, ...result });
+    const res = NextResponse.json(result);
     if (token) res.headers.append('Set-Cookie', buildSessionCookie(token));
     return res;
   } catch (error) {

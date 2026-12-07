@@ -117,7 +117,7 @@ export async function POST(req: Request) {
       sessionId,
       actorAddress: org.address,
     });
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudo borrar la sesión.';
     const forbidden = /forbidden|no pertenece|insufficient_role|admin/i.test(message);
