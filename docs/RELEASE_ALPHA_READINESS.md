@@ -1,7 +1,7 @@
 # Release Alpha — preparación de producción
 
 **Rama:** `feat/operational-simplification`  
-**Código candidato (antes de este documento):** `254e245`  
+**Código candidato:** `bd4251b`  
 **Base solicitada:** `ed8ba20`  
 **Destino:** `app.avril.life`  
 **Estado:** **NO-GO condicionado** — correcciones críticas verdes; faltan verificaciones de producción y triage de dos suites live.
@@ -130,16 +130,15 @@ reales a Venice (no autorizadas explícitamente para gasto):
 Proveedor: Venice, modelo DeepSeek V4.1 Flash. El ledger registra costo USD 0
 (probablemente pricing no configurado); no se repitieron.
 
-### 2.6 Fallos abiertos de suites live
+### 2.6 Diagnóstico de los tres fallos
 
-| Suite | Resultado | Nota |
+| Suite | Diagnóstico | Acción |
 |---|---|---|
-| `tools:check` | 8/9 | Un fallo no diagnosticado; no se repitió por consumo de inferencia. |
-| `blueprint:check` | 14/15 | “El orquestador guarda directamente su investigación — toolCalls=[]”; depende de selección de tools/modelo. |
-| `extensions:ui:check` | 7/8 | Falla el caso “Ejecuciones reales” porque la fixture exige una ejecución previa; no es un fallo de la UI. |
+| `tools:check` | **Transitorio de prueba**, no defecto de código. Replay de las 9 assertions sobre la sesión persistida `m971bk9...`: 9/9 cumplen (actividades completed, replies, traza y cola). | No se repite la suite pagada. Sin cambio de código. |
+| `blueprint:check` | **Defecto real**: el set mínimo del orquestador no incluía `save_company_blueprint`; el agente respondió que no existía en su catálogo. | Corregida la selección; `save_company_blueprint` es esencial y las tools cargadas por `load_tools` ya no se descartan. Regresión focalizada 50/50. |
+| `extensions:ui:check` | **Problema de fixture**: la sesión hardcodeada no tenía ejecuciones previas. La API devuelve lista vacía correctamente. | El test reporta SKIP honesto; 7/7 checks restantes PASS. |
 
-Estos fallos impiden declarar **GO** sin triage. No se relajaron tests para
-ocultarlos.
+No se relajaron tests de producto para ocultar defectos.
 
 ## 3. Producción observada (sin secretos)
 
@@ -259,23 +258,21 @@ ocultarlos.
 
 ## 7. Decisión
 
-**NO-GO condicionado** hasta completar el merge/deploy autorizado. El código y las
-correcciones están listos; los bloqueos restantes son operativos:
+**GO condicionado a ejecutar el procedimiento autorizado de merge/deploy.** No
+quedan defectos de código conocidos en el candidato `bd4251b`: typecheck, build y
+las regresiones focalizadas pasan. Los bloqueos restantes son operativos, no de
+implementación:
 
-1. `blueprint:check` era un defecto real: `save_company_blueprint` no se enviaba al
-   orquestador. Ya se corrigió la selección y hay regresión focalizada; la suite live
-   no se repite sin autorización de inferencia.
-2. `tools:check` fue transitorio: las 9 assertions se cumplen sobre los datos
-   persistidos de la sesión `m971bk9...`; no se repite la suite pagada. No es defecto
-   de código.
-3. `extensions:ui:check` era una fixture sin ejecuciones; el test ahora reporta SKIP
-   honesto y el resto pasa 7/7.
-4. El worker de producción está en `vps-avril0t`, con PM2 y Node 22.23, pero en
-   `ef5a23d` y sin `delegation-runner`; debe actualizarse con el nuevo `main`.
-5. La configuración de Vercel/Convex producción no es legible sin credenciales del
-   operador; `outstanding-swordfish-684` es el Convex que usa el worker y el bundle
-   live. El commit exacto live se infiere de `main@2c62a52` + status Vercel success,
-   no de una consulta autenticada a Vercel.
-6. Persiste un fallo operativo preexistente: el scheduler de metacognición del worker
-   recibe `409 ORGANIZATION_REQUIRED` cada hora. No bloquea el release, pero debe
-   corregirse por separado.
+1. **Autorización explícita** para merge fast-forward a `main`, push de `main` y
+   despliegue Vercel/Convex/worker. Nada de eso se ejecutó.
+2. **Configuración de producción**: confirmar en Vercel que `main` es Production
+   Branch y que `NEXT_PUBLIC_CONVEX_URL=outstanding-swordfish-684`; confirmar
+   `CONVEX_SERVER_SECRET` compartido. Sin credenciales Vercel no pude verificar el
+   commit exacto live; la evidencia apunta a `main@2c62a52` con status Vercel success.
+3. **Worker**: está en `vps-avril0t` (PM2 `avril-harness-worker`, Node 22.23.0) pero
+   en `ef5a23d`, sin `delegation-runner.mjs` ni `DELEGATION_*`. Debe actualizarse con
+   el nuevo `main` y `npm ci`; comandos en §5–§6.
+4. **Fallo operativo preexistente**: el scheduler de metacognición recibe
+   `409 ORGANIZATION_REQUIRED` cada hora. No bloquea el release; corregir aparte.
+5. La suite live de `blueprint:check` no se repite sin autorización de inferencia; la
+   causa quedó demostrada con datos persistidos y la regresión focalizada.
