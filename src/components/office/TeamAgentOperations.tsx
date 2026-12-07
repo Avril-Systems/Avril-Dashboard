@@ -5,6 +5,7 @@ import { GlassPanel } from '@/components/patterns/glass-panel';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
 import { HARNESS_CATALOG, isHarnessType } from '@/convex/lib/harnessActivities';
+import type { HarnessType } from '@/convex/lib/harnessActivities';
 import type { HarnessReadiness } from '@/src/modules/harness/readiness';
 import {
   ActivityResultsPanel,
@@ -47,7 +48,7 @@ const RUN_STATUS_LABEL: Record<string, string> = {
 
 type OperationTab = 'work' | 'workflow' | 'results';
 
-function agentHarness(agent: { agentKey: string; role?: string }): string | null {
+function agentHarness(agent: { agentKey: string; role?: string }): HarnessType | null {
   if (isHarnessType(agent.role)) return agent.role;
   if (isHarnessType(agent.agentKey)) return agent.agentKey;
   return null;
