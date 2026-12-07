@@ -14,8 +14,42 @@
 |---|---|---|---|
 | S1 — Estado de sesión, consultas y atribución | Implementado · checks focalizados OK | `d0dd759` | `node --test script/operational-consolidation-check.mjs` (10/10), parse check de archivos tocados, `git diff --check` |
 | S2 — Team limpio y operación directa | Implementado · checks focalizados OK | `838fef1` | `node --test script/operational-consolidation-check.mjs` (16/16), parse check de archivos tocados, `git diff --check` |
-| S3 — Runs y trazabilidad real | Pendiente | — | — |
+| S3 — Runs y trazabilidad real | Implementado · checks focalizados OK | `e0b0e46` | `node --test script/operational-consolidation-check.mjs` (19/19), parse check de archivos tocados, `git diff --check` |
 | S4 — Misiones, presupuesto y artefactos | Pendiente | — | — |
+
+## S3 — Runs y trazabilidad real
+
+**Implementado**
+
+- `RunsOverview` ya no pide `includeResult=true` para 50 actividades: la lista
+  usa resumen público y el JSON/resultado completo se carga al abrir la fila.
+- Ruta `GET /api/orchestration/harness/runs/events?sessionId=&runId=` valida
+  organización → sesión → actividad del run antes de devolver eventos. Mezcla
+  eventos reales del worker (`orchestratorEvents`) y de la traza de sesión
+  (`orchestrationEvents`) por `runId`/`activityId` persistidos, deduplica por
+  `_id` y conserva el orden cronológico. No usa coincidencia textual.
+- El detalle muestra autor, ejecutor, carril, runId, worker/intento, enlace a la
+  consola técnica y conteo de eventos por fuente. El JSON truncado se avisa
+  explícitamente; el resultado ausente se distingue de un error de lectura.
+- Paginación con `before` y botón “Cargar runs anteriores”; error de lectura se
+  muestra como error, no como lista vacía. Fallback de agente legacy se marca
+  como “sin agente atribuible” en vez de inventar identidad.
+- Delegaciones y `HarnessPanel` viven en Runs; el timeline de sesión y la cadena
+  de handoff se conservan.
+
+**Pruebas ejecutadas**
+
+- `node --test script/operational-consolidation-check.mjs` → 19/19 PASS
+  (S1 10 + S2 6 + S3 3: aislamiento/mezcla por runId y activityId, dedupe y
+  orden, paginación de actividades).
+- Parse/syntax check con `typescript.transpileModule` → OK.
+- `git diff --check` → OK.
+
+**Pendientes / notas**
+
+- La prueba con datos legacy reales y eventos ausentes queda para la validación
+  integral; los fixtures cubren ambos caminos en la lógica pura.
+- No se ejecutó typecheck global, build ni suites completas.
 
 ## S2 — Team limpio y operación directa
 
