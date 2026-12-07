@@ -81,7 +81,7 @@ await context.route('**/api/chat/respond', (route) => {
 
 const page = await context.newPage();
 await page.goto(`${BASE}/agents/office?sessionId=${SESSION}`, { waitUntil: 'domcontentloaded' });
-await page.getByRole('button', { name: 'Chat', exact: true }).click();
+await page.getByRole('button', { name: 'Team', exact: true }).click();
 const composer = page.getByLabel(/Mensaje para/);
 await composer.waitFor({ timeout: 30_000 });
 
@@ -262,13 +262,14 @@ await check('Se puede dejar de esperar sin presentarlo como cancelar al agente',
 
 await check('El borrador sobrevive al cambiar de agente y no se mezcla', async () => {
   await composer.fill('Borrador de orquestador');
-  await page.getByRole('button', { name: /Orquestador/ }).first().click();
-  await page.getByRole('option', { name: /Marketing/ }).click();
+  const chatPanel = page.locator('#office-agent-chat');
+  await chatPanel.getByRole('button', { name: /Avril/ }).first().click();
+  await chatPanel.getByRole('option', { name: /Marketing/ }).click();
   await page.waitForTimeout(400);
   assert.equal(await composer.inputValue(), '', 'Marketing no debe heredar el borrador');
   await composer.fill('Borrador de marketing');
-  await page.getByRole('button', { name: /Marketing/ }).first().click();
-  await page.getByRole('option', { name: /Orquestador/ }).click();
+  await chatPanel.getByRole('button', { name: /Marketing/ }).first().click();
+  await chatPanel.getByRole('option', { name: /Avril/ }).click();
   await page.waitForTimeout(400);
   assert.equal(await composer.inputValue(), 'Borrador de orquestador');
 });

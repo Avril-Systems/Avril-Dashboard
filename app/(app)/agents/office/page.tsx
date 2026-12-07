@@ -11,9 +11,11 @@ import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
 import AgentDelegationsPanel from '@/src/components/office/AgentDelegationsPanel';
 import AgentMissionsPanel from '@/src/components/office/AgentMissionsPanel';
 import CompanyBlueprintCard from '@/src/components/office/CompanyBlueprintCard';
-import { displayAgentKeyName, displayAgentName, displayAgentRole } from '@/src/lib/agentDisplay';
+import { displayAgentKeyName, displayAgentName } from '@/src/lib/agentDisplay';
 import TeamSetupCard from '@/src/components/office/TeamSetupCard';
 import OfficeActivitySelector from '@/src/components/office/OfficeActivitySelector';
+import OfficeVisualTeam from '@/src/components/office/OfficeVisualTeam';
+import TeamAgentOperations from '@/src/components/office/TeamAgentOperations';
 import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
 import DataWorkspace from '@/src/components/data/DataWorkspace';
@@ -80,6 +82,8 @@ type EventItem = {
   payload?: unknown;
   createdAt: string;
 };
+
+
 
 function statusTone(status: Session['status']) {
   switch (status) {
@@ -309,11 +313,10 @@ function OfficeEmptyState({
     </div>
   );
 }
-type OfficeView = 'office' | 'chat' | 'team' | 'intentions' | 'blueprint' | 'data' | 'tasks' | 'runs';
+type OfficeView = 'office' | 'team' | 'intentions' | 'blueprint' | 'data' | 'tasks' | 'runs';
 
 const OFFICE_VIEWS: Array<{ id: OfficeView; label: string }> = [
   { id: 'office', label: 'Office' },
-  { id: 'chat', label: 'Chat' },
   { id: 'team', label: 'Team' },
   { id: 'intentions', label: 'Intentions' },
   { id: 'blueprint', label: 'Blueprint' },
@@ -382,6 +385,8 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [wizardStep, setWizardStep] = useState<WizardStep>(0);
   const [wizardCompleted, setWizardCompleted] = useState(false);
   const [wizardReady, setWizardReady] = useState(false);
+  const [teamChatOpen, setTeamChatOpen] = useState(true);
+  const [teamTaskScope, setTeamTaskScope] = useState<'agent' | 'general'>('agent');
   const [operatingSummary, setOperatingSummary] = useState<{
     plans: number;
     activePlans: number;
@@ -533,6 +538,16 @@ useEffect(() => {
     (agent) => agent.status !== 'error' && agent.status !== 'completed'
   );
   const activeHarnesses = activeHarnessKeysFromAgents(activeSpecialistAgents);
+  const officeAgents = useMemo(() => {
+    const next = new Map<string, Agent>();
+    if (orchestratorAgent) next.set(orchestratorAgent.agentKey, orchestratorAgent);
+    for (const agent of activeSpecialistAgents) next.set(agent.agentKey, agent);
+    return [...next.values()];
+  }, [orchestratorAgent, activeSpecialistAgents]);
+  const visualAgents = useMemo(
+    () => officeAgents.map((agent) => ({ ...agent, name: displayAgentName(agent) })),
+    [officeAgents]
+  );
   const hasTeam = specialistAgents.length > 0;
   const hasIntention = Boolean(intentions?.strategic?.trim());
   const hasPlan = (operatingSummary?.plans ?? 0) > 0 || (operatingSummary?.tasks ?? 0) > 0;
@@ -559,6 +574,7 @@ useEffect(() => {
     if (!wizardCanContinue) return;
     if (wizardStep === 3) {
       persistWizard(3, true);
+      setTeamChatOpen(true);
       setView('team');
       return;
     }
@@ -568,6 +584,16 @@ useEffect(() => {
   function previousWizard() {
     if (wizardStep === 0) return;
     persistWizard((wizardStep - 1) as WizardStep, false);
+  }
+
+  function openActivities() {
+    if (!wizardCompleted) persistWizard(3, false);
+    setView('office');
+  }
+
+  function selectTeamAgent(agentKey: string) {
+    setSelectedAgentKey(agentKey);
+    setTeamChatOpen(true);
   }
 
   const defaultChatPrompt = useMemo(() => {
@@ -595,7 +621,8 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
     setChatDraft(prompt);
     setConversationContext(context ?? null);
     setSelectedAgentKey(orchestratorAgent?.agentKey ?? 'swarm-strategy');
-    setView('chat');
+    setTeamChatOpen(true);
+    setView('team');
   }, [orchestratorAgent?.agentKey]);
 
   async function setOrchestrator(agentKey: string | null) {
@@ -735,7 +762,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
       <div
         className={cn(
           'min-h-0 flex-1',
-          view === 'chat' ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'
+          view === 'team' ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'
         )}
       >
         {view === 'office' && (
@@ -747,7 +774,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 <p className="text-[11px] text-emerald-100">Configuración completada. Las tarjetas quedan expuestas para editarlas cuando quieras.</p>
                 <button
                   type="button"
-                  onClick={() => setView('team')}
+                  onClick={() => { setTeamChatOpen(true); setView('team'); }}
                   className="rounded-full border border-emerald-400/30 px-3 py-1 text-[10px] text-emerald-100"
                 >
                   Abrir Team
@@ -944,139 +971,175 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
           </div>
         )}
 
-        {view === 'chat' && (
-          <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-2 p-3 md:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className={cn(avrilTypography.card, 'text-sm')}>Chat de la sesión</h4>
-              <span className="text-[11px] text-muted-foreground">Avril y agentes</span>
-            </div>
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
-              style={{ backgroundColor: 'var(--sem-mint-soft)', borderColor: 'var(--sem-mint-line)' }}
-            >
-              <p className="min-w-0 text-sm text-foreground/90">
-                <span className="font-heading uppercase tracking-[0.12em] text-mint-text">Intención</span>
-                <span className="mx-2 text-mint-text/50">·</span>
-                {intentions?.strategic?.trim() || 'Sin definir todavía.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setView('office')}
-                className="shrink-0 text-[11px] text-mint-text hover:underline"
-              >
-                {intentions?.strategic?.trim() ? 'Ver en Office' : 'Definir en Office'}
-              </button>
-            </div>
-            <div id="office-agent-chat" className="min-h-0 flex-1">
-              <OfficeAgentChat
-                agents={agents.map((a) => ({
-                  agentKey: a.agentKey,
-                  name: a.name,
-                  role: a.role,
-                  status: a.status,
-                }))}
-                sessionId={sessionId}
-                selectedAgentKey={selectedAgentKey}
-                onSelectAgent={setSelectedAgentKey}
-                draft={chatDraft}
-                starterPrompt={defaultChatPrompt}
-                onDraftConsumed={() => setChatDraft(null)}
-                conversationContext={conversationContext}
-                onConversationContextConsumed={() => setConversationContext(null)}
-                draftScope={`${session?.organizationId ?? 'org'}:${sessionId}`}
-              />
-            </div>
-          </div>
-        )}
-
         {view === 'team' && (
-          <div className="grid grid-cols-1 gap-4 p-4 md:p-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-            <div className="space-y-4">
-              <GlassPanel className="space-y-3 p-4">
+          <div className="flex h-full min-h-0">
+            <div className="min-w-0 flex-1 space-y-4 overflow-y-auto p-4 md:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-muted-foreground">
+                  Selecciona un agente en el organigrama para abrir su espacio de trabajo.
+                </p>
+                <MarketingBrandButton
+                  label="Añadir agente"
+                  onClick={() => setShowAddAgent(true)}
+                  className="!min-w-0"
+                />
+              </div>
+
+              <OfficeVisualTeam
+                sessionId={sessionId}
+                agents={visualAgents}
+                selectedAgentKey={selectedAgentKey}
+                onSelectAgent={selectTeamAgent}
+              />
+
+              {selectedAgent ? (
+                <TeamAgentOperations
+                  sessionId={sessionId}
+                  agent={selectedAgent}
+                  onOpenActivities={openActivities}
+                  onOpenRuns={() => setView('runs')}
+                />
+              ) : (
+                <GlassPanel className="space-y-2 p-4">
+                  <p className="text-sm text-foreground">Todavía no hay agentes en la sesión.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Añade a Avril y a los especialistas para constituir el equipo.
+                  </p>
+                </GlassPanel>
+              )}
+
+              <div className="space-y-2 rounded-xl border border-border/50 bg-background/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Agentes de la sesión</h4>
-                  <MarketingBrandButton
-                    label="Añadir agente"
-                    onClick={() => setShowAddAgent(true)}
-                    className="!min-w-0"
+                  <div>
+                    <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-muted-foreground">Tareas</p>
+                    <p className="text-[11px] text-foreground">
+                      {teamTaskScope === 'agent'
+                        ? `Del especialista: ${selectedAgent ? displayAgentName(selectedAgent) : 'sin selección'}`
+                        : 'Generales de la sesión desde Avril'}
+                    </p>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setTeamTaskScope('agent')}
+                      className={cn(
+                        'rounded-full border px-2.5 py-1 text-[10px]',
+                        teamTaskScope === 'agent'
+                          ? 'border-brand/40 bg-brand/15 text-foreground'
+                          : 'border-border/60 text-muted-foreground'
+                      )}
+                    >
+                      Del especialista
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTeamTaskScope('general')}
+                      className={cn(
+                        'rounded-full border px-2.5 py-1 text-[10px]',
+                        teamTaskScope === 'general'
+                          ? 'border-brand/40 bg-brand/15 text-foreground'
+                          : 'border-border/60 text-muted-foreground'
+                      )}
+                    >
+                      Generales de Avril
+                    </button>
+                  </div>
+                </div>
+                <div className="h-[620px] min-h-0">
+                  <TasksBoard
+                    sessionId={sessionId}
+                    embedded
+                    scope={teamTaskScope === 'general' ? 'orchestrator' : 'agent'}
+                    focusAgentKey={
+                      teamTaskScope === 'general'
+                        ? orchestratorAgent?.agentKey ?? session?.orchestratorAgentKey ?? 'swarm-strategy'
+                        : selectedAgentKey
+                    }
                   />
                 </div>
+              </div>
 
-                {agents.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    Todavía no hay agentes. Añade a Avril y los arneses para constituir el equipo.
+              <details className="rounded-xl border border-border/50 bg-background/20">
+                <summary className="cursor-pointer px-3 py-2 text-[11px] text-muted-foreground">
+                  Configuración avanzada y trazabilidad
+                </summary>
+                <div className="space-y-4 border-t border-border/50 p-3">
+                  {selectedAgent ? (
+                    <AgentExtensionsPanel sessionId={sessionId} agentKey={selectedAgent.agentKey} />
+                  ) : null}
+                  <AgentDelegationsPanel sessionId={sessionId} />
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <GlassPanel className="space-y-3 p-4">
+                      <h4 className={cn(avrilTypography.card, 'text-sm')}>Quién coordina la sesión</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Actual: {session?.orchestratorAgentKey
+                          ? displayAgentName(
+                              agents.find((agent) => agent.agentKey === session.orchestratorAgentKey) ?? {
+                                agentKey: session.orchestratorAgentKey,
+                                name: session.orchestratorAgentKey,
+                              }
+                            )
+                          : 'Avril'}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={!session?.orchestratorAgentKey}
+                        onClick={() => void setOrchestrator(null)}
+                        className="rounded-full border border-border/70 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+                      >
+                        Usar Avril (nativo)
+                      </button>
+                    </GlassPanel>
+                    <HarnessPanel agents={agents} />
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            {teamChatOpen ? (
+              <aside className="flex w-[380px] shrink-0 flex-col border-l border-border/50 bg-background/20">
+                <div className="flex items-center justify-between border-b border-border/50 px-3 py-2">
+                  <p className="truncate text-xs font-medium text-foreground">
+                    Chat con {selectedAgent ? displayAgentName(selectedAgent) : 'Avril'}
                   </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {agents.map((agent) => {
-                      const isSelected = agent.agentKey === selectedAgentKey;
-                      const isOrchestrator = agent.role === 'orchestrator';
-                      return (
-                        <li
-                          key={agent.agentKey}
-                          className={cn(
-                            'flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3',
-                            isSelected ? 'border-brand/40 bg-brand/10' : 'border-border/60 bg-surface/40'
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setSelectedAgentKey(agent.agentKey)}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <p className="truncate text-sm font-medium text-foreground">{displayAgentName(agent)}</p>
-                            <p className="truncate font-mono text-[10px] text-muted-foreground">
-                              {agent.agentKey} · {displayAgentRole(agent)} · {agent.status}
-                            </p>
-                          </button>
-                          {!isOrchestrator && (
-                            <button
-                              type="button"
-                              onClick={() => void setOrchestrator(agent.agentKey)}
-                              className="rounded-full border border-border/70 px-2.5 py-1 text-[10px] text-muted-foreground hover:text-foreground"
-                            >
-                              Hacer orquestador
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </GlassPanel>
-
-              {selectedAgent && (
-                <AgentExtensionsPanel sessionId={sessionId} agentKey={selectedAgent.agentKey} />
-              )}
-              <AgentMissionsPanel sessionId={sessionId} />
-              <AgentDelegationsPanel sessionId={sessionId} />
-            </div>
-
-            <div className="space-y-4">
-              <GlassPanel className="space-y-3 p-4">
-                <h4 className={cn(avrilTypography.card, 'text-sm')}>Quién coordina la sesión</h4>
-                <p className="text-xs text-muted-foreground">
-                  Actual: {session?.orchestratorAgentKey
-                    ? displayAgentName(
-                        agents.find((agent) => agent.agentKey === session.orchestratorAgentKey) ?? {
-                          agentKey: session.orchestratorAgentKey,
-                          name: session.orchestratorAgentKey,
-                        }
-                      )
-                    : 'Avril'}
-                </p>
-                <button
-                  type="button"
-                  disabled={!session?.orchestratorAgentKey}
-                  onClick={() => void setOrchestrator(null)}
-                  className="rounded-full border border-border/70 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-                >
-                  Usar Avril (nativo)
-                </button>
-              </GlassPanel>
-
-              <HarnessPanel agents={agents} />
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setTeamChatOpen(false)}
+                    className="text-[10px] text-muted-foreground hover:text-foreground"
+                  >
+                    Contraer
+                  </button>
+                </div>
+                <div id="office-agent-chat" className="min-h-0 flex-1">
+                  <OfficeAgentChat
+                    agents={agents.map((agent) => ({
+                      agentKey: agent.agentKey,
+                      name: agent.name,
+                      role: agent.role,
+                      status: agent.status,
+                    }))}
+                    sessionId={sessionId}
+                    selectedAgentKey={selectedAgentKey}
+                    onSelectAgent={selectTeamAgent}
+                    draft={chatDraft}
+                    starterPrompt={defaultChatPrompt}
+                    onDraftConsumed={() => setChatDraft(null)}
+                    conversationContext={conversationContext}
+                    onConversationContextConsumed={() => setConversationContext(null)}
+                    draftScope={`${session?.organizationId ?? 'org'}:${sessionId}`}
+                  />
+                </div>
+              </aside>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setTeamChatOpen(true)}
+                className="w-10 shrink-0 border-l border-border/50 bg-background/20 text-[10px] text-muted-foreground hover:text-foreground"
+                title="Abrir chat"
+              >
+                Chat
+              </button>
+            )}
           </div>
         )}
 

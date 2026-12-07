@@ -48,13 +48,14 @@ function AgentCard({
   agent,
   selected,
   onSelect,
+  lastActivity,
 }: {
   agent: AgentNode;
   selected: boolean;
   onSelect: () => void;
+  lastActivity?: string;
 }) {
   const status = STATUS_META[agent.status] ?? STATUS_META.idle;
-  const orchestrator = isOrchestrator(agent);
   const avatar = AGENT_AVATAR_IMAGES[agent.agentKey] ?? DEFAULT_AGENT_IMAGE;
 
   return (
@@ -79,8 +80,8 @@ function AgentCard({
         <span className="truncate text-sm font-heading font-semibold text-foreground">{agent.name}</span>
       </span>
       <span className={cn('pl-1 text-xs', status.text)}>{status.label}</span>
-      <span className="pl-1 text-[10px] uppercase tracking-wide text-muted-foreground">
-        {orchestrator ? 'Coordinación' : 'Arnés nativo'}
+      <span className="pl-1 line-clamp-2 text-[10px] text-muted-foreground">
+        {lastActivity || 'Sin actividad actual'}
       </span>
     </button>
   );
@@ -90,10 +91,12 @@ export default function OfficeWorld2D({
   agents,
   selectedAgentKey,
   onSelectAgent,
+  lastActivityByAgent,
 }: {
   agents: AgentNode[];
   selectedAgentKey?: string | null;
   onSelectAgent: (agentKey: string) => void;
+  lastActivityByAgent?: Record<string, string>;
 }) {
   if (agents.length === 0) return null;
 
@@ -111,6 +114,7 @@ export default function OfficeWorld2D({
             agent={orchestrator}
             selected={selectedAgentKey === orchestrator.agentKey}
             onSelect={() => onSelectAgent(orchestrator.agentKey)}
+            lastActivity={lastActivityByAgent?.[orchestrator.agentKey]}
           />
         )}
 
@@ -136,6 +140,7 @@ export default function OfficeWorld2D({
                       agent={agent}
                       selected={selectedAgentKey === agent.agentKey}
                       onSelect={() => onSelectAgent(agent.agentKey)}
+                      lastActivity={lastActivityByAgent?.[agent.agentKey]}
                     />
                   </div>
                 ))}

@@ -32,7 +32,20 @@ function shortAddress(address: string) {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-export default function TasksBoard({ sessionId }: { sessionId: string }) {
+type TaskScope = 'all' | 'agent' | 'orchestrator';
+
+export default function TasksBoard({
+  sessionId,
+  scope = 'all',
+  focusAgentKey,
+  embedded = false,
+}: {
+  sessionId: string;
+  /** `agent` limita al especialista; `orchestrator` muestra el trabajo general de Avril. */
+  scope?: TaskScope;
+  focusAgentKey?: string | null;
+  embedded?: boolean;
+}) {
   const [token, setToken] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,12 +146,26 @@ export default function TasksBoard({ sessionId }: { sessionId: string }) {
     const needle = search.trim().toLowerCase();
     return (validBoard?.tasks ?? []).filter((task) => {
       if (needle && !`${task.title} ${task.description ?? ''} ${task.labels.join(' ')}`.toLowerCase().includes(needle)) return false;
+      if (scope === 'agent' && focusAgentKey) {
+        const assigned = task.assigneeAgentKey === focusAgentKey;
+        const collaborates = task.collaborators.some(
+          (collaborator) => collaborator.kind === 'agent' && collaborator.agentKey === focusAgentKey
+        );
+        if (!assigned && !collaborates) return false;
+      }
+      if (scope === 'orchestrator' && focusAgentKey) {
+        const fromOrchestrator =
+          task.assigneeAgentKey === focusAgentKey ||
+          task.createdBy === focusAgentKey ||
+          (!task.assigneeAgentKey && !task.assigneeAddress);
+        if (!fromOrchestrator) return false;
+      }
       if (filterAssignee === 'unassigned') return !task.assigneeKind;
       if (filterAssignee.startsWith('agent:') && task.assigneeAgentKey !== filterAssignee.slice(6)) return false;
       if (filterAssignee.startsWith('human:') && task.assigneeAddress !== filterAssignee.slice(6)) return false;
       return true;
     });
-  }, [validBoard?.tasks, search, filterAssignee]);
+  }, [validBoard?.tasks, search, filterAssignee, scope, focusAgentKey]);
 
   const tasksByColumn = useMemo(() => {
     const map = new Map<string, BoardTask[]>();
@@ -304,7 +331,7 @@ export default function TasksBoard({ sessionId }: { sessionId: string }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3 md:p-4">
+    <div className={cn('flex h-full min-h-0 flex-col gap-3', embedded ? 'p-0' : 'p-3 md:p-4')}>
       <GlassPanel className="space-y-3 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">

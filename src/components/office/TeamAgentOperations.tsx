@@ -1,0 +1,327 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { GlassPanel } from '@/components/patterns/glass-panel';
+import { avrilTypography } from '@/lib/avril-tokens';
+import { cn } from '@/lib/utils';
+import { HARNESS_CATALOG, isHarnessType } from '@/convex/lib/harnessActivities';
+import type { HarnessReadiness } from '@/src/modules/harness/readiness';
+import {
+  ActivityResultsPanel,
+  type HarnessActivityItem,
+} from '@/src/components/office/HarnessActivityPanel';
+import { Pill } from '@/src/components/office/SwarmyPanels';
+import { displayAgentName } from '@/src/lib/agentDisplay';
+
+const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
+
+const AGENT_STATUS_LABEL: Record<string, string> = {
+  spawning: 'Iniciando',
+  idle: 'Disponible',
+  working: 'Trabajando',
+  blocked: 'Requiere aprobación',
+  completed: 'Completado',
+  error: 'Error',
+};
+
+const ACTIVITY_STATUS_LABEL: Record<string, string> = {
+  startable: 'Disponible',
+  startable_with_caveats: 'Disponible con salvedades',
+  needs_human: 'Requiere configuración',
+  needs_research: 'Requiere investigación',
+  demo_only: 'Solo demo',
+  not_triggered: 'Sin actividad disparada',
+};
+
+const RUN_STATUS_LABEL: Record<string, string> = {
+  queued: 'En cola',
+  running: 'En curso',
+  completed: 'Completada',
+  failed: 'Fallida',
+  blocked: 'Bloqueada',
+  cancelled: 'Cancelada',
+};
+
+type OperationTab = 'work' | 'workflow' | 'results';
+
+function agentHarness(agent: { agentKey: string; role?: string }): string | null {
+  if (isHarnessType(agent.role)) return agent.role;
+  if (isHarnessType(agent.agentKey)) return agent.agentKey;
+  return null;
+}
+
+export default function TeamAgentOperations({
+  sessionId,
+  agent,
+  onOpenActivities,
+  onOpenRuns,
+}: {
+  sessionId: string;
+  agent: {
+    agentKey: string;
+    name: string;
+    role?: string;
+    status: 'spawning' | 'idle' | 'working' | 'blocked' | 'completed' | 'error';
+  };
+  onOpenActivities: () => void;
+  onOpenRuns: () => void;
+}) {
+  const harness = agentHarness(agent);
+  const [readiness, setReadiness] = useState<HarnessReadiness | null>(null);
+  const [activities, setActivities] = useState<HarnessActivityItem[]>([]);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<OperationTab>('work');
+  const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab('work');
+    setSelectedResultId(null);
+  }, [agent.agentKey]);
+
+  useEffect(() => {
+    let live = true;
+    const headers: Record<string, string> = DASHBOARD_TOKEN
+      ? { 'x-dashboard-token': DASHBOARD_TOKEN }
+      : {};
+    async function load() {
+      try {
+        const params = new URLSearchParams({ sessionId, includeResult: 'true', limit: '12' });
+        if (harness) params.set('harnessType', harness);
+        const [contractsRes, activitiesRes] = await Promise.all([
+          fetch(`/api/orchestration/harness-contracts?sessionId=${encodeURIComponent(sessionId)}`, {
+            credentials: 'include',
+            cache: 'no-store',
+            headers,
+          }).catch(() => null),
+          fetch(`/api/orchestration/harness/activities?${params.toString()}`, {
+            credentials: 'include',
+            cache: 'no-store',
+            headers,
+          }).catch(() => null),
+        ]);
+        if (!live) return;
+        if (contractsRes?.ok && harness) {
+          const body = await contractsRes.json().catch(() => ({}));
+          const rows = Array.isArray(body?.harnesses) ? (body.harnesses as HarnessReadiness[]) : [];
+          setReadiness(rows.find((entry) => entry.harnessType === harness) ?? null);
+        }
+        if (activitiesRes?.ok) {
+          const body = await activitiesRes.json().catch(() => ({}));
+          setActivities(Array.isArray(body?.activities) ? body.activities : []);
+          setError('');
+        } else {
+          setError('No se pudieron leer las actividades de este especialista.');
+        }
+      } catch {
+        if (live) setError('No se pudieron leer las actividades de este especialista.');
+      }
+    }
+    void load();
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') void load();
+    }, 5_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [sessionId, harness]);
+
+  const availableActivities = useMemo(() => {
+    if (readiness?.activities?.length) return readiness.activities.slice(0, 6);
+    if (!harness) return [];
+    return HARNESS_CATALOG[harness as keyof typeof HARNESS_CATALOG].activities.slice(0, 6).map((activity) => ({
+      activity: activity.key,
+      label: activity.label,
+      status: 'not_triggered',
+      humanNeeds: [] as string[],
+    }));
+  }, [harness, readiness]);
+
+  const running = activities.filter((activity) => activity.status === 'queued' || activity.status === 'running');
+  const completed = activities.filter((activity) => activity.status === 'completed');
+  const failed = activities.filter((activity) => activity.status === 'failed' || activity.status === 'blocked');
+  const selectedResult =
+    completed.find((activity) => activity.activityId === selectedResultId) ?? completed[0] ?? null;
+
+  const tabs: Array<{ id: OperationTab; label: string; count?: number }> = [
+    { id: 'work', label: 'Trabajo', count: availableActivities.length + running.length + failed.length },
+    { id: 'workflow', label: 'Workflow' },
+    { id: 'results', label: 'Resultados', count: completed.length },
+  ];
+
+  return (
+    <GlassPanel className="space-y-3 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-muted-foreground">
+            Espacio de trabajo
+          </p>
+          <h4 className={cn(avrilTypography.card, 'mt-0.5 text-sm')}>{displayAgentName(agent)}</h4>
+          <p className="text-[11px] text-muted-foreground">
+            {AGENT_STATUS_LABEL[agent.status] ?? agent.status}
+            {harness ? ` · ${HARNESS_CATALOG[harness as keyof typeof HARNESS_CATALOG].label}` : ' · Coordinación'}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1 border-b border-border/50 pb-2">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={cn(
+              'rounded-full border px-3 py-1 text-[11px]',
+              tab === item.id
+                ? 'border-brand/40 bg-brand/15 text-foreground'
+                : 'border-border/60 bg-background/30 text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {item.label}
+            {typeof item.count === 'number' && item.count > 0 ? ` · ${item.count}` : ''}
+          </button>
+        ))}
+      </div>
+
+      {error ? <p className="text-[10px] text-amber-200">{error}</p> : null}
+
+      {tab === 'work' ? (
+        <div className="space-y-3">
+          <section>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">Disponibles</p>
+              <button type="button" onClick={onOpenActivities} className="text-[10px] text-brand hover:underline">
+                Iniciar actividad
+              </button>
+            </div>
+            {availableActivities.length ? (
+              <ul className="mt-1 space-y-1">
+                {availableActivities.map((activity) => (
+                  <li key={activity.activity} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/25 px-2.5 py-1.5">
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{activity.label}</span>
+                    <span className="flex items-center gap-2">
+                      <Pill
+                        label={ACTIVITY_STATUS_LABEL[activity.status] ?? activity.status}
+                        tone={activity.status === 'startable' ? 'success' : activity.status === 'needs_human' ? 'danger' : 'neutral'}
+                      />
+                      <button type="button" onClick={onOpenActivities} className="text-[10px] text-brand hover:underline">
+                        Iniciar
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                {harness ? 'Sin actividades disponibles en el contrato.' : 'Avril coordina las actividades de la sesión.'}
+              </p>
+            )}
+          </section>
+
+          <section>
+            <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">En ejecución</p>
+            {running.length ? (
+              <ul className="mt-1 space-y-1">
+                {running.map((activity) => (
+                  <li key={activity.activityId} className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/25 px-2.5 py-1.5">
+                    <span className="truncate text-[11px] text-foreground">{activity.title || activity.activity}</span>
+                    <Pill label={RUN_STATUS_LABEL[activity.status] ?? activity.status} tone="info" />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-[10px] text-muted-foreground">Sin actividades en cola o en curso.</p>
+            )}
+          </section>
+
+          <section>
+            <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">Completadas</p>
+            {completed.length ? (
+              <ul className="mt-1 space-y-1">
+                {completed.slice(0, 5).map((activity) => (
+                  <li key={activity.activityId} className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/25 px-2.5 py-1.5">
+                    <span className="truncate text-[11px] text-foreground">{activity.title || activity.activity}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedResultId(activity.activityId);
+                        setTab('results');
+                      }}
+                      className="shrink-0 text-[10px] text-brand hover:underline"
+                    >
+                      Ver resultado
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-[10px] text-muted-foreground">Sin actividades completadas.</p>
+            )}
+          </section>
+
+          {failed.length ? (
+            <section>
+              <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">Con incidencias</p>
+              <ul className="mt-1 space-y-1">
+                {failed.slice(0, 3).map((activity) => (
+                  <li key={activity.activityId} className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-2.5 py-1.5">
+                    <span className="block truncate text-[11px] text-foreground">{activity.title || activity.activity}</span>
+                    <span className="block truncate text-[10px] text-rose-200">{activity.error || (RUN_STATUS_LABEL[activity.status] ?? activity.status)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {tab === 'workflow' ? (
+        <div className="space-y-2">
+          <p className="text-[11px] text-foreground">Sin workflows configurados para este arnés.</p>
+          <p className="text-[10px] text-muted-foreground">
+            La sesión no tiene una definición de proceso por pasos ni trazabilidad de workflow para este especialista.
+            Las actividades reales están en Trabajo y su traza técnica en Runs.
+          </p>
+          <button type="button" onClick={onOpenActivities} className="text-[10px] text-brand hover:underline">
+            Ver actividades disponibles
+          </button>
+        </div>
+      ) : null}
+
+      {tab === 'results' ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">Resultados</p>
+            <button type="button" onClick={onOpenRuns} className="text-[10px] text-brand hover:underline">
+              Ver trazabilidad en Runs
+            </button>
+          </div>
+          {completed.length > 1 ? (
+            <div className="flex flex-wrap gap-1">
+              {completed.slice(0, 4).map((activity) => (
+                <button
+                  key={activity.activityId}
+                  type="button"
+                  onClick={() => setSelectedResultId(activity.activityId)}
+                  className={cn(
+                    'rounded-full border px-2.5 py-1 text-[10px]',
+                    selectedResult?.activityId === activity.activityId
+                      ? 'border-brand/40 bg-brand/15 text-foreground'
+                      : 'border-border/60 text-muted-foreground'
+                  )}
+                >
+                  {activity.title || activity.activity}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {selectedResult ? (
+            <ActivityResultsPanel activities={[selectedResult]} />
+          ) : (
+            <p className="text-[10px] text-muted-foreground">Sin resultados completados para este especialista.</p>
+          )}
+        </div>
+      ) : null}
+    </GlassPanel>
+  );
+}
