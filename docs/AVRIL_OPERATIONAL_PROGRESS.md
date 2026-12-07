@@ -184,3 +184,10 @@
 - `fffa6a8` — coordinador configurado visible en el organigrama; resultado
   completo de Team cargado bajo demanda; un agente en error no inicia
   actividades nuevas, sin ocultarlo del equipo.
+
+## Release Alpha — preparación de producción
+
+Se añadió `docs/RELEASE_ALPHA_READINESS.md` con el estado de correcciones,
+evidencia de validación, inventario de producción, respaldo, despliegue
+coordinado y rollback. El reporte queda **NO-GO condicionado** por el triage de
+dos suites live y la confirmación de configuración de producción/worker.

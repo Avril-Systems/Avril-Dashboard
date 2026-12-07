@@ -47,9 +47,20 @@ Contrato, variables y evidencia real: [`SWARMY_ACTIVITIES.md`](./SWARMY_ACTIVITI
   `CONVEX_SERVER_SECRET`, `SWARMY_TENANT_ID`, `SWARMY_WORKSPACE_ID`, `GITHUB_TOKEN` (opcional) y
   las claves de los adapters que se usen (`NVIDIA_API_KEY`, `BRAVE_API_KEY`, `ANTHROPIC_API_KEY`).
   El intérprete Python sale de `HARNESS_PYTHON` o `.harness-venv/bin/python`.
+- **Delegaciones (P3.2):** el worker nuevo lanza `script/delegation-runner.mjs` como proceso hijo.
+  Requiere `DELEGATION_APP_URL` (o `NEXT_PUBLIC_APP_URL`/`METACOGNITION_APP_URL`) y
+  `DELEGATION_RUNNER_SECRET` (o `CONVEX_SERVER_SECRET`) compartidos con Next. El host debe poder
+  alcanzar `/api/orchestration/delegations/run` por HTTP y permitir procesos hijos.
+  `DELEGATION_STALE_MS` ajusta la reconciliación (default 20 min). Node 22+.
+- **Orden de despliegue:** Convex (schema/funciones) → Next → worker. El worker nuevo envía
+  `executionHarnessType` al claim y llama a funciones nuevas; no es compatible con un backend
+  anterior. Pausar actividades nuevas durante la ventana.
 - **Scheduler de metacognición:** el mismo worker llama a
   `${NEXT_PUBLIC_APP_URL|METACOGNITION_APP_URL}/api/orchestration/metacognition/run` con
   `DASHBOARD_APP_TOKEN`, cada `METACOGNITION_INTERVAL_MS` (default 1 h; cadencia por agente 24 h).
   Si faltan URL/token, el worker sigue ejecutando actividades y solo omite el scheduler.
 - **Convex:** `CONVEX_SERVER_SECRET` debe coincidir con el deployment de producción; no usar el
   de dev. `npx convex deploy` es un paso aparte y no se ejecutó en esta rama.
+- **Producción observada:** `app.avril.life` sirve desde Vercel y su bundle público apunta a
+  `happy-otter-123.convex.cloud`; el deployment dev de esta rama es `academic-chinchilla-476`.
+  No confundirlos. La configuración de secretos de producción no es legible desde el repo.
