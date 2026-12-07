@@ -321,6 +321,45 @@ const OFFICE_VIEWS: Array<{ id: OfficeView; label: string }> = [
   { id: 'tasks', label: 'Tasks' },
   { id: 'runs', label: 'Runs' },
 ];
+const WIZARD_STEPS = [
+  { title: 'Blueprint', hint: 'Contexto de la empresa' },
+  { title: 'Intención', hint: 'Objetivo de la sesión' },
+  { title: 'Equipo', hint: 'Especialistas activos' },
+  { title: 'Actividad', hint: 'Primer trabajo' },
+] as const;
+type WizardStep = 0 | 1 | 2 | 3;
+const WIZARD_STORAGE_PREFIX = 'avril-dashboard:office-wizard:v2:';
+
+function wizardStorageKey(sessionId: string) {
+  return `${WIZARD_STORAGE_PREFIX}${sessionId}`;
+}
+
+function WizardProgress({ step }: { step: WizardStep }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border/60 bg-background/30 px-2.5 py-2">
+      {WIZARD_STEPS.map((item, index) => (
+        <div key={item.title} className="flex items-center gap-1.5">
+          <span
+            className={cn(
+              'flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-heading',
+              index === step
+                ? 'bg-brand text-black'
+                : index < step
+                  ? 'bg-mint text-black'
+                  : 'border border-border/60 text-muted-foreground'
+            )}
+          >
+            {index + 1}
+          </span>
+          <span className={cn('text-[10px]', index === step ? 'text-foreground' : 'text-muted-foreground')}>
+            {item.title}
+          </span>
+          {index < WIZARD_STEPS.length - 1 ? <span className="text-muted-foreground/50">·</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -340,6 +379,9 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [connectionWarning, setConnectionWarning] = useState(false);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [wizardStep, setWizardStep] = useState<WizardStep>(0);
+  const [wizardCompleted, setWizardCompleted] = useState(false);
+  const [wizardReady, setWizardReady] = useState(false);
   const [operatingSummary, setOperatingSummary] = useState<{
     plans: number;
     activePlans: number;
@@ -382,6 +424,23 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
     rememberOfficeSessionId(sessionId);
     setSelectedAgentKey(null);
     setStatusMessage('');
+  }, [sessionId]);
+
+  useEffect(() => {
+    setWizardReady(false);
+    try {
+      const raw = window.localStorage.getItem(wizardStorageKey(sessionId));
+      const parsed = raw ? JSON.parse(raw) : null;
+      const savedStep = Number(parsed?.step);
+      setWizardStep(
+        savedStep === 1 || savedStep === 2 || savedStep === 3 ? savedStep : 0
+      );
+      setWizardCompleted(parsed?.completed === true);
+    } catch {
+      setWizardStep(0);
+      setWizardCompleted(false);
+    }
+    setWizardReady(true);
   }, [sessionId]);
 
 useEffect(() => {
@@ -477,6 +536,39 @@ useEffect(() => {
   const hasTeam = specialistAgents.length > 0;
   const hasIntention = Boolean(intentions?.strategic?.trim());
   const hasPlan = (operatingSummary?.plans ?? 0) > 0 || (operatingSummary?.tasks ?? 0) > 0;
+  const wizardCanContinue =
+    wizardStep === 0 ? true : wizardStep === 1 ? hasIntention : wizardStep === 2 ? activeSpecialistAgents.length > 0 : true;
+
+  const persistWizard = useCallback(
+    (step: WizardStep, completed: boolean) => {
+      setWizardStep(step);
+      setWizardCompleted(completed);
+      try {
+        window.localStorage.setItem(
+          wizardStorageKey(sessionId),
+          JSON.stringify({ step, completed, updatedAt: new Date().toISOString() })
+        );
+      } catch {
+        // localStorage puede estar bloqueado; el wizard sigue funcionando en memoria.
+      }
+    },
+    [sessionId]
+  );
+
+  function advanceWizard() {
+    if (!wizardCanContinue) return;
+    if (wizardStep === 3) {
+      persistWizard(3, true);
+      setView('team');
+      return;
+    }
+    persistWizard((wizardStep + 1) as WizardStep, false);
+  }
+
+  function previousWizard() {
+    if (wizardStep === 0) return;
+    persistWizard((wizardStep - 1) as WizardStep, false);
+  }
 
   const defaultChatPrompt = useMemo(() => {
     const goal = intentions?.strategic?.trim();
@@ -649,9 +741,32 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
         {view === 'office' && (
           <div className="p-4 md:p-5">
             <div className="mx-auto w-full max-w-4xl space-y-4">
-            <CompanyBlueprintCard sessionId={sessionId} onAskOrchestrator={askOrchestrator} />
+            {wizardReady && !wizardCompleted ? <WizardProgress step={wizardStep} /> : null}
+            {wizardCompleted ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2">
+                <p className="text-[11px] text-emerald-100">Configuración completada. Las tarjetas quedan expuestas para editarlas cuando quieras.</p>
+                <button
+                  type="button"
+                  onClick={() => setView('team')}
+                  className="rounded-full border border-emerald-400/30 px-3 py-1 text-[10px] text-emerald-100"
+                >
+                  Abrir Team
+                </button>
+              </div>
+            ) : null}
+            {wizardCompleted || wizardStep === 0 ? (
+              <CompanyBlueprintCard sessionId={sessionId} onAskOrchestrator={askOrchestrator} />
+            ) : null}
 
             {/* 2. Dirección estratégica */}
+            {wizardCompleted || wizardStep === 1 ? (
+            <details
+              className="rounded-2xl border border-border/60 bg-background/20"
+              {...(wizardCompleted || wizardStep === 1 || !hasIntention ? { open: true } : {})}
+            >
+              <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-foreground">
+                Intención estratégica
+              </summary>
             <div
               id="session-intention"
               className="space-y-3 rounded-2xl border p-5"
@@ -755,7 +870,11 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               )}
             </div>
 
-            {hasIntention ? (
+            </details>
+            ) : null}
+
+            {wizardCompleted || wizardStep === 2 ? (
+            hasIntention ? (
               <TeamSetupCard
                 sessionId={sessionId}
                 agents={agents.map((agent) => ({
@@ -768,9 +887,15 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 onChanged={() => setReloadNonce((value) => value + 1)}
                 onOpenTeam={() => setView('team')}
               />
+            ) : (
+              <p className="rounded-xl border border-border/60 bg-background/30 px-3 py-2 text-[11px] text-muted-foreground">
+                Define la intención estratégica para configurar el equipo.
+              </p>
+            )
             ) : null}
 
-            {hasIntention && activeHarnesses.length > 0 ? (
+            {wizardCompleted || wizardStep === 3 ? (
+            hasIntention && activeHarnesses.length > 0 ? (
               <OfficeActivitySelector
                 sessionId={sessionId}
                 activeHarnesses={activeHarnesses}
@@ -784,7 +909,37 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                   askOrchestrator(prompt, { activityId })
                 }
               />
+            ) : (
+              <p className="rounded-xl border border-border/60 bg-background/30 px-3 py-2 text-[11px] text-muted-foreground">
+                Activa al menos un especialista para empezar a trabajar.
+              </p>
+            )
             ) : null}
+
+            {!wizardCompleted ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+                <button
+                  type="button"
+                  onClick={previousWizard}
+                  disabled={wizardStep === 0}
+                  className="rounded-full border border-border/60 bg-background/40 px-3 py-1.5 text-[11px] text-muted-foreground disabled:opacity-40"
+                >
+                  Anterior
+                </button>
+                <p className="text-[10px] text-muted-foreground">
+                  Paso {wizardStep + 1} de {WIZARD_STEPS.length}
+                </p>
+                <button
+                  type="button"
+                  onClick={advanceWizard}
+                  disabled={!wizardCanContinue}
+                  className="rounded-full border border-brand/40 bg-brand/15 px-4 py-1.5 font-heading text-[11px] text-foreground disabled:opacity-40"
+                >
+                  {wizardStep === 3 ? 'Finalizar y abrir Team' : 'Continuar'}
+                </button>
+              </div>
+            ) : null}
+
             </div>
           </div>
         )}
