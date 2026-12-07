@@ -12,6 +12,8 @@ import {
 } from '@/src/components/office/HarnessActivityPanel';
 import { Pill } from '@/src/components/office/SwarmyPanels';
 import { displayAgentName } from '@/src/lib/agentDisplay';
+import { humanActivityName } from '@/src/lib/activityDisplay';
+import { pickAgentActivities, pickCurrentAndLastResult } from '@/src/lib/activityAttribution';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -53,6 +55,9 @@ function agentHarness(agent: { agentKey: string; role?: string }): string | null
 export default function TeamAgentOperations({
   sessionId,
   agent,
+  agents,
+  activities,
+  activitiesError,
   onOpenActivities,
   onOpenRuns,
 }: {
@@ -63,12 +68,21 @@ export default function TeamAgentOperations({
     role?: string;
     status: 'spawning' | 'idle' | 'working' | 'blocked' | 'completed' | 'error';
   };
+  /** S1 — equipo completo para atribuir sin mezclar especialistas. */
+  agents: Array<{
+    agentKey: string;
+    name: string;
+    role?: string;
+    status: 'spawning' | 'idle' | 'working' | 'blocked' | 'completed' | 'error';
+  }>;
+  /** S1 — lectura compartida por la página (scope ya validado en servidor). */
+  activities: HarnessActivityItem[];
+  activitiesError?: string;
   onOpenActivities: () => void;
   onOpenRuns: () => void;
 }) {
   const harness = agentHarness(agent);
   const [readiness, setReadiness] = useState<HarnessReadiness | null>(null);
-  const [activities, setActivities] = useState<HarnessActivityItem[]>([]);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<OperationTab>('work');
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
@@ -85,35 +99,19 @@ export default function TeamAgentOperations({
       : {};
     async function load() {
       try {
-        const params = new URLSearchParams({ sessionId, includeResult: 'true', limit: '12' });
-        if (harness) params.set('harnessType', harness);
-        const [contractsRes, activitiesRes] = await Promise.all([
-          fetch(`/api/orchestration/harness-contracts?sessionId=${encodeURIComponent(sessionId)}`, {
-            credentials: 'include',
-            cache: 'no-store',
-            headers,
-          }).catch(() => null),
-          fetch(`/api/orchestration/harness/activities?${params.toString()}`, {
-            credentials: 'include',
-            cache: 'no-store',
-            headers,
-          }).catch(() => null),
-        ]);
+        const contractsRes = await fetch(
+          `/api/orchestration/harness-contracts?sessionId=${encodeURIComponent(sessionId)}`,
+          { credentials: 'include', cache: 'no-store', headers },
+        ).catch(() => null);
         if (!live) return;
         if (contractsRes?.ok && harness) {
           const body = await contractsRes.json().catch(() => ({}));
           const rows = Array.isArray(body?.harnesses) ? (body.harnesses as HarnessReadiness[]) : [];
           setReadiness(rows.find((entry) => entry.harnessType === harness) ?? null);
-        }
-        if (activitiesRes?.ok) {
-          const body = await activitiesRes.json().catch(() => ({}));
-          setActivities(Array.isArray(body?.activities) ? body.activities : []);
           setError('');
-        } else {
-          setError('No se pudieron leer las actividades de este especialista.');
         }
       } catch {
-        if (live) setError('No se pudieron leer las actividades de este especialista.');
+        if (live) setError('No se pudo leer el contrato de este especialista.');
       }
     }
     void load();
@@ -137,9 +135,19 @@ export default function TeamAgentOperations({
     }));
   }, [harness, readiness]);
 
-  const running = activities.filter((activity) => activity.status === 'queued' || activity.status === 'running');
-  const completed = activities.filter((activity) => activity.status === 'completed');
-  const failed = activities.filter((activity) => activity.status === 'failed' || activity.status === 'blocked');
+  // S1 — sólo el trabajo atribuido a este agente; nunca toda la sesión.
+  const agentActivities = useMemo(
+    () => pickAgentActivities(activities, agent.agentKey, agents),
+    [activities, agent.agentKey, agents],
+  );
+  const running = agentActivities.filter(
+    (activity) => activity.status === 'queued' || activity.status === 'running',
+  );
+  const completed = agentActivities.filter((activity) => activity.status === 'completed');
+  const failed = agentActivities.filter(
+    (activity) => activity.status === 'failed' || activity.status === 'blocked',
+  );
+  const { current: currentWork, lastResult } = pickCurrentAndLastResult(agentActivities);
   const selectedResult =
     completed.find((activity) => activity.activityId === selectedResultId) ?? completed[0] ?? null;
 
@@ -159,7 +167,18 @@ export default function TeamAgentOperations({
           <h4 className={cn(avrilTypography.card, 'mt-0.5 text-sm')}>{displayAgentName(agent)}</h4>
           <p className="text-[11px] text-muted-foreground">
             {AGENT_STATUS_LABEL[agent.status] ?? agent.status}
-            {harness ? ` · ${HARNESS_CATALOG[harness as keyof typeof HARNESS_CATALOG].label}` : ' · Coordinación'}
+            {harness
+              ? ` · ${HARNESS_CATALOG[harness as keyof typeof HARNESS_CATALOG].label}`
+              : agent.role === 'orchestrator'
+                ? ' · Coordinación'
+                : ' · Sin arnés'}
+          </p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">
+            {currentWork
+              ? `En curso: ${humanActivityName(currentWork)}`
+              : lastResult
+                ? `Último resultado: ${humanActivityName(lastResult)}`
+                : 'Sin ejecución en curso.'}
           </p>
         </div>
       </div>
@@ -183,7 +202,9 @@ export default function TeamAgentOperations({
         ))}
       </div>
 
-      {error ? <p className="text-[10px] text-amber-200">{error}</p> : null}
+      {error || activitiesError ? (
+        <p className="text-[10px] text-amber-200">{error || activitiesError}</p>
+      ) : null}
 
       {tab === 'work' ? (
         <div className="space-y-3">
@@ -224,7 +245,7 @@ export default function TeamAgentOperations({
               <ul className="mt-1 space-y-1">
                 {running.map((activity) => (
                   <li key={activity.activityId} className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/25 px-2.5 py-1.5">
-                    <span className="truncate text-[11px] text-foreground">{activity.title || activity.activity}</span>
+                    <span className="truncate text-[11px] text-foreground">{humanActivityName(activity)}</span>
                     <Pill label={RUN_STATUS_LABEL[activity.status] ?? activity.status} tone="info" />
                   </li>
                 ))}
@@ -240,7 +261,7 @@ export default function TeamAgentOperations({
               <ul className="mt-1 space-y-1">
                 {completed.slice(0, 5).map((activity) => (
                   <li key={activity.activityId} className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/25 px-2.5 py-1.5">
-                    <span className="truncate text-[11px] text-foreground">{activity.title || activity.activity}</span>
+                    <span className="truncate text-[11px] text-foreground">{humanActivityName(activity)}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -265,7 +286,7 @@ export default function TeamAgentOperations({
               <ul className="mt-1 space-y-1">
                 {failed.slice(0, 3).map((activity) => (
                   <li key={activity.activityId} className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-2.5 py-1.5">
-                    <span className="block truncate text-[11px] text-foreground">{activity.title || activity.activity}</span>
+                    <span className="block truncate text-[11px] text-foreground">{humanActivityName(activity)}</span>
                     <span className="block truncate text-[10px] text-rose-200">{activity.error || (RUN_STATUS_LABEL[activity.status] ?? activity.status)}</span>
                   </li>
                 ))}
@@ -277,14 +298,11 @@ export default function TeamAgentOperations({
 
       {tab === 'workflow' ? (
         <div className="space-y-2">
-          <p className="text-[11px] text-foreground">Sin workflows configurados para este arnés.</p>
+          <p className="text-[11px] text-foreground">Este agente aún no tiene workflows configurados.</p>
           <p className="text-[10px] text-muted-foreground">
-            La sesión no tiene una definición de proceso por pasos ni trazabilidad de workflow para este especialista.
-            Las actividades reales están en Trabajo y su traza técnica en Runs.
+            Workflow es una vista de estado: no se activa nada desde aquí. Las actividades reales están en Trabajo
+            y su trazabilidad en Runs.
           </p>
-          <button type="button" onClick={onOpenActivities} className="text-[10px] text-brand hover:underline">
-            Ver actividades disponibles
-          </button>
         </div>
       ) : null}
 
@@ -310,7 +328,7 @@ export default function TeamAgentOperations({
                       : 'border-border/60 text-muted-foreground'
                   )}
                 >
-                  {activity.title || activity.activity}
+                  {humanActivityName(activity)}
                 </button>
               ))}
             </div>

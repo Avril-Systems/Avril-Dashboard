@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
 import type { HarnessActivityItem } from '@/src/components/office/HarnessActivityPanel';
 import { displayAgentName } from '@/src/lib/agentDisplay';
+import { humanActivityName } from '@/src/lib/activityDisplay';
+import { pickCurrentAndLastResult, resolveActivityAttribution } from '@/src/lib/activityAttribution';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -41,15 +43,17 @@ type DelegationLite = {
 export default function OfficeVisualTeam({
   sessionId,
   agents,
+  activities,
   selectedAgentKey,
   onSelectAgent,
 }: {
   sessionId: string;
   agents: VisualAgent[];
+  /** S1 — lectura compartida por la página; no se vuelve a pedir aquí. */
+  activities: HarnessActivityItem[];
   selectedAgentKey: string | null;
   onSelectAgent: (agentKey: string) => void;
 }) {
-  const [activities, setActivities] = useState<HarnessActivityItem[]>([]);
   const [delegations, setDelegations] = useState<DelegationLite[]>([]);
 
   useEffect(() => {
@@ -59,22 +63,11 @@ export default function OfficeVisualTeam({
       : {};
     async function load() {
       try {
-        const [activitiesRes, delegationsRes] = await Promise.all([
-          fetch(
-            `/api/orchestration/harness/activities?sessionId=${encodeURIComponent(sessionId)}&includeResult=false&limit=50`,
-            { credentials: 'include', cache: 'no-store', headers }
-          ).catch(() => null),
-          fetch(`/api/orchestration/delegations?sessionId=${encodeURIComponent(sessionId)}`, {
-            credentials: 'include',
-            cache: 'no-store',
-            headers,
-          }).catch(() => null),
-        ]);
+        const delegationsRes = await fetch(
+          `/api/orchestration/delegations?sessionId=${encodeURIComponent(sessionId)}`,
+          { credentials: 'include', cache: 'no-store', headers },
+        ).catch(() => null);
         if (!live) return;
-        if (activitiesRes?.ok) {
-          const body = await activitiesRes.json().catch(() => ({}));
-          setActivities(Array.isArray(body?.activities) ? body.activities : []);
-        }
         if (delegationsRes?.ok) {
           const body = await delegationsRes.json().catch(() => ({}));
           setDelegations(Array.isArray(body?.delegations) ? body.delegations : []);
@@ -94,18 +87,24 @@ export default function OfficeVisualTeam({
   }, [sessionId]);
 
   const latestActivityByAgent = useMemo(() => {
-    const ordered = [...activities].sort(
-      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
-    );
-    const byHarness = new Map<string, HarnessActivityItem>();
-    for (const activity of ordered) {
-      if (!byHarness.has(activity.harnessType)) byHarness.set(activity.harnessType, activity);
+    // S1 — atribución por identidad persistida o carril inequívoco. Un agente
+    // genérico no hereda el trabajo de un arnés sólo por compartir sesión.
+    const byAgent = new Map<string, HarnessActivityItem[]>();
+    for (const activity of activities) {
+      const attribution = resolveActivityAttribution(activity, agents);
+      if (!attribution.agentKey) continue;
+      const rows = byAgent.get(attribution.agentKey) ?? [];
+      rows.push(activity);
+      byAgent.set(attribution.agentKey, rows);
     }
     const result: Record<string, string> = {};
     for (const agent of agents) {
-      const harness = agent.role === 'orchestrator' ? 'orchestrator' : agent.role || agent.agentKey;
-      const activity = byHarness.get(harness);
-      result[agent.agentKey] = activity?.title || activity?.activity || 'Sin actividad actual';
+      const { current, lastResult } = pickCurrentAndLastResult(byAgent.get(agent.agentKey) ?? []);
+      result[agent.agentKey] = current
+        ? `En curso · ${humanActivityName(current)}`
+        : lastResult
+          ? `Último · ${humanActivityName(lastResult)}`
+          : 'Sin actividad actual';
     }
     return result;
   }, [activities, agents]);

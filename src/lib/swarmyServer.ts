@@ -180,6 +180,14 @@ export type HarnessActivityRow = {
   updatedAt: string;
   startedAt?: string;
   finishedAt?: string;
+  organizationId?: string;
+  sessionId?: string;
+  missionId?: string;
+  taskId?: string;
+  budgetReservedTokens?: number;
+  claimedBy?: string;
+  leaseExpiresAt?: number;
+  attempt?: number;
 };
 
 export async function listTenantActivities(input: {
@@ -188,6 +196,8 @@ export async function listTenantActivities(input: {
   runId?: string;
   harnessType?: string;
   status?: HarnessActivityRow['status'];
+  agentKey?: string;
+  before?: string;
   includeResult?: boolean;
   limit?: number;
 } = {}): Promise<HarnessActivityRow[]> {
@@ -201,6 +211,8 @@ export async function listTenantActivities(input: {
     ...(input.runId ? { runId: input.runId } : {}),
     ...(input.harnessType ? { harnessType: input.harnessType } : {}),
     ...(input.status ? { status: input.status } : {}),
+    ...(input.agentKey ? { agentKey: input.agentKey } : {}),
+    ...(input.before ? { before: input.before } : {}),
     includeResult: input.includeResult === true,
     limit: input.limit ?? 50,
   })) as HarnessActivityRow[];
@@ -226,6 +238,7 @@ export async function assignHarnessActivity(input: {
   sessionId?: string;
   taskId?: string;
   missionId?: string;
+  agentKey?: string;
   harnessType: string;
   activity: string;
   title?: string;
@@ -242,6 +255,7 @@ export async function assignHarnessActivity(input: {
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     ...(input.taskId ? { taskId: input.taskId } : {}),
     ...(input.missionId ? { missionId: input.missionId } : {}),
+    ...(input.agentKey ? { agentKey: input.agentKey } : {}),
     harnessType: input.harnessType,
     activity: input.activity,
     title: input.title,

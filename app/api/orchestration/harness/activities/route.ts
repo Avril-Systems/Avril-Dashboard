@@ -4,7 +4,13 @@ import { getClientIp, hitRateLimit, rejectLargePayload } from '@/src/lib/apiSecu
 import { isHarnessType } from '@/convex/lib/harnessActivities';
 import type { HarnessType } from '@/convex/lib/harnessActivities';
 import { HarnessInputError, normalizeActivityInput } from '@/src/lib/harnessInput';
-import { assignHarnessActivity, errorResponse, guardRequest, isSafeId, listTenantActivities } from '@/src/lib/swarmyServer';
+import {
+  assignHarnessActivity,
+  errorResponse,
+  getHarnessActivityResult,
+  isSafeId,
+  listTenantActivities,
+} from '@/src/lib/swarmyServer';
 import type { HarnessActivityRow } from '@/src/lib/swarmyServer';
 
 const STATUSES: HarnessActivityRow['status'][] = ['queued', 'running', 'completed', 'failed', 'blocked', 'cancelled'];
@@ -31,6 +37,9 @@ export async function GET(req: Request) {
     const harnessType = params.get('harnessType')?.trim() || undefined;
     const status = params.get('status')?.trim() || undefined;
     const sessionId = params.get('sessionId')?.trim() || undefined;
+    const agentKey = params.get('agentKey')?.trim() || undefined;
+    const activityId = params.get('activityId')?.trim() || undefined;
+    const before = params.get('before')?.trim() || undefined;
     const includeResult = params.get('includeResult') === 'true';
     const limitRaw = Number(params.get('limit') ?? '50');
     const limit = Number.isFinite(limitRaw) ? limitRaw : 50;
@@ -44,8 +53,29 @@ export async function GET(req: Request) {
     if (status && !STATUSES.includes(status as HarnessActivityRow['status'])) {
       return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'status inválido' } }, { status: 400 });
     }
+    if (agentKey && !isSafeId(agentKey)) {
+      return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'agentKey inválido' } }, { status: 400 });
+    }
+    if (activityId && !isSafeId(activityId)) {
+      return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'activityId inválido' } }, { status: 400 });
+    }
+    if (before && !Number.isFinite(Date.parse(before))) {
+      return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'before inválido' } }, { status: 400 });
+    }
 
     if (sessionId && !(await sessionBelongsToOrg(sessionId, org.organizationId))) return forbiddenResponse();
+
+    // S3 — resultado completo a demanda. Se valida organización y sesión antes
+    // de devolver el JSON de la actividad; nunca se sirve el run de otra sesión.
+    if (activityId) {
+      const activity = await getHarnessActivityResult({ activityId });
+      if (!activity) {
+        return NextResponse.json({ ok: false, error: { code: 'NOT_FOUND', message: 'Actividad no encontrada' } }, { status: 404 });
+      }
+      if (String(activity.organizationId ?? '') !== String(org.organizationId)) return forbiddenResponse();
+      if (sessionId && String(activity.sessionId ?? '') !== String(sessionId)) return forbiddenResponse();
+      return NextResponse.json({ ok: true, activity });
+    }
 
     const activities = await listTenantActivities({
       organizationId: org.organizationId,
@@ -53,6 +83,8 @@ export async function GET(req: Request) {
       runId,
       harnessType,
       status: status as HarnessActivityRow['status'] | undefined,
+      agentKey,
+      before,
       includeResult,
       limit,
     });
@@ -67,6 +99,7 @@ type AssignBody = {
   missionId?: unknown;
   harnessType?: unknown;
   activity?: unknown;
+  agentKey?: unknown;
   title?: unknown;
   input?: unknown;
 };
@@ -87,10 +120,21 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => ({}))) as AssignBody;
     const normalized = normalizeActivityInput(body.harnessType, body.activity, body.input);
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : undefined;
+    const agentKey = typeof body.agentKey === 'string' ? body.agentKey.trim() : undefined;
+    if (agentKey && !isSafeId(agentKey)) {
+      return NextResponse.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'agentKey inválido' } }, { status: 400 });
+    }
+    if (agentKey && typeof body.sessionId !== 'string') {
+      return NextResponse.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'agentKey requiere sessionId' } },
+        { status: 400 },
+      );
+    }
 
     const assigned = await assignHarnessActivity({
       organizationId: org.organizationId,
       sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+      ...(agentKey ? { agentKey } : {}),
       ...(typeof body.missionId === 'string' ? { missionId: body.missionId } : {}),
       harnessType: normalized.harnessType as HarnessType,
       activity: body.activity as string,

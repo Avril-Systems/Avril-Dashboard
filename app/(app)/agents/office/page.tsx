@@ -17,6 +17,7 @@ import OfficeActivitySelector from '@/src/components/office/OfficeActivitySelect
 import OfficeVisualTeam from '@/src/components/office/OfficeVisualTeam';
 import TeamAgentOperations from '@/src/components/office/TeamAgentOperations';
 import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
+import { useSessionActivities } from '@/src/lib/useSessionActivities';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
 import DataWorkspace from '@/src/components/data/DataWorkspace';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
@@ -394,6 +395,11 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   } | null>(null);
 
   const authHeaders = useAuthHeaders();
+  // S1 — lectura compartida por Team y el organigrama; el scope se valida en servidor.
+  const {
+    activities: sessionActivities,
+    error: sessionActivitiesError,
+  } = useSessionActivities(sessionId);
 
   useEffect(() => {
     let cancelled = false;
@@ -531,16 +537,15 @@ useEffect(() => {
   const specialistAgents = agents.filter(
     (agent) => agent.role !== 'orchestrator' && agent.agentKey !== 'swarm-strategy'
   );
-  const activeSpecialistAgents = specialistAgents.filter(
-    (agent) => agent.status !== 'error' && agent.status !== 'completed'
-  );
-  const activeHarnesses = activeHarnessKeysFromAgents(activeSpecialistAgents);
+  // S1 — la membresía no se infiere del estado de la última ejecución: un
+  // agente registrado sigue visible aunque su última actividad haya terminado.
+  const activeHarnesses = activeHarnessKeysFromAgents(specialistAgents);
   const officeAgents = useMemo(() => {
     const next = new Map<string, Agent>();
     if (orchestratorAgent) next.set(orchestratorAgent.agentKey, orchestratorAgent);
-    for (const agent of activeSpecialistAgents) next.set(agent.agentKey, agent);
+    for (const agent of specialistAgents) next.set(agent.agentKey, agent);
     return [...next.values()];
-  }, [orchestratorAgent, activeSpecialistAgents]);
+  }, [orchestratorAgent, specialistAgents]);
   const visualAgents = useMemo(
     () => officeAgents.map((agent) => ({ ...agent, name: displayAgentName(agent) })),
     [officeAgents]
@@ -549,7 +554,7 @@ useEffect(() => {
   const hasIntention = Boolean(intentions?.strategic?.trim());
   const hasPlan = (operatingSummary?.plans ?? 0) > 0 || (operatingSummary?.tasks ?? 0) > 0;
   const wizardCanContinue =
-    wizardStep === 0 ? true : wizardStep === 1 ? hasIntention : wizardStep === 2 ? activeSpecialistAgents.length > 0 : true;
+    wizardStep === 0 ? true : wizardStep === 1 ? hasIntention : wizardStep === 2 ? specialistAgents.length > 0 : true;
 
   const persistWizard = useCallback(
     (step: WizardStep, completed: boolean) => {
@@ -994,6 +999,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               <OfficeVisualTeam
                 sessionId={sessionId}
                 agents={visualAgents}
+                activities={sessionActivities}
                 selectedAgentKey={selectedAgentKey}
                 onSelectAgent={selectTeamAgent}
               />
@@ -1002,6 +1008,9 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 <TeamAgentOperations
                   sessionId={sessionId}
                   agent={selectedAgent}
+                  agents={agents}
+                  activities={sessionActivities}
+                  activitiesError={sessionActivitiesError}
                   onOpenActivities={openActivities}
                   onOpenRuns={() => setView('runs')}
                 />

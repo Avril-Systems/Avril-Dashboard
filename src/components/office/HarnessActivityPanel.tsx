@@ -26,6 +26,10 @@ export type HarnessActivityItem = {
   activityId: string;
   runId: string;
   harnessType: string;
+  /** Carril real de ejecución; puede diferir de `harnessType` (atribución). */
+  executionHarnessType?: string;
+  /** Identidad persistida del agente ejecutor, si fue asignada explícitamente. */
+  agentKey?: string;
   activity: string;
   title: string;
   input?: unknown;
@@ -38,6 +42,11 @@ export type HarnessActivityItem = {
   updatedAt: string;
   startedAt?: string;
   finishedAt?: string;
+  organizationId?: string;
+  sessionId?: string;
+  missionId?: string;
+  taskId?: string;
+  budgetReservedTokens?: number;
 };
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';

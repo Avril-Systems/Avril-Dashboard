@@ -11,6 +11,8 @@ import SessionTimeline from '@/src/components/office/SessionTimeline';
 import { HandoffChainPanel } from '@/src/components/office/SwarmyPanels';
 import type { HarnessActivityItem } from '@/src/components/office/HarnessActivityPanel';
 import { displayAgentName } from '@/src/lib/agentDisplay';
+import { humanActivityLabel } from '@/src/lib/activityDisplay';
+import { resolveActivityAttribution } from '@/src/lib/activityAttribution';
 import { toUiBadge } from '@/src/lib/statusBadge';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
@@ -34,23 +36,28 @@ function formatDate(value: string): string {
 }
 
 function activityLabel(activity: HarnessActivityItem): string {
-  if (isHarnessType(activity.harnessType)) {
-    const catalog = HARNESS_CATALOG[activity.harnessType];
-    const definition = catalog.activities.find((item) => item.key === activity.activity);
-    return `${catalog.label} · ${definition?.label ?? (activity.title || activity.activity)}`;
-  }
-  return activity.title || activity.activity;
+  return humanActivityLabel(activity);
 }
 
+/**
+ * S1 — ejecutor verificable primero; `createdBy` es autor, no ejecutor.
+ * El fallback por carril se marca para no presentarlo como identidad explícita.
+ */
 function responsibleAgent(activity: HarnessActivityItem, agents: AgentLite[]): string {
-  const byKey = agents.find((agent) => agent.agentKey === activity.createdBy);
-  if (byKey) return displayAgentName(byKey);
-  const byHarness = agents.find(
-    (agent) => agent.role === activity.harnessType || agent.agentKey === activity.harnessType
-  );
-  if (byHarness) return displayAgentName(byHarness);
-  if (isHarnessType(activity.harnessType)) return HARNESS_CATALOG[activity.harnessType].label;
-  return activity.createdBy || '—';
+  const attribution = resolveActivityAttribution(activity, agents);
+  const byKey = attribution.agentKey
+    ? agents.find((agent) => agent.agentKey === attribution.agentKey)
+    : undefined;
+  if (byKey) {
+    return attribution.source === 'lane'
+      ? `${displayAgentName(byKey)} · por carril`
+      : displayAgentName(byKey);
+  }
+  if (attribution.agentKey) return `${attribution.agentKey} · no está en la sesión`;
+  if (attribution.lane && isHarnessType(attribution.lane)) {
+    return `${HARNESS_CATALOG[attribution.lane].label} · sin agente atribuible`;
+  }
+  return 'Sin atribución verificable';
 }
 
 function resultSummary(activity: HarnessActivityItem): string {
@@ -180,8 +187,21 @@ export default function RunsOverview({
                     <div className="grid grid-cols-1 gap-1 text-[10px] text-muted-foreground sm:grid-cols-2">
                       <p>Activity ID: <span className="break-all font-mono text-foreground/70">{activity.activityId}</span></p>
                       <p>Run ID: <span className="break-all font-mono text-foreground/70">{activity.runId}</span></p>
-                      <p>Arnés: <span className="font-mono text-foreground/70">{activity.harnessType}</span></p>
-                      <p>Creada por: <span className="font-mono text-foreground/70">{activity.createdBy}</span></p>
+                      <p>
+                        Carril de ejecución:{' '}
+                        <span className="font-mono text-foreground/70">
+                          {activity.executionHarnessType || activity.harnessType}
+                        </span>
+                      </p>
+                      <p>
+                        Solicitada por: <span className="font-mono text-foreground/70">{activity.createdBy}</span>
+                      </p>
+                      <p>
+                        Agente ejecutor:{' '}
+                        <span className="font-mono text-foreground/70">
+                          {activity.agentKey || 'sin identidad persistida'}
+                        </span>
+                      </p>
                     </div>
 
                     {activity.error ? (

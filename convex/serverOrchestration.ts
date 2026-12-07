@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
 import { deriveCompanyDisplayName, isPlaceholderChatTitle } from './lib/companyDisplayName';
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
+import { activityMatchesScope, orderAndLimitActivities } from './lib/activityScope';
 import {
   HARNESS_TYPES,
   getActivityDef,
@@ -953,6 +954,8 @@ export const assignHarnessActivity = mutation({
     title: v.optional(v.string()),
     input: v.optional(v.any()),
     createdBy: v.optional(v.string()),
+    /** S1 — identidad persistida del agente que ejecuta (no el autor). */
+    agentKey: v.optional(v.string()),
     runId: v.optional(v.string()),
     organizationId: v.optional(v.id('organizations')),
     sessionId: v.optional(v.id('orchestrationSessions')),
@@ -990,6 +993,29 @@ export const assignHarnessActivity = mutation({
       if (args.sessionId && task.sessionId && String(task.sessionId) !== String(args.sessionId)) {
         throw new Error('La tarea no pertenece a la sesión.');
       }
+    }
+
+    // S1 — una nueva asignación con agente seleccionado persiste su identidad.
+    // El agente debe pertenecer a la sesión y su arnés debe coincidir con el
+    // carril de ejecución; nunca se atribuye al autor de la solicitud.
+    let agentKey = args.agentKey?.trim() || undefined;
+    if (agentKey) {
+      requireSafeId(agentKey, "agentKey");
+      if (!args.sessionId) throw new Error('session_required_for_agent');
+      const agent = await ctx.db
+        .query('orchestrationAgents')
+        .withIndex('by_session_agentKey', (q) =>
+          q.eq('sessionId', args.sessionId!).eq('agentKey', agentKey as string)
+        )
+        .first();
+      if (!agent) throw new Error('agent_not_in_session');
+      const agentHarness = isHarnessType(agent.role)
+        ? agent.role
+        : isHarnessType(agent.agentKey)
+          ? agent.agentKey
+          : null;
+      if (!agentHarness) throw new Error('agent_without_harness');
+      if (agentHarness !== args.harnessType) throw new Error('agent_harness_mismatch');
     }
 
     // O1/O2/O3: descubrimiento exige una misión explícita. El servidor no la
@@ -1042,6 +1068,7 @@ export const assignHarnessActivity = mutation({
       runId,
       harnessType: args.harnessType,
       executionHarnessType: args.harnessType,
+      ...(agentKey ? { agentKey } : {}),
       activity: args.activity,
       title,
       input: args.input ?? {},
@@ -1064,6 +1091,7 @@ export const assignHarnessActivity = mutation({
       payload: {
         activityId,
         harnessType: args.harnessType,
+        ...(agentKey ? { agentKey } : {}),
         activity: args.activity,
         title,
         input: args.input ?? {},
@@ -1511,8 +1539,11 @@ export const listHarnessActivities = query({
     runId: v.optional(v.string()),
     harnessType: v.optional(v.string()),
     status: v.optional(harnessActivityStatusValidator),
+    agentKey: v.optional(v.string()),
     includeResult: v.optional(v.boolean()),
     limit: v.optional(v.number()),
+    /** Paginación estable: sólo filas anteriores a este `createdAt`. */
+    before: v.optional(v.string()),
     organizationId: v.optional(v.id('organizations')),
     sessionId: v.optional(v.id('orchestrationSessions')),
     taskId: v.optional(v.id('tasks')),
@@ -1523,7 +1554,32 @@ export const listHarnessActivities = query({
     const take = Math.max(1, Math.min(args.limit ?? 50, 200));
 
     if (args.harnessType) requireSafeId(args.harnessType, "harnessType");
+    if (args.agentKey) requireSafeId(args.agentKey, "agentKey");
+    if (args.before && !Number.isFinite(Date.parse(args.before))) {
+      throw new Error('before inválido.');
+    }
 
+    // S1 — el scope de sesión se valida contra la organización antes de leer.
+    // La consola S00 puede consultar sin organización; conserva su alcance.
+    if (args.sessionId) {
+      const session = await ctx.db.get(args.sessionId);
+      if (!session) throw new Error('session_not_found');
+      if (args.organizationId && String(session.organizationId) !== String(args.organizationId)) {
+        throw new Error('session_org_mismatch');
+      }
+    }
+
+    const scope = {
+      organizationId: args.organizationId ? String(args.organizationId) : undefined,
+      sessionId: args.sessionId ? String(args.sessionId) : undefined,
+      harnessType: args.harnessType,
+      status: args.status,
+      agentKey: args.agentKey,
+      before: args.before,
+    };
+
+    // El filtro se declara en la consulta para que Convex lo aplique antes de
+    // `take`. No se hace `take` y luego `filter`: esa era la fuga de S1.
     let rows;
     if (args.runId) {
       requireSafeId(args.runId, "runId");
@@ -1531,6 +1587,23 @@ export const listHarnessActivities = query({
         .query("harnessActivities")
         .withIndex("by_tenant_run", (q) => q.eq("tenantId", args.tenantId).eq("runId", args.runId as string))
         .collect();
+    } else if (args.sessionId) {
+      // S1 — índice por sesión: el límite se aplica a la sesión, no al tenant.
+      rows = await ctx.db
+        .query("harnessActivities")
+        .withIndex("by_session_createdAt", (q) => q.eq("sessionId", args.sessionId!))
+        .filter((q) =>
+          q.and(
+            args.organizationId ? q.eq(q.field("organizationId"), args.organizationId) : true,
+            args.sessionId ? q.eq(q.field("sessionId"), args.sessionId) : true,
+            args.harnessType ? q.eq(q.field("harnessType"), args.harnessType as string) : true,
+            args.status ? q.eq(q.field("status"), args.status) : true,
+            args.agentKey ? q.eq(q.field("agentKey"), args.agentKey as string) : true,
+            args.before ? q.lt(q.field("createdAt"), args.before as string) : true,
+          )
+        )
+        .order("desc")
+        .take(take);
     } else if (args.harnessType && args.status) {
       rows = await ctx.db
         .query("harnessActivities")
@@ -1540,6 +1613,16 @@ export const listHarnessActivities = query({
             .eq("harnessType", args.harnessType as string)
             .eq("status", args.status as "queued")
         )
+        .filter((q) =>
+          q.and(
+            args.organizationId ? q.eq(q.field("organizationId"), args.organizationId) : true,
+            args.sessionId ? q.eq(q.field("sessionId"), args.sessionId) : true,
+            args.harnessType ? q.eq(q.field("harnessType"), args.harnessType as string) : true,
+            args.status ? q.eq(q.field("status"), args.status) : true,
+            args.agentKey ? q.eq(q.field("agentKey"), args.agentKey as string) : true,
+            args.before ? q.lt(q.field("createdAt"), args.before as string) : true,
+          )
+        )
         .order("desc")
         .take(take);
     } else if (args.harnessType) {
@@ -1548,30 +1631,56 @@ export const listHarnessActivities = query({
         .withIndex("by_tenant_harness_createdAt", (q) =>
           q.eq("tenantId", args.tenantId).eq("harnessType", args.harnessType as string)
         )
+        .filter((q) =>
+          q.and(
+            args.organizationId ? q.eq(q.field("organizationId"), args.organizationId) : true,
+            args.sessionId ? q.eq(q.field("sessionId"), args.sessionId) : true,
+            args.harnessType ? q.eq(q.field("harnessType"), args.harnessType as string) : true,
+            args.status ? q.eq(q.field("status"), args.status) : true,
+            args.agentKey ? q.eq(q.field("agentKey"), args.agentKey as string) : true,
+            args.before ? q.lt(q.field("createdAt"), args.before as string) : true,
+          )
+        )
         .order("desc")
         .take(take);
     } else if (args.status) {
       rows = await ctx.db
         .query("harnessActivities")
         .withIndex("by_tenant_status", (q) => q.eq("tenantId", args.tenantId).eq("status", args.status as "queued"))
+        .filter((q) =>
+          q.and(
+            args.organizationId ? q.eq(q.field("organizationId"), args.organizationId) : true,
+            args.sessionId ? q.eq(q.field("sessionId"), args.sessionId) : true,
+            args.harnessType ? q.eq(q.field("harnessType"), args.harnessType as string) : true,
+            args.status ? q.eq(q.field("status"), args.status) : true,
+            args.agentKey ? q.eq(q.field("agentKey"), args.agentKey as string) : true,
+            args.before ? q.lt(q.field("createdAt"), args.before as string) : true,
+          )
+        )
         .order("desc")
         .take(take);
     } else {
       rows = await ctx.db
         .query("harnessActivities")
         .withIndex("by_tenant_createdAt", (q) => q.eq("tenantId", args.tenantId))
+        .filter((q) =>
+          q.and(
+            args.organizationId ? q.eq(q.field("organizationId"), args.organizationId) : true,
+            args.sessionId ? q.eq(q.field("sessionId"), args.sessionId) : true,
+            args.harnessType ? q.eq(q.field("harnessType"), args.harnessType as string) : true,
+            args.status ? q.eq(q.field("status"), args.status) : true,
+            args.agentKey ? q.eq(q.field("agentKey"), args.agentKey as string) : true,
+            args.before ? q.lt(q.field("createdAt"), args.before as string) : true,
+          )
+        )
         .order("desc")
         .take(take);
     }
 
-    return rows
-      .filter((row) => (args.organizationId ? String(row.organizationId ?? '') === String(args.organizationId) : true))
-      .filter((row) => (args.sessionId ? String(row.sessionId ?? '') === String(args.sessionId) : true))
-      .filter((row) => (args.harnessType ? row.harnessType === args.harnessType : true))
-      .filter((row) => (args.status ? row.status === args.status : true))
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
-      .slice(0, take)
-      .map((row) => publicActivity(row, args.includeResult === true));
+    return orderAndLimitActivities(
+      rows.filter((row) => activityMatchesScope(row, scope)),
+      take,
+    ).map((row) => publicActivity(row, args.includeResult === true));
   },
 });
 
