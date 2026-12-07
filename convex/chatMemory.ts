@@ -59,19 +59,31 @@ function assertChatScope(chat: ChatRow, scope: { organizationId?: string; sessio
   }
 }
 
+function contextResetAt(chat: any): string | null {
+  return typeof chat?.contextResetAt === 'string' && chat.contextResetAt ? chat.contextResetAt : null;
+}
+
+function summaryIsCurrent(chat: any): boolean {
+  const resetAt = contextResetAt(chat);
+  if (!resetAt) return true;
+  return typeof chat?.summaryUpdatedAt === 'string' && chat.summaryUpdatedAt > resetAt;
+}
+
 function memoryPublic(chat: any) {
+  const current = summaryIsCurrent(chat);
   return {
     chatId: String(chat._id),
     kind: chat.kind ?? 'architect',
     organizationId: chat.organizationId ? String(chat.organizationId) : null,
     sessionId: chat.orchestrationSessionId ? String(chat.orchestrationSessionId) : null,
     agentKey: chat.agentKey ?? null,
-    summary: typeof chat.summary === 'string' && chat.summary.trim() ? chat.summary : null,
-    summaryUpdatedAt: chat.summaryUpdatedAt ?? null,
-    summaryCursor: chat.summaryCursor ?? null,
-    summaryCursorAt: chat.summaryCursorAt ?? null,
-    summaryMessageCount: chat.summaryMessageCount ?? 0,
-    summaryTokens: chat.summaryTokens ?? 0,
+    contextResetAt: contextResetAt(chat),
+    summary: current && typeof chat.summary === 'string' && chat.summary.trim() ? chat.summary : null,
+    summaryUpdatedAt: current ? chat.summaryUpdatedAt ?? null : null,
+    summaryCursor: current ? chat.summaryCursor ?? null : null,
+    summaryCursorAt: current ? chat.summaryCursorAt ?? null : null,
+    summaryMessageCount: current ? chat.summaryMessageCount ?? 0 : 0,
+    summaryTokens: current ? chat.summaryTokens ?? 0 : 0,
   };
 }
 
@@ -122,9 +134,14 @@ export const listRecentMessagesServer = query({
     assertChatScope(chat as ChatRow, args);
 
     const take = Math.min(MAX_RECENT_LIMIT, Math.max(1, Math.trunc(args.limit ?? 80)));
+    const resetAt = contextResetAt(chat);
     const rows = await ctx.db
       .query('messages')
-      .withIndex('by_chat', (q) => q.eq('chatId', args.chatId))
+      .withIndex('by_chat_createdAt', (q) =>
+        resetAt
+          ? q.eq('chatId', args.chatId).gt('createdAt', resetAt)
+          : q.eq('chatId', args.chatId)
+      )
       .order('desc')
       .take(take);
 
@@ -153,12 +170,14 @@ export const listMessagesForSummaryServer = query({
     assertChatScope(chat as ChatRow, args);
 
     const take = Math.min(MAX_RANGE_LIMIT, Math.max(1, Math.trunc(args.limit ?? 120)));
+    const resetAt = contextResetAt(chat);
+    const after = [args.afterCreatedAt, resetAt].filter(Boolean).sort().pop() ?? '';
     const rows = await ctx.db
       .query('messages')
       .withIndex('by_chat_createdAt', (q) =>
         q
           .eq('chatId', args.chatId)
-          .gt('createdAt', args.afterCreatedAt ?? '')
+          .gt('createdAt', after)
           .lt('createdAt', args.beforeCreatedAt ?? '9999')
       )
       .order('asc')
@@ -186,12 +205,14 @@ export const listAgentToolCallsInRangeServer = query({
     assertChatScope(chat as ChatRow, args);
 
     const take = Math.min(MAX_RANGE_LIMIT, Math.max(1, Math.trunc(args.limit ?? 60)));
+    const resetAt = contextResetAt(chat);
+    const after = [args.afterCreatedAt, resetAt].filter(Boolean).sort().pop() ?? '';
     const rows = await ctx.db
       .query('agentToolCalls')
       .withIndex('by_chat_createdAt', (q) =>
         q
           .eq('chatId', args.chatId)
-          .gt('createdAt', args.afterCreatedAt ?? '')
+          .gt('createdAt', after)
           .lt('createdAt', args.beforeCreatedAt ?? '9999')
       )
       .order('asc')
@@ -247,7 +268,9 @@ export const appendChatSummaryServer = mutation({
     if (!summary) scopeError('empty_summary');
     if (summary.length > MAX_SUMMARY_CHARS) scopeError('summary_too_large');
 
-    const currentCursor = chat.summaryCursor ?? null;
+    const resetAt = contextResetAt(chat);
+    const summaryCurrent = summaryIsCurrent(chat);
+    const currentCursor = summaryCurrent ? chat.summaryCursor ?? null : null;
     // `''` representa "sin cursor" para poder hacer CAS también del primer resumen.
     const expectedCursor =
       args.expectedCursor === undefined ? undefined : args.expectedCursor === '' ? null : args.expectedCursor;
@@ -256,7 +279,7 @@ export const appendChatSummaryServer = mutation({
         ok: false as const,
         reason: 'cursor_mismatch' as const,
         currentCursor,
-        currentSummary: chat.summary ?? null,
+        currentSummary: summaryCurrent ? chat.summary ?? null : null,
       };
     }
 
@@ -267,6 +290,9 @@ export const appendChatSummaryServer = mutation({
     }
     if (cursorMessage.createdAt !== args.cursorAt) {
       scopeError('cursor_timestamp_mismatch');
+    }
+    if (resetAt && args.cursorAt <= resetAt) {
+      scopeError('cursor_before_context_reset');
     }
 
     const messageCount = Math.max(0, Math.trunc(args.messageCount));

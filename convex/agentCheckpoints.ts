@@ -136,12 +136,19 @@ export const getLatestAgentCheckpointServer = query({
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
+    const chat = await ctx.db.get(args.chatId);
+    const resetAt =
+      chat && typeof (chat as any).contextResetAt === 'string' && (chat as any).contextResetAt
+        ? String((chat as any).contextResetAt)
+        : null;
     const rows = await ctx.db
       .query('agentCheckpoints')
       .withIndex('by_chat_createdAt', (q) => q.eq('chatId', args.chatId))
       .order('desc')
       .take(20);
-    const filtered = args.status ? rows.filter((row) => row.status === args.status) : rows;
+    const filtered = rows
+      .filter((row) => !resetAt || row.createdAt > resetAt)
+      .filter((row) => (args.status ? row.status === args.status : true));
     const row = filtered[0];
     if (!row) return null;
     return {

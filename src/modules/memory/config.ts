@@ -25,6 +25,8 @@ export type MemoryConfig = {
    * presupuesto autorizado externo (misión/delegación). `0` = no aplica.
    */
   turnTotalBudgetTokens: number;
+  /** Presupuesto total propio del modo conversacional; no consume misión. */
+  conversationTotalBudgetTokens: number;
   /** Tope de tokens de una observación de herramienta; el resto va a artefacto. */
   observationMaxTokens: number;
   /** Umbral a partir del cual el resultado completo se guarda como artefacto. */
@@ -82,6 +84,13 @@ export function readMemoryConfig(env: NodeJS.ProcessEnv = process.env): MemoryCo
     maxInferenceTokens,
     turnInputBudgetTokens: Math.max(turnInputBudgetTokens, maxInferenceTokens),
     turnTotalBudgetTokens: intFromEnv(env, 'MEMORY_TURN_TOTAL_BUDGET', 0, 0, 4_000_000),
+    conversationTotalBudgetTokens: intFromEnv(
+      env,
+      'MEMORY_CONVERSATION_TOTAL_BUDGET',
+      60_000,
+      4_000,
+      1_000_000
+    ),
     observationMaxTokens: intFromEnv(env, 'MEMORY_OBSERVATION_MAX_TOKENS', 1_500, 300, 20_000),
     artifactThresholdTokens: intFromEnv(env, 'MEMORY_ARTIFACT_THRESHOLD_TOKENS', 2_000, 400, 50_000),
     artifactPreviewChars: intFromEnv(env, 'MEMORY_ARTIFACT_PREVIEW_CHARS', 600, 200, 4_000),

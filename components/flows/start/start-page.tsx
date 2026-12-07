@@ -60,6 +60,44 @@ export function StartPage() {
           <p className="mx-auto max-w-xl text-base leading-relaxed text-muted-foreground md:text-lg">{s.subtitle}</p>
         </div>
 
+        <GlassPanel className="flex flex-col gap-5 p-6 text-left md:p-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-raised">
+              <PenLine size={20} className="text-brand" />
+            </div>
+            <div>
+              <h2 className="text-xl text-foreground">{s.cardC.title}</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">{s.cardC.description}</p>
+            </div>
+          </div>
+
+          {error && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{error}</p>
+          )}
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={s.scratch.namePlaceholder}
+              className="w-full rounded-lg border border-border/70 bg-black/30 px-3 py-2 text-sm text-foreground outline-none focus:border-brand/50 sm:w-1/2"
+            />
+            <input
+              value={purpose}
+              onChange={(event) => setPurpose(event.target.value)}
+              placeholder={s.scratch.purposePlaceholder}
+              className="w-full rounded-lg border border-border/70 bg-black/30 px-3 py-2 text-sm text-foreground outline-none focus:border-brand/50"
+            />
+          </div>
+
+          <MarketingBrandButton
+            label={busy ? s.scratch.creating : s.scratch.cta}
+            onClick={() => void createFromScratch()}
+            disabled={busy}
+            className="mt-auto w-full sm:w-auto"
+          />
+        </GlassPanel>
+
         <div className="grid gap-6 md:grid-cols-2">
           <GlassPanel className="flex flex-col gap-5 p-6 text-left md:p-8">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-raised">
@@ -86,44 +124,6 @@ export function StartPage() {
             >
               {s.cardA.title}
             </CosmicButton>
-          </GlassPanel>
-
-          <GlassPanel className="flex flex-col gap-5 p-6 text-left md:col-span-2 md:p-8">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-raised">
-                <PenLine size={20} className="text-brand" />
-              </div>
-              <div>
-                <h2 className="text-xl text-foreground">{s.cardC.title}</h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">{s.cardC.description}</p>
-              </div>
-            </div>
-
-            {error && (
-              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{error}</p>
-            )}
-
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={s.scratch.namePlaceholder}
-                className="w-full rounded-lg border border-border/70 bg-black/30 px-3 py-2 text-sm text-foreground outline-none focus:border-brand/50 sm:w-1/2"
-              />
-              <input
-                value={purpose}
-                onChange={(event) => setPurpose(event.target.value)}
-                placeholder={s.scratch.purposePlaceholder}
-                className="w-full rounded-lg border border-border/70 bg-black/30 px-3 py-2 text-sm text-foreground outline-none focus:border-brand/50"
-              />
-            </div>
-
-            <MarketingBrandButton
-              label={busy ? s.scratch.creating : s.scratch.cta}
-              onClick={() => void createFromScratch()}
-              disabled={busy}
-              className="mt-auto w-full sm:w-auto"
-            />
           </GlassPanel>
         </div>
 

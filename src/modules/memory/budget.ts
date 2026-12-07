@@ -151,13 +151,13 @@ export class TurnBudget {
     const reserve =
       options.useSynthesisReserve && options.kind !== 'synthesis' ? this.config.synthesisReserveTokens : 0;
 
-    if (!this.firstCallSeen) {
+    const firstCall = !this.firstCallSeen;
+    if (firstCall) {
       this.firstCallSeen = true;
-      // La primera llamada manda: si el mensaje del usuario es enorme, se respeta.
-      // El techo de las siguientes queda al menos en ese tamaño.
+      // La primera llamada ya no es una excepción: fija el techo de las
+      // siguientes, pero debe caber en el presupuesto como cualquier otra.
       this.inferenceCeiling = Math.max(this.config.maxInferenceTokens, estimate);
       if (estimate > this.config.turnInputBudgetTokens) this.overBudget = true;
-      return { ok: true, firstCall: true, overBudget: this.overBudget };
     }
 
     if (estimate > this.inferenceCeiling) {
@@ -179,8 +179,8 @@ export class TurnBudget {
         ok: false,
         reason: 'turn_budget',
         message:
-          `La siguiente inferencia necesitaría ~${estimate} tokens más; el presupuesto autorizado ` +
-          `del run ya usó ${this.inputSpent + this.outputSpent} de ${totalLimit}.`,
+          `La siguiente inferencia necesitaría ~${estimate} tokens más; el presupuesto ` +
+          `del turno ya usó ${this.inputSpent + this.outputSpent} de ${totalLimit}.`,
       };
     }
 
@@ -195,7 +195,7 @@ export class TurnBudget {
       };
     }
 
-    return { ok: true, firstCall: false, overBudget: this.overBudget };
+    return { ok: true, firstCall, overBudget: this.overBudget };
   }
 
   /** Registra una inferencia ya ejecutada. `actualInput` manda sobre la estimación. */

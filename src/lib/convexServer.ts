@@ -469,6 +469,8 @@ export type AgentChatAgent = {
 
 /** Memoria acumulativa de un chat: resumen + cursor del último mensaje cubierto. */
 export type ChatMemorySnapshot = {
+  /** Época del contexto conversacional; los mensajes anteriores están archivados lógicamente. */
+  contextResetAt: string | null;
   summary: string | null;
   summaryUpdatedAt: string | null;
   summaryCursor: string | null;
@@ -476,6 +478,40 @@ export type ChatMemorySnapshot = {
   summaryMessageCount: number;
   summaryTokens: number;
 };
+
+/** Reinicia el contexto conversacional del chat humano de un agente. */
+export async function resetAgentChatContext(args: {
+  sessionId: string;
+  agentKey: string;
+}): Promise<
+  | { ok: true; chatId: string; resetAt: string }
+  | { ok: false; reason: 'chat_not_found' | 'turn_running' }
+> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('serverAgentChats:resetAgentChatContextServer', {
+    sessionId: args.sessionId,
+    agentKey: args.agentKey,
+    serverSecret,
+  });
+}
+
+/** Deshace el último reinicio de contexto del chat humano del agente. */
+export async function restoreAgentChatContext(args: {
+  sessionId: string;
+  agentKey: string;
+}): Promise<
+  | { ok: true; chatId: string; restoredAt: string }
+  | { ok: false; reason: 'chat_not_found' | 'turn_running' }
+> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('serverAgentChats:restoreAgentChatContextServer', {
+    sessionId: args.sessionId,
+    agentKey: args.agentKey,
+    serverSecret,
+  });
+}
 
 /** Chat 1:1 existente de un agente (o null). */
 export async function getAgentChat(args: {

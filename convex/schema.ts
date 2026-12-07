@@ -457,6 +457,12 @@ export default defineSchema({
     /** Cuántos mensajes cubre el resumen y su tamaño estimado en tokens. */
     summaryMessageCount: v.optional(v.number()),
     summaryTokens: v.optional(v.number()),
+    /**
+     * Inicio del contexto conversacional vigente. Los mensajes/resúmenes/
+     * checkpoints anteriores quedan archivados lógicamente: no se borran, pero
+     * no se devuelven ni entran en la inferencia del nuevo contexto.
+     */
+    contextResetAt: v.optional(v.string()),
   })
     .index('by_org', ['organizationId'])
     .index('by_updatedAt', ['updatedAt'])

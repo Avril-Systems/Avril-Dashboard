@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { displayAgentKeyName, isNativeOrchestrator, NATIVE_ORCHESTRATOR_DESCRIPTION } from '@/src/lib/agentDisplay';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -43,7 +44,7 @@ type Props = {
 };
 
 const NATIVE_OPTIONS = [
-  { kind: 'orchestrator', key: 'swarm-strategy', label: 'Orquestador', hint: 'Coordina la sesión y delega' },
+  { kind: 'orchestrator', key: 'swarm-strategy', label: 'Avril', hint: NATIVE_ORCHESTRATOR_DESCRIPTION },
   { kind: 'support', key: 'support', label: 'Soporte', hint: 'Triaje de tickets e incidentes' },
   { kind: 'b2b', key: 'b2b', label: 'B2B', hint: 'Cualificación de cuentas' },
   { kind: 'prospecting', key: 'prospecting', label: 'Prospección', hint: 'Descubrimiento de oportunidades' },
@@ -217,14 +218,14 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) {
-        setError(data?.error?.message || 'No se pudo cambiar el orquestador.');
+        setError(data?.error?.message || 'No se pudo cambiar el coordinador.');
         return;
       }
       setOrchestratorKey(data.orchestratorAgentKey ?? null);
       setNotice(
         data.orchestratorAgentKey
-          ? `Orquestador: ${data.orchestratorAgentKey}`
-          : 'Orquestador nativo (OOTB) restaurado.'
+          ? `Coordinación: ${displayAgentKeyName(data.orchestratorAgentKey)}`
+          : 'Avril (nativo) restaurado.'
       );
       await load();
       onChanged();
@@ -288,7 +289,7 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
               Equipo nativo de Avril
             </h4>
             <p className="mb-2 text-[11px] text-muted-foreground">
-              Orquestador y arneses de Swarmy. Trabajan dentro de esta sesión y organización.
+              Avril y arneses de Swarmy. Trabajan dentro de esta sesión y organización.
             </p>
             <ul className="space-y-1.5">
               {NATIVE_OPTIONS.map((option) => {
@@ -441,7 +442,9 @@ export default function AddAgentDialog({ sessionId, orchestratorAgentKey, onClos
             </h4>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded-full border border-border/60 px-2 py-0.5 text-muted-foreground">
-                {orchestratorKey ? `${orchestratorKey} (externo)` : 'Avril (nativo)'}
+                {orchestratorKey && !isNativeOrchestrator(orchestratorKey)
+                  ? `${displayAgentKeyName(orchestratorKey)} (externo)`
+                  : 'Avril (nativo)'}
               </span>
               <button
                 type="button"

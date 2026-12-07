@@ -5,6 +5,22 @@
  * no desarrolladas. Es puro: se puede probar con la respuesta real del API de
  * contratos sin pasar por Convex ni por el modelo.
  */
+type ContractRequirementLike = {
+  kind?: string;
+  status?: string;
+  key?: string;
+  label?: string;
+  humanAction?: string;
+  activityKeys?: string[];
+};
+
+type ContractActivityLike = {
+  activity?: string;
+  label?: string;
+  status?: string;
+  requirements?: ContractRequirementLike[];
+};
+
 export type HarnessContractLike = {
   harnessType?: string;
   label?: string;
@@ -14,11 +30,20 @@ export type HarnessContractLike = {
   summary?: { headline?: string };
   startable?: Array<{ activity?: string; status?: string; countsAsReal?: boolean }>;
   researchable?: Array<{ label?: string; key?: string }>;
-  needsHuman?: Array<{ humanAction?: string; label?: string }>;
+  needsHuman?: ContractRequirementLike[];
   missing?: Array<{ label?: string; key?: string }>;
+  activities?: ContractActivityLike[];
   hypothesis?: Array<{ label?: string; key?: string }>;
   expansion?: Array<{ label?: string }>;
   capabilities?: Array<{ key?: string; label?: string; status?: string }>;
+};
+
+const statusLabel = (status: string | undefined): string => {
+  if (status === 'not_triggered') return 'sin actividad disparada';
+  if (status === 'startable') return 'ejecutable';
+  if (status === 'startable_with_caveats') return 'ejecutable con salvedades';
+  if (status === 'needs_human') return 'no ejecutable';
+  return status ?? '?';
 };
 
 const labelList = (entries: Array<{ label?: string; key?: string }> | undefined, limit = 5): string =>
@@ -49,24 +74,47 @@ export function formatHarnessContracts(data: { harnesses?: HarnessContractLike[]
           .filter(Boolean)
           .join(', ');
       const active = harness.active;
+      const configGaps = (harness.needsHuman ?? []).filter((entry) => entry.kind === 'config');
+      const activityLines = (harness.activities ?? []).slice(0, 8).map((activity) => {
+        const label = activity.label ?? activity.activity ?? '?';
+        const status = activity.status;
+        const pertinent = status !== 'not_triggered';
+        const executable = status === 'startable' || status === 'startable_with_caveats';
+        const configPending = (activity.requirements ?? []).some(
+          (requirement) => requirement.kind === 'config' && requirement.status === 'needs_human'
+        );
+        return `${label}: implementada · ${pertinent ? 'pertinente' : 'sin actividad disparada'} · ${
+          executable ? 'ejecutable' : 'no ejecutable'
+        } · config ${configPending ? 'pendiente' : 'ok'}`;
+      });
 
       return [
-        `${harness.label ?? harness.harnessType ?? 'Arnés'} [${harness.status ?? '?'}]${
+        `${harness.label ?? harness.harnessType ?? 'Arnés'} [${statusLabel(harness.status)}]${
           active === false
             ? ' [SIN AGENTE ACTIVO — no asignable]'
             : active === true
-              ? ''
+              ? ' [AGENTE ACTIVO]'
               : ' [AGENTE NO VERIFICADO — usa list_agents]'
         } — ${harness.summary?.headline ?? ''}`,
-        active === true
-          ? '  Agente activo en la sesión.'
-          : active === false
-            ? '  No hay agente activo: no recomiendes asignarle trabajo; propone activarlo en Team.'
-            : '  No se pudo verificar el agente en este turno; usa list_agents antes de recomendar o delegar.',
-        `  Existentes / implementadas: ${capLabels('implemented') || 'ninguna'}.`,
-        `  Desconectadas / conectables (requieren asignación o conexión): ${capLabels('connectable') || 'ninguna'}.`,
+        `  Membresía: ${
+          active === true
+            ? 'activo'
+            : active === false
+              ? 'sin agente activo'
+              : 'no verificada'
+        }${harness.agentStatus ? ` · estado ${harness.agentStatus}` : ''}.`,
+        `  Implementadas (estáticas): ${capLabels('implemented') || 'ninguna'}.`,
+        configGaps.length
+          ? `  Configuración pendiente: ${configGaps
+              .slice(0, 5)
+              .map((entry) => entry.humanAction ?? entry.label ?? entry.key ?? '')
+              .filter(Boolean)
+              .join('; ')}.`
+          : '  Configuración de capacidades implementadas: sin pendientes declarados.',
+        `  Conectables (requieren asignación o conexión): ${capLabels('connectable') || 'ninguna'}.`,
         `  No desarrolladas (declaradas, sin implementación): ${capLabels('not_connected') || 'ninguna'}.`,
-        startable.length ? `  Puede empezar: ${startable.join('; ')}.` : '  No hay actividad startable.',
+        startable.length ? `  Ejecutables ahora: ${startable.join('; ')}.` : '  Sin actividades ejecutables ahora.',
+        activityLines.length ? `  Actividades: ${activityLines.join('; ')}.` : '',
         (harness.researchable ?? []).length
           ? `  Investigable: ${labelList(harness.researchable)}.`
           : '',

@@ -627,7 +627,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'get_harness_contract',
     kind: 'read',
     description:
-      'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son implementadas/conectables/no desarrolladas, si el arnés tiene agente activo y el estado de cada requisito. Úsalo antes de recomendar, delegar o prometer trabajo. Solo lectura.',
+      'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son implementadas/conectables/no desarrolladas, si el arnés tiene agente activo y el estado de cada requisito. Si pasas `activity`, evalúa explícitamente esa actividad aunque la intención no la dispare. Úsalo antes de recomendar, delegar o prometer trabajo. Solo lectura.',
     args: [
       { name: 'harnessType', type: 'string', description: 'marketing | prospecting | b2b | support. Si se omite, evalúa los cuatro.' },
       { name: 'activity', type: 'string', description: 'Enfoca una actividad concreta del contrato.' },

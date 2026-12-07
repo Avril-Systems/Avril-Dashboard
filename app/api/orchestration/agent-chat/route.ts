@@ -80,6 +80,7 @@ export async function GET(req: Request) {
       sessionId,
       chatId: resolved.chatId,
       agent: resolved.agent,
+      contextResetAt: resolved.contextResetAt ?? null,
       messages: projectedMessages,
       toolCalls,
       proposals,

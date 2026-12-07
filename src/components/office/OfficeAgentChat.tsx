@@ -21,6 +21,7 @@ import { genUiToPlainText } from '@/src/modules/generativeUi/copyText';
 import { GenUiActionsProvider } from '@/components/generative/actions-context';
 import { buildTeamContinuationMessage } from '@/src/lib/activateNativeAgents';
 import { cn } from '@/lib/utils';
+import { displayAgentKeyName, displayAgentName, displayAgentRole } from '@/src/lib/agentDisplay';
 import type { GenUiDocument } from '@/src/modules/generativeUi/schema';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -288,6 +289,8 @@ export default function OfficeAgentChat({
   draft,
   starterPrompt,
   onDraftConsumed,
+  conversationContext,
+  onConversationContextConsumed,
   draftScope = 'default',
 }: {
   agents: AgentOption[];
@@ -298,10 +301,16 @@ export default function OfficeAgentChat({
   /** Prompt de onboarding que solo debe aparecer hasta el primer envío. */
   starterPrompt?: string | null;
   onDraftConsumed?: () => void;
+  /** Contexto de una revisión: el siguiente envío va en modo conversacional. */
+  conversationContext?: { activityId: string } | null;
+  onConversationContextConsumed?: () => void;
   /** Aísla borradores por workspace (la página pasa `org:session`). */
   draftScope?: string;
 }) {
   const [messages, setMessages] = useState<ServerMessage[]>([]);
+  const [contextResetAt, setContextResetAt] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [chatId, setChatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -347,6 +356,8 @@ export default function OfficeAgentChat({
   const threadKey = sessionId && activeAgentKey ? `${sessionId}::${activeAgentKey}` : null;
   const activeAgentKeyRef = useRef<string | null>(activeAgentKey);
   const loadedThreadKeyRef = useRef<string | null>(null);
+  /** Cambia al reiniciar el contexto para descartar loads que ya estaban en vuelo. */
+  const contextEpochRef = useRef(0);
   const currentDraftKey = activeAgentKey ? draftKey(draftScope, activeAgentKey) : null;
   const rawStarterDraft = activeAgent?.role === 'orchestrator' ? starterPrompt ?? null : null;
   const [starterConsumed, setStarterConsumed] = useState(false);
@@ -442,6 +453,7 @@ export default function OfficeAgentChat({
       return [];
     }
     const requestedAgentKey = activeAgentKey;
+    const requestedEpoch = contextEpochRef.current;
     const query = new URLSearchParams({ sessionId, agentKey: activeAgentKey });
     try {
       const res = await fetch(`/api/orchestration/agent-chat?${query.toString()}`, {
@@ -451,6 +463,7 @@ export default function OfficeAgentChat({
       });
       const data = await res.json().catch(() => ({}));
       if (activeAgentKeyRef.current !== requestedAgentKey) return [];
+      if (contextEpochRef.current !== requestedEpoch) return [];
       if (!res.ok || data?.ok === false) {
         if (res.status === 404) {
           // Si el hilo aún no existe, el cambio de hilo ya dejó messages=[].
@@ -465,6 +478,7 @@ export default function OfficeAgentChat({
       }
       setError(null);
       setChatId(typeof data.chatId === 'string' ? data.chatId : null);
+      setContextResetAt(typeof data.contextResetAt === 'string' ? data.contextResetAt : null);
       const rows = Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : [];
       setMessages((current) => {
         if (sameMessageRows(current, rows)) return current;
@@ -546,6 +560,7 @@ export default function OfficeAgentChat({
     loadedThreadKeyRef.current = threadKey;
     setMessages([]);
     setChatId(null);
+    setContextResetAt(null);
     setError(null);
     setPending(null);
     setToolNote(null);
@@ -714,6 +729,12 @@ export default function OfficeAgentChat({
             message: clean,
             model,
             ...(mentions.length ? { mentions } : {}),
+            ...(conversationContext
+              ? {
+                  interactionMode: 'conversation',
+                  reviewActivityId: conversationContext.activityId,
+                }
+              : {}),
           }),
         });
         abortRef.current = null;
@@ -748,6 +769,7 @@ export default function OfficeAgentChat({
 
         if (typeof data.chatId === 'string') setChatId(data.chatId);
         if (typeof data.model === 'string') setModelUsed(data.model);
+        if (conversationContext) onConversationContextConsumed?.();
 
         const rawProposal = data?.proposal;
         if (
@@ -808,10 +830,136 @@ export default function OfficeAgentChat({
         inputRef.current?.focus();
       }
     },
-    [activeAgent, sessionId, authHeaders, load, model, currentDraftKey, consumeStarter]
+    [
+      activeAgent,
+      sessionId,
+      authHeaders,
+      load,
+      model,
+      currentDraftKey,
+      consumeStarter,
+      conversationContext,
+      onConversationContextConsumed,
+    ]
   );
 
+  const clearChatContext = useCallback(async () => {
+    if (!activeAgent || !sessionId) return;
+    if (clearing) return;
+    if (sending || sendingRef.current) {
+      setError('Hay un turno en ejecución. Espera a que termine o detenlo antes de usar /clear.');
+      return;
+    }
+
+    const targetAgentKey = activeAgent.agentKey;
+    setClearing(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/orchestration/agent-chat/reset', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ sessionId, agentKey: targetAgentKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        setError(
+          data?.error?.message ??
+            'No se pudo reiniciar el contexto. Espera a que termine el turno actual.'
+        );
+        return;
+      }
+      if (activeAgentKeyRef.current !== targetAgentKey) return;
+
+      // Cambia la época antes de limpiar: cualquier load anterior en vuelo
+      // queda descartado y no puede reintroducir mensajes del hilo archivado.
+      contextEpochRef.current += 1;
+      setContextResetAt(typeof data.resetAt === 'string' ? data.resetAt : new Date().toISOString());
+      setMessages([]);
+      setPending(null);
+      setProposal(null);
+      setPendingProposalIds(new Set());
+      setBusyProposalId(null);
+      setToolCalls([]);
+      setToolNote(null);
+      setError(null);
+      setComposerNotice('');
+      setInput('');
+      setSelectedMentions([]);
+      setAttachments([]);
+      if (currentDraftKey) writeDraft(currentDraftKey, '');
+      consumeStarter();
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo reiniciar el contexto.');
+    } finally {
+      setClearing(false);
+      inputRef.current?.focus();
+    }
+  }, [
+    activeAgent,
+    clearing,
+    sending,
+    sessionId,
+    authHeaders,
+    currentDraftKey,
+    consumeStarter,
+    load,
+  ]);
+
+  const restoreChatContext = useCallback(async () => {
+    if (!activeAgent || !sessionId || restoring) return;
+    if (sending || sendingRef.current) {
+      setError('Hay un turno en ejecución. Espera a que termine o detenlo antes de recargar el contexto.');
+      return;
+    }
+
+    const targetAgentKey = activeAgent.agentKey;
+    setRestoring(true);
+    setError(null);
+    setComposerNotice('');
+    try {
+      const res = await fetch('/api/orchestration/agent-chat/reset', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ sessionId, agentKey: targetAgentKey, restore: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        setError(
+          data?.error?.message ??
+            'No se pudo recargar el contexto. Espera a que termine el turno actual.'
+        );
+        return;
+      }
+      if (activeAgentKeyRef.current !== targetAgentKey) return;
+
+      contextEpochRef.current += 1;
+      setContextResetAt(null);
+      setMessages([]);
+      setPending(null);
+      setProposal(null);
+      setPendingProposalIds(new Set());
+      setBusyProposalId(null);
+      setToolCalls([]);
+      setToolNote(null);
+      setError(null);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo recargar el contexto.');
+    } finally {
+      setRestoring(false);
+      inputRef.current?.focus();
+    }
+  }, [activeAgent, restoring, sending, sessionId, authHeaders, load]);
+
   const sendMessage = useCallback(async () => {
+    if (clearing) return;
+    if (input.trim().toLowerCase() === '/clear') {
+      await clearChatContext();
+      return;
+    }
     if (attachments.some((attachment) => attachment.kind === 'image')) {
       setComposerNotice('Las imágenes requieren soporte multimodal del proveedor; todavía no se envían.');
       return;
@@ -825,7 +973,7 @@ export default function OfficeAgentChat({
       .trim();
     if (!composed) return;
     await sendText(composed, selectedMentions);
-  }, [attachments, input, selectedMentions, sendText]);
+  }, [attachments, input, selectedMentions, sendText, clearing, clearChatContext]);
 
   /** Confirmación por id: la usan tanto el banner como las tarjetas del mensaje. */
   const confirmProposalById = useCallback(
@@ -995,8 +1143,8 @@ export default function OfficeAgentChat({
           className="flex min-w-0 items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-2.5 py-1.5 text-left transition-colors hover:border-brand/40"
         >
           <span className="h-2 w-2 shrink-0 rounded-full bg-active" aria-hidden />
-          <span className="truncate font-heading text-sm text-foreground">{activeAgent.name}</span>
-          <span className="truncate text-[11px] text-muted-foreground">{activeAgent.role}</span>
+          <span className="truncate font-heading text-sm text-foreground">{displayAgentName(activeAgent)}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{displayAgentRole(activeAgent)}</span>
           <span className="ml-1 shrink-0 rounded-full border border-neutral-line bg-neutral-soft px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-neutral-text">
             {activeAgent.status}
           </span>
@@ -1046,13 +1194,38 @@ export default function OfficeAgentChat({
                   agent.agentKey === activeAgent.agentKey && 'bg-brand/10'
                 )}
               >
-                <span className="truncate text-sm text-foreground">{agent.name}</span>
-                <span className="ml-auto truncate text-[10px] text-muted-foreground">{agent.role}</span>
+                <span className="truncate text-sm text-foreground">{displayAgentName(agent)}</span>
+                <span className="ml-auto truncate text-[10px] text-muted-foreground">{displayAgentRole(agent)}</span>
               </button>
             ))}
           </div>
         )}
       </div>
+
+      {contextResetAt ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-mint-line bg-mint-soft px-3 py-1.5 text-[10px] text-mint-text">
+          <span className="font-heading uppercase tracking-[0.12em]">Contexto reiniciado</span>
+          <span className="text-muted-foreground">
+            {new Date(contextResetAt).toLocaleString()}
+          </span>
+          <span className="text-muted-foreground">El trabajo de la sesión se conserva.</span>
+          <button
+            type="button"
+            onClick={() => void restoreChatContext()}
+            disabled={restoring || clearing || sending}
+            title="Vuelve a cargar el contexto anterior al reinicio"
+            className="ml-auto rounded-full border border-mint-line bg-background/30 px-2.5 py-1 font-heading text-[10px] text-mint-text transition-colors hover:bg-background/50 disabled:opacity-50"
+          >
+            {restoring ? 'Recargando…' : 'Recargar contexto'}
+          </button>
+        </div>
+      ) : null}
+
+      {clearing ? (
+        <p className="border-b border-border/40 bg-background/20 px-3 py-1 text-[10px] text-muted-foreground">
+          Reiniciando contexto…
+        </p>
+      ) : null}
 
       {error && (
         <p role="alert" className="border-b border-danger-line bg-danger-soft px-3 py-1.5 text-[11px] text-danger-text">
@@ -1073,7 +1246,7 @@ export default function OfficeAgentChat({
       {toolCalls.length > 0 && (
         <details className="border-b border-border/40 bg-background/20 px-3 py-1.5">
           <summary className="cursor-pointer select-none text-[10px] text-muted-foreground">
-            Traza del orquestador · {toolCalls.length}
+            Traza de {displayAgentName(activeAgent)} · {toolCalls.length}
           </summary>
           <ul className="mt-1 space-y-0.5">
             {toolCalls.slice(0, 10).map((call) => (
@@ -1115,7 +1288,7 @@ export default function OfficeAgentChat({
               <div className="flex min-h-[180px] items-center justify-center">
                 <div className="space-y-1 text-center">
                   <p className="text-sm text-muted-foreground">
-                    {loading ? 'Cargando conversación…' : `Empieza a hablar con ${activeAgent.name}`}
+                    {loading ? 'Cargando conversación…' : `Empieza a hablar con ${displayAgentName(activeAgent)}`}
                   </p>
                   <p className="text-[11px] text-muted-foreground/80">
                     Hilo propio por agente, guardado en la sesión. La ejecución real se sigue en Runs.
@@ -1126,8 +1299,14 @@ export default function OfficeAgentChat({
 
             {visibleMessages.map((message) => {
               const isHuman = message.authorType === 'human';
-              const authorName =
-                !isHuman && message.authorId === activeAgent.agentKey ? activeAgent.name : message.authorId || activeAgent.name;
+              const authorAgent = agents.find((agent) => agent.agentKey === message.authorId);
+              const authorName = isHuman
+                ? ''
+                : authorAgent
+                  ? displayAgentName(authorAgent)
+                  : message.authorId
+                    ? displayAgentKeyName(message.authorId)
+                    : displayAgentName(activeAgent);
               return (
                 <div key={message._id} className={cn('group flex flex-col gap-1', isHuman ? 'items-end' : 'items-start')}>
                   {!isHuman && (
@@ -1143,7 +1322,11 @@ export default function OfficeAgentChat({
                   >
                     {message.meta?.internalCommunication && (
                       <p className="mb-1.5 inline-flex flex-wrap items-center gap-1 rounded-full border border-active-line bg-active-soft px-2 py-0.5 text-[10px] text-active-text">
-                        Comunicación interna · @{message.meta.internalCommunication.toAgentKey ?? 'agente'} ·{' '}
+                        Comunicación interna · @
+                        {message.meta.internalCommunication.toAgentKey
+                          ? displayAgentKeyName(message.meta.internalCommunication.toAgentKey)
+                          : 'agente'}{' '}
+                        ·{' '}
                         {message.meta.internalCommunication.status ?? 'sent'}
                       </p>
                     )}
@@ -1156,7 +1339,13 @@ export default function OfficeAgentChat({
                             key={mention.agentKey}
                             className="rounded-full border border-border/60 bg-surface/60 px-2 py-0.5 text-[10px] text-muted-foreground"
                           >
-                            @{mention.name}
+                            @
+                            {displayAgentName(
+                              agents.find((agent) => agent.agentKey === mention.agentKey) ?? {
+                                agentKey: mention.agentKey,
+                                name: mention.name,
+                              }
+                            )}
                           </span>
                         ))}
                       </div>
@@ -1198,7 +1387,9 @@ export default function OfficeAgentChat({
             {sending && (
               <div className="flex items-start gap-2">
                 <div className="rounded-2xl border border-border/60 bg-surface/70 px-3.5 py-2.5">
-                  <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">{activeAgent.name}</p>
+                  <p className="text-[10px] font-heading uppercase tracking-wide text-muted-foreground">
+                    {displayAgentName(activeAgent)}
+                  </p>
                   <div className="mt-1 flex items-center gap-1.5" aria-label="Esperando respuesta">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active motion-reduce:animate-none" />
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-active [animation-delay:150ms] motion-reduce:animate-none" />
@@ -1291,10 +1482,10 @@ export default function OfficeAgentChat({
                   void addFiles(files);
                 }
               }}
-              placeholder={`Mensaje para ${activeAgent.name}…`}
+              placeholder={`Mensaje para ${displayAgentName(activeAgent)}…`}
               minRows={2}
               maxRows={10}
-              aria-label={`Mensaje para ${activeAgent.name}`}
+              aria-label={`Mensaje para ${displayAgentName(activeAgent)}`}
               className="max-h-[min(40dvh,20rem)] w-full resize-none bg-transparent px-3 py-2 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground"
             />
 
@@ -1390,18 +1581,18 @@ export default function OfficeAgentChat({
                         key={agent.agentKey}
                         type="button"
                         onClick={() => {
-                          insertAtCursor(`@${agent.name} `);
+                          insertAtCursor(`@${displayAgentName(agent)} `);
                           setSelectedMentions((current) =>
                             current.some((entry) => entry.agentKey === agent.agentKey)
                               ? current
-                              : [...current, { agentKey: agent.agentKey, name: agent.name }]
+                              : [...current, { agentKey: agent.agentKey, name: displayAgentName(agent) }]
                           );
                           setMentionOpen(false);
                         }}
                         className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface/70"
                       >
-                        <span className="truncate text-foreground">{agent.name}</span>
-                        <span className="ml-auto truncate text-[10px] text-muted-foreground">{agent.role}</span>
+                        <span className="truncate text-foreground">{displayAgentName(agent)}</span>
+                        <span className="ml-auto truncate text-[10px] text-muted-foreground">{displayAgentRole(agent)}</span>
                       </button>
                     ))}
                   </div>
@@ -1441,7 +1632,7 @@ export default function OfficeAgentChat({
                 <button
                   type="button"
                   onClick={() => void sendMessage()}
-                  disabled={!input.trim() && attachments.length === 0}
+                  disabled={clearing || (!input.trim() && attachments.length === 0)}
                   aria-label="Enviar mensaje"
                   className="grid h-9 w-9 place-items-center rounded-lg border border-brand/50 bg-brand/25 text-brand transition-colors hover:bg-brand/35 disabled:cursor-not-allowed disabled:opacity-30"
                 >

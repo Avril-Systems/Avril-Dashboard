@@ -80,7 +80,7 @@ import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } fr
 import { summarizeStrategyChange } from './intentionResults.ts';
 import { formatHarnessContracts } from './harnessContractSummary.ts';
 import { getAgentTool, toolsForAgent } from './toolCatalog';
-import { MAX_LOADED_TOOLS } from './toolSelection.ts';
+import { baseToolNamesForRole, MAX_LOADED_TOOLS, selectAgentTools } from './toolSelection.ts';
 import { toolInputSchema } from './toolSchema';
 import { readToolArtifact } from '../memory/toolArtifacts.ts';
 import type { ToolCall } from './toolProtocol';
@@ -556,6 +556,10 @@ export async function executeAgentTool(
     agentKey?: string;
     actorAddress?: string | null;
     organizationId?: string | null;
+    /** Tools que el turno ya cargó con `load_tools`; se suman a las base. */
+    loadedTools?: string[];
+    /** Tools usadas recientemente en el hilo; también forman parte del set efectivo. */
+    recentTools?: string[];
   }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
@@ -936,9 +940,10 @@ export async function executeAgentTool(
           ),
         );
         if (!names.length) throw new Error('Falta tools con al menos un nombre.');
-        const allowed = new Set(
-          toolsForAgent(context.harnessType ?? null, { orchestrator: !context.harnessType }).map((tool) => tool.name),
-        );
+        const roleTools = toolsForAgent(context.harnessType ?? null, {
+          orchestrator: !context.harnessType,
+        });
+        const allowed = new Set(roleTools.map((tool) => tool.name));
         // C2 — el set seleccionado reserva cupo para estas tools. El tope evita
         // desplazar a las esenciales del rol.
         const requested = names.slice(0, MAX_LOADED_TOOLS);
@@ -950,23 +955,55 @@ export async function executeAgentTool(
           .filter((name) => allowed.has(name as any))
           .map((name) => getAgentTool(name))
           .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
+
+        const role = {
+          harnessType: context.harnessType ?? null,
+          orchestrator: !context.harnessType,
+        };
+        const baseNames = baseToolNamesForRole(role).filter((name) => allowed.has(name as any));
+        const previousLoaded = Array.from(new Set(context.loadedTools ?? [])).filter((name) =>
+          allowed.has(name as any)
+        );
+        const loadedNames = loaded.map((tool) => tool.name);
+        const effectiveTools = selectAgentTools({
+          allTools: roleTools,
+          harnessType: role.harnessType,
+          orchestrator: role.orchestrator,
+          loaded: [...previousLoaded, ...loadedNames],
+          recent: context.recentTools ?? [],
+        });
+        const baseTools = baseNames
+          .map((name) => getAgentTool(name as any))
+          .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool))
+          .map((tool) => ({ name: tool.name, description: tool.description }));
+        const effective = effectiveTools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+        }));
+
         return {
           tool: call.tool,
           ok: true,
           data: {
+            // Compatibilidad: `tools` son solo las schemas recién cargadas.
             tools: loaded.map((tool) => ({
               name: tool.name,
               description: tool.description,
               args: tool.args,
               inputSchema: toolInputSchema(tool),
             })),
+            baseTools,
+            loadedTools: loadedNames,
+            effectiveTools: effective,
             requested: names,
             missing: names.filter((name) => !loaded.some((tool) => tool.name === name)),
             denied,
             unknown,
             notSelected,
             note:
-              'Esquemas cargados. La siguiente inferencia los incluye con prioridad sobre tools opcionales. ' +
+              'Las tools cargadas se SUMAN a las base del rol; no las sustituyen. ' +
+              `Base disponible: ${baseTools.map((tool) => tool.name).join(', ') || 'ninguna'}. ` +
+              `Efectivas tras esta carga: ${effective.map((tool) => tool.name).join(', ') || 'ninguna'}. ` +
               (notSelected.length
                 ? `No seleccionadas por el límite del turno: ${notSelected.join(', ')}.`
                 : ''),
@@ -1279,15 +1316,12 @@ export function summarizeToolOutcome(
     }
     case 'load_tools': {
       const rows = Array.isArray(data.tools) ? data.tools : [];
+      const base = Array.isArray(data.baseTools) ? data.baseTools : [];
+      const effective = Array.isArray(data.effectiveTools) ? data.effectiveTools : [];
       return [
         `Tools cargadas (${rows.length}): ${rows.map((tool: any) => tool.name).join(', ') || 'ninguna'}.`,
-        ...(Array.isArray(data.missing) && data.missing.length ? [`No disponibles: ${data.missing.join(', ')}.`] : []),
-      ].join(' ');
-    }
-    case 'load_tools': {
-      const rows = Array.isArray(data.tools) ? data.tools : [];
-      return [
-        `Tools cargadas (${rows.length}): ${rows.map((tool: any) => tool.name).join(', ') || 'ninguna'}.`,
+        `Base del rol (no sustituida): ${base.map((tool: any) => tool.name).join(', ') || 'ninguna'}.`,
+        `Efectivas: ${effective.map((tool: any) => tool.name).join(', ') || 'ninguna'}.`,
         ...(Array.isArray(data.missing) && data.missing.length ? [`No disponibles: ${data.missing.join(', ')}.`] : []),
       ].join(' ');
     }

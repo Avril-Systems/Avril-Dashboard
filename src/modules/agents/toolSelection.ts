@@ -68,6 +68,18 @@ const HARNESS_ESSENTIAL = new Set([
 /** Cupo máximo de tools que `load_tools` puede incorporar al set seleccionado. */
 export const MAX_LOADED_TOOLS = 6;
 
+/** Nombres base del rol; `load_tools` los suma, nunca los sustituye. */
+export function baseToolNamesForRole(input: {
+  harnessType?: string | null;
+  orchestrator: boolean;
+}): string[] {
+  return input.harnessType
+    ? [...HARNESS_BASE]
+    : input.orchestrator
+      ? [...ORCHESTRATOR_BASE]
+      : [];
+}
+
 export function selectAgentTools(input: {
   allTools: AgentToolDef[];
   harnessType?: string | null;

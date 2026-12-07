@@ -182,11 +182,19 @@ export const listMessagesServer = query({
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
 
-    requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    const chat = requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    const resetAt =
+      typeof (chat as any).contextResetAt === 'string' && (chat as any).contextResetAt
+        ? String((chat as any).contextResetAt)
+        : null;
 
     const rows = await ctx.db
       .query('messages')
-      .withIndex('by_chat', (q) => q.eq('chatId', args.chatId))
+      .withIndex('by_chat_createdAt', (q) =>
+        resetAt
+          ? q.eq('chatId', args.chatId).gt('createdAt', resetAt)
+          : q.eq('chatId', args.chatId)
+      )
       .order('desc')
       .take(300);
 

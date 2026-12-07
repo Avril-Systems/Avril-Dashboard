@@ -23,6 +23,8 @@ import * as net from 'node:net';
 export type UrlValidation = { ok: true; url: URL } | { ok: false; error: string };
 
 const MAX_REDIRECTS = 3;
+const MAX_LINKS = 50;
+const MAX_LINK_TEXT_CHARS = 200;
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 512 * 1024;
 const DEFAULT_MAX_CHARS = 8_000;
@@ -150,7 +152,83 @@ export function extractTitle(html: string): string | null {
   return title ? title.slice(0, 200) : null;
 }
 
+function firstHref(attributes: string): string | null {
+  const match = attributes.match(/(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+  return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
+function pageBaseUrl(html: string, finalUrl: string): string {
+  const match = html.match(/<base\b([^>]*)>/i);
+  if (!match) return finalUrl;
+  const href = firstHref(match[1]);
+  if (!href) return finalUrl;
+  try {
+    const base = new URL(href, finalUrl);
+    return base.protocol === 'http:' || base.protocol === 'https:' ? base.toString() : finalUrl;
+  } catch {
+    return finalUrl;
+  }
+}
+
+/**
+ * Extrae anchors estáticos del HTML. No ejecuta JavaScript ni sigue enlaces.
+ * Los relativos se resuelven contra <base> o contra la URL final.
+ */
+export function extractLinks(html: string, finalUrl: string): ExtractedLink[] {
+  const base = pageBaseUrl(html, finalUrl);
+  let origin: string;
+  try {
+    origin = new URL(finalUrl).origin;
+  } catch {
+    origin = '';
+  }
+  const seen = new Set<string>();
+  const links: ExtractedLink[] = [];
+  const anchorPattern = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(anchorPattern)) {
+    if (links.length >= MAX_LINKS) break;
+    const href = firstHref(match[1]);
+    if (!href) continue;
+    let resolved: URL;
+    try {
+      resolved = new URL(href, base);
+    } catch {
+      continue;
+    }
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue;
+    if (resolved.port && resolved.port !== '80' && resolved.port !== '443') continue;
+    if (resolved.username || resolved.password) continue;
+    resolved.hash = '';
+    if (
+      resolved.hostname === 'localhost' ||
+      resolved.hostname.endsWith('.localhost') ||
+      resolved.hostname.endsWith('.local') ||
+      resolved.hostname.endsWith('.internal') ||
+      isPrivateOrLoopbackIp(resolved.hostname)
+    ) {
+      continue;
+    }
+    const absolute = resolved.toString();
+    if (seen.has(absolute)) continue;
+    seen.add(absolute);
+    const text = htmlToText(match[2]).slice(0, MAX_LINK_TEXT_CHARS).trim();
+    links.push({
+      url: absolute,
+      text: text || absolute,
+      internal: origin ? resolved.origin === origin : false,
+    });
+  }
+  return links;
+}
+
+export type ExtractedLink = {
+  url: string;
+  text: string;
+  internal: boolean;
+};
+
 export type FetchResult = {
+  requestedUrl: string;
   status: number;
   finalUrl: string;
   contentType: string;
@@ -159,14 +237,25 @@ export type FetchResult = {
   title: string | null;
   text: string;
   redirects: number;
+  links: ExtractedLink[];
 };
 
 export class FetchBlockedError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  requestedUrl?: string;
+  finalUrl?: string;
+  status?: number | null;
+  constructor(
+    code: string,
+    message: string,
+    details: { requestedUrl?: string; finalUrl?: string; status?: number | null } = {},
+  ) {
     super(message);
     this.name = 'FetchBlockedError';
     this.code = code;
+    this.requestedUrl = details.requestedUrl;
+    this.finalUrl = details.finalUrl;
+    this.status = details.status;
   }
 }
 
@@ -182,6 +271,7 @@ export async function fetchPublicUrl(
   } = {},
 ): Promise<FetchResult> {
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const requestedUrl = String(input.url ?? '').trim();
   const timeoutMs = Math.max(1_000, Math.min(30_000, input.timeoutMs ?? DEFAULT_TIMEOUT_MS));
   const maxBytes = Math.max(1_024, Math.min(2 * 1024 * 1024, input.maxBytes ?? DEFAULT_MAX_BYTES));
   const maxChars = Math.max(200, Math.min(50_000, input.maxChars ?? DEFAULT_MAX_CHARS));
@@ -196,25 +286,55 @@ export async function fetchPublicUrl(
       lookup: deps.lookup,
     });
     if (!validation.ok) {
-      throw new FetchBlockedError('url_blocked', validation.error);
+      throw new FetchBlockedError('url_blocked', validation.error, {
+        requestedUrl,
+        finalUrl: current,
+        status: null,
+      });
     }
 
-    const response = await fetchImpl(validation.url, {
-      redirect: 'manual',
-      signal,
-      headers: {
-        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
-        'user-agent': 'AvrilDashboard/1.0 (+fetch capability)',
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetchImpl(validation.url, {
+        redirect: 'manual',
+        signal,
+        headers: {
+          accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+          'user-agent': 'AvrilDashboard/1.0 (+fetch capability)',
+        },
+      });
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'AbortError';
+      throw new FetchBlockedError(
+        timedOut ? 'timeout' : 'network_error',
+        timedOut
+          ? 'La lectura excedió el tiempo máximo.'
+          : error instanceof Error
+            ? error.message
+            : 'No se pudo completar la lectura.',
+        {
+          requestedUrl,
+          finalUrl: validation.url.toString(),
+          status: null,
+        },
+      );
+    }
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       if (!location) {
-        throw new FetchBlockedError('redirect_without_location', 'Redirección sin Location.');
+        throw new FetchBlockedError('redirect_without_location', 'Redirección sin Location.', {
+          requestedUrl,
+          finalUrl: validation.url.toString(),
+          status: response.status,
+        });
       }
       if (redirects >= MAX_REDIRECTS) {
-        throw new FetchBlockedError('too_many_redirects', `Más de ${MAX_REDIRECTS} redirecciones.`);
+        throw new FetchBlockedError('too_many_redirects', `Más de ${MAX_REDIRECTS} redirecciones.`, {
+          requestedUrl,
+          finalUrl: validation.url.toString(),
+          status: response.status,
+        });
       }
       redirects += 1;
       current = new URL(location, validation.url).toString();
@@ -222,12 +342,20 @@ export async function fetchPublicUrl(
     }
 
     if (!response.ok) {
-      throw new FetchBlockedError('http_error', `El servidor respondió ${response.status}.`);
+      throw new FetchBlockedError('http_error', `El servidor respondió ${response.status}.`, {
+        requestedUrl,
+        finalUrl: validation.url.toString(),
+        status: response.status,
+      });
     }
 
     const contentType = response.headers.get('content-type') ?? '';
     if (contentType && !TEXTUAL_CONTENT.test(contentType)) {
-      throw new FetchBlockedError('unsupported_content_type', `Tipo de contenido no permitido (${contentType}).`);
+      throw new FetchBlockedError('unsupported_content_type', `Tipo de contenido no permitido (${contentType}).`, {
+        requestedUrl,
+        finalUrl: validation.url.toString(),
+        status: response.status,
+      });
     }
 
     let received = 0;
@@ -235,20 +363,32 @@ export async function fetchPublicUrl(
     const chunks: Uint8Array[] = [];
     const reader = response.body?.getReader();
     if (reader) {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        if (received + value.byteLength > maxBytes) {
-          truncated = true;
-          const remaining = Math.max(0, maxBytes - received);
-          if (remaining > 0) chunks.push(value.subarray(0, remaining));
-          received = maxBytes;
-          await reader.cancel().catch(() => {});
-          break;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          if (received + value.byteLength > maxBytes) {
+            truncated = true;
+            const remaining = Math.max(0, maxBytes - received);
+            if (remaining > 0) chunks.push(value.subarray(0, remaining));
+            received = maxBytes;
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          received += value.byteLength;
+          chunks.push(value);
         }
-        received += value.byteLength;
-        chunks.push(value);
+      } catch (error) {
+        throw new FetchBlockedError(
+          'read_error',
+          error instanceof Error ? error.message : 'No se pudo leer el cuerpo de la respuesta.',
+          {
+            requestedUrl,
+            finalUrl: validation.url.toString(),
+            status: response.status,
+          },
+        );
       }
     }
 
@@ -261,8 +401,10 @@ export async function fetchPublicUrl(
     const raw = new TextDecoder('utf-8', { fatal: false }).decode(combined);
     const isHtml = /html/i.test(contentType);
     const text = (isHtml ? htmlToText(raw) : raw.replace(/\s+/g, ' ').trim()).slice(0, maxChars);
+    const links = isHtml ? extractLinks(raw, validation.url.toString()) : [];
 
     return {
+      requestedUrl,
       status: response.status,
       finalUrl: validation.url.toString(),
       contentType,
@@ -271,6 +413,7 @@ export async function fetchPublicUrl(
       title: isHtml ? extractTitle(raw) : null,
       text,
       redirects,
+      links,
     };
   }
 }

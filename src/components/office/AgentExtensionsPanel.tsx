@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { isNativeOrchestrator } from '@/src/lib/agentDisplay';
 import type { HarnessReadiness } from '@/src/modules/harness/readiness';
 
 type CapabilityTool = { name: string; permission: string; requiresHumanApproval: boolean };
@@ -48,6 +49,22 @@ async function getJson(url: string, init?: RequestInit) {
   return { ok: res.ok && body?.ok === true, status: res.status, body };
 }
 
+const READINESS_LABEL: Record<string, string> = {
+  ready: 'Listo',
+  partial: 'Parcial',
+  blocked: 'Bloqueado',
+  not_triggered: 'Sin actividad disparada',
+};
+
+const ACTIVITY_LABEL: Record<string, string> = {
+  startable: 'Ejecutable',
+  startable_with_caveats: 'Ejecutable con salvedades',
+  demo_only: 'Solo demo',
+  needs_research: 'Requiere investigación',
+  needs_human: 'No ejecutable',
+  not_triggered: 'Sin actividad disparada',
+};
+
 const READINESS_TONE: Record<string, string> = {
   ready: 'border-mint-line bg-mint-soft text-mint-text',
   partial: 'border-step-line bg-step-soft text-step-text',
@@ -82,22 +99,59 @@ function StatusBadge({ status }: { status: string }) {
 
 function ReadinessBadge({ status }: { status: string }) {
   return (
-    <span className={cn('rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide', READINESS_TONE[status] ?? READINESS_TONE.not_triggered)}>
-      {status.replace('_', ' ')}
+    <span
+      className={cn(
+        'rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide',
+        READINESS_TONE[status] ?? READINESS_TONE.not_triggered
+      )}
+      title={`Estado de actividades: ${status}`}
+    >
+      {READINESS_LABEL[status] ?? status.replaceAll('_', ' ')}
+    </span>
+  );
+}
+
+function MembershipBadge({ readiness }: { readiness: HarnessReadiness }) {
+  const label =
+    readiness.active === true
+      ? 'Arnés activo'
+      : readiness.active === false
+        ? 'Sin agente activo'
+        : 'Membresía no verificada';
+  const tone =
+    readiness.active === true
+      ? 'border-mint-line bg-mint-soft text-mint-text'
+      : readiness.active === false
+        ? 'border-neutral-line bg-neutral-soft text-neutral-text'
+        : 'border-approval-line bg-approval-soft text-approval-text';
+  return (
+    <span
+      className={cn('rounded-full border px-2 py-0.5 text-[10px] font-medium', tone)}
+      title={readiness.agentStatus ? `Estado del agente: ${readiness.agentStatus}` : undefined}
+    >
+      {label}
+      {readiness.agentStatus ? ` · ${readiness.agentStatus}` : ''}
     </span>
   );
 }
 
 function ActivityBadge({ status }: { status: string }) {
   return (
-    <span className={cn('rounded-full border px-1.5 py-0.5 text-[9px] uppercase tracking-wide', ACTIVITY_TONE[status] ?? ACTIVITY_TONE.not_triggered)}>
-      {status.replaceAll('_', ' ')}
+    <span
+      className={cn(
+        'rounded-full border px-1.5 py-0.5 text-[9px] uppercase tracking-wide',
+        ACTIVITY_TONE[status] ?? ACTIVITY_TONE.not_triggered
+      )}
+      title={`Estado de actividad: ${status}`}
+    >
+      {ACTIVITY_LABEL[status] ?? status.replaceAll('_', ' ')}
     </span>
   );
 }
 
-function ContractDetail({ readiness }: { readiness: HarnessReadiness }) {
-  const activityEntries = readiness.activities.filter((activity) => activity.status !== 'not_triggered');
+function ContractDetail({ readiness, agentIsNative }: { readiness: HarnessReadiness; agentIsNative: boolean }) {
+  const activityEntries = readiness.activities;
+  const configGaps = readiness.needsHuman.filter((requirement) => requirement.kind === 'config');
   return (
     <div className="space-y-2 rounded-lg border border-border/60 bg-background/40 p-2.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -105,7 +159,10 @@ function ContractDetail({ readiness }: { readiness: HarnessReadiness }) {
           <p className="text-xs font-medium text-foreground">{readiness.label} · contrato v{readiness.contractVersion}</p>
           <p className="text-[10px] text-muted-foreground">{readiness.mission}</p>
         </div>
-        <ReadinessBadge status={readiness.status} />
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <MembershipBadge readiness={readiness} />
+          <ReadinessBadge status={readiness.status} />
+        </div>
       </div>
       <p className="text-[10px] text-muted-foreground">{readiness.summary.headline}</p>
 
@@ -131,7 +188,18 @@ function ContractDetail({ readiness }: { readiness: HarnessReadiness }) {
           <p className="mt-1 text-[10px] uppercase tracking-wide text-muted-foreground">Capacidades</p>
           <p className="text-[10px] text-foreground/80">
             {readiness.capabilities
-              .map((entry) => `${entry.label} (${entry.status === 'implemented' ? 'disponible' : entry.status === 'connectable' ? 'conectable' : 'futura'})`)
+              .map((entry) => {
+                const configGap = configGaps.find((requirement) =>
+                  requirement.activityKeys.includes(entry.key)
+                );
+                const state =
+                  entry.status === 'implemented'
+                    ? `implementada${configGap ? ` · falta ${configGap.key}` : ' · configurada'}`
+                    : entry.status === 'connectable'
+                      ? 'conectable'
+                      : 'no desarrollada';
+                return `${entry.label} (${state})`;
+              })
               .join(' · ')}
           </p>
         </div>
@@ -174,7 +242,7 @@ function ContractDetail({ readiness }: { readiness: HarnessReadiness }) {
         ) : null}
         {readiness.dynamic.additionalRequirements.length ? (
           <p className="text-[9px] text-muted-foreground">
-            Extras del orquestador: {readiness.dynamic.additionalRequirements.map((extra) => `${extra.kind}:${extra.key}`).join(' · ')}
+            Extras de {agentIsNative ? 'Avril' : 'este agente'}: {readiness.dynamic.additionalRequirements.map((extra) => `${extra.kind}:${extra.key}`).join(' · ')}
           </p>
         ) : null}
       </div>
@@ -182,16 +250,26 @@ function ContractDetail({ readiness }: { readiness: HarnessReadiness }) {
       <div className="space-y-1">
         <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Actividades</p>
         {activityEntries.length === 0 ? (
-          <p className="text-[10px] text-muted-foreground">La intención actual no activa actividades de este arnés.</p>
+          <p className="text-[10px] text-muted-foreground">No hay actividades declaradas en el contrato de este arnés.</p>
         ) : (
-          activityEntries.map((activity) => (
+          activityEntries.map((activity) => {
+            const pertinent = activity.status !== 'not_triggered';
+            const executable =
+              activity.status === 'startable' || activity.status === 'startable_with_caveats';
+            const configPending = activity.requirements.some(
+              (requirement) => requirement.kind === 'config' && requirement.status === 'needs_human'
+            );
+            return (
             <div key={activity.activity} className="rounded border border-border/50 px-2 py-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <p className="text-[11px] text-foreground">{activity.label}</p>
                 <ActivityBadge status={activity.status} />
               </div>
               <p className="text-[9px] text-muted-foreground">
-                {activity.countsAsReal ? 'datos reales' : 'no cuenta como resultado real'}
+                Implementada · {pertinent ? 'pertinente' : 'sin actividad disparada'} ·{' '}
+                {executable ? 'ejecutable' : 'no ejecutable'} · config{' '}
+                {configPending ? 'pendiente' : 'ok'}
+                {activity.countsAsReal ? ' · datos reales' : ' · no cuenta como resultado real'}
                 {activity.confidence !== 'none' ? ` · confianza ${activity.confidence}` : ''}
                 {activity.defaultsUsed.length ? ` · defaults: ${activity.defaultsUsed.join(', ')}` : ''}
               </p>
@@ -204,7 +282,8 @@ function ContractDetail({ readiness }: { readiness: HarnessReadiness }) {
                 </p>
               ) : null}
             </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -449,13 +528,14 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
                 <span className="text-xs font-medium text-foreground">{readiness.label}</span>
                 <span className="flex items-center gap-2">
                   <span className="text-[9px] text-muted-foreground">
-                    {readiness.startable.length} startable · {readiness.summary.counts.needsHuman} humano
+                    {readiness.active === true ? 'Activo' : readiness.active === false ? 'Sin agente' : 'Membresía ?'} ·{' '}
+                    {readiness.startable.length} ejecutables · {readiness.summary.counts.needsHuman} humano
                   </span>
                   <ReadinessBadge status={readiness.status} />
                 </span>
               </summary>
               <div className="border-t border-border/50 p-2">
-                <ContractDetail readiness={readiness} />
+                <ContractDetail readiness={readiness} agentIsNative={isNativeOrchestrator(agentKey)} />
               </div>
             </details>
           ))}

@@ -3,21 +3,22 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Activity, CheckCircle2, ChevronsLeft, ChevronsRight, ShieldAlert, Users, X } from 'lucide-react';
-import OfficeWorld2D from '@/src/components/office/OfficeWorld2D';
+import { ChevronsLeft, ChevronsRight } from 'lucide-react';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import OfficeAgentChat from '@/src/components/office/OfficeAgentChat';
 import TasksBoard from '@/src/components/office/TasksBoard';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
 import AgentDelegationsPanel from '@/src/components/office/AgentDelegationsPanel';
 import AgentMissionsPanel from '@/src/components/office/AgentMissionsPanel';
-import BlueprintSidebar from '@/src/components/office/BlueprintSidebar';
+import CompanyBlueprintCard from '@/src/components/office/CompanyBlueprintCard';
+import { displayAgentKeyName, displayAgentName, displayAgentRole } from '@/src/lib/agentDisplay';
+import TeamSetupCard from '@/src/components/office/TeamSetupCard';
+import OfficeActivitySelector from '@/src/components/office/OfficeActivitySelector';
+import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
 import DataWorkspace from '@/src/components/data/DataWorkspace';
-import TeamSetupCard from '@/src/components/office/TeamSetupCard';
-import OperationPrepCard from '@/src/components/office/OperationPrepCard';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
-import { AgentControlStatus, HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
+import { HandoffChainPanel, HarnessPanel } from '@/src/components/office/SwarmyPanels';
 import { Eyebrow } from '@/components/patterns/eyebrow';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 import { SectionBackdrop } from '@/components/patterns/section-backdrop';
@@ -26,9 +27,7 @@ import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
 import { readLastOfficeSessionId, rememberOfficeSessionId } from '@/src/lib/officeSessionMemory';
 import type { SessionIntentions } from '@/src/lib/convexServer';
-import type { HarnessActivityRow } from '@/src/lib/swarmyServer';
 import { ORCHESTRATION_DEMO_SHARED_ORG } from '@/src/lib/orchestrationDemoScope';
-import { AnimatePresence, motion } from 'framer-motion';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -54,27 +53,6 @@ type SessionSummary = Session & {
   companyName?: string;
   agentCount?: number;
 };
-
-function stateTone(status: string) {
-  switch (status) {
-    case 'working':
-    case 'active':
-      return 'border-active-line bg-active-soft text-active-text';
-    case 'running':
-      return 'border-active-line bg-active-soft text-active-text';
-    case 'completed':
-      return 'border-success-line bg-success-soft text-success-text';
-    case 'blocked':
-    case 'queued':
-    case 'spawning':
-      return 'border-approval-line bg-approval-soft text-approval-text';
-    case 'failed':
-    case 'error':
-      return 'border-danger-line bg-danger-soft text-danger-text';
-    default:
-      return 'border-neutral-line bg-neutral-soft text-neutral-text';
-  }
-}
 
 function companyLabel(session: { companyName?: string; chatTitle?: string } | null | undefined) {
   const raw = session?.companyName?.trim() || session?.chatTitle?.trim() || '';
@@ -102,15 +80,6 @@ type EventItem = {
   payload?: unknown;
   createdAt: string;
 };
-
-function DebugStat({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-border/60 bg-background/40 p-3">
-      <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-      <div className="mt-1 text-sm text-foreground">{children}</div>
-    </div>
-  );
-}
 
 function statusTone(status: Session['status']) {
   switch (status) {
@@ -360,21 +329,16 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   const [selectedAgentKey, setSelectedAgentKey] = useState<string | null>(null);
   const [view, setView] = useState<OfficeView>('office');
   const [intentions, setIntentions] = useState<SessionIntentions | null>(null);
-  const [proposals, setProposals] = useState<Array<Record<string, unknown>>>([]);
-  const [activities, setActivities] = useState<HarnessActivityRow[]>([]);
-  const [teamMode, setTeamMode] = useState<'list' | 'map'>('list');
   const [intentionsLoading, setIntentionsLoading] = useState(false);
   const [intentionsError, setIntentionsError] = useState('');
   const [intentionDraft, setIntentionDraft] = useState('');
   const [editingIntention, setEditingIntention] = useState(false);
   const [savingIntention, setSavingIntention] = useState(false);
   const [chatDraft, setChatDraft] = useState<string | null>(null);
+  const [conversationContext, setConversationContext] = useState<{ activityId: string } | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [connectionWarning, setConnectionWarning] = useState(false);
-  const [showChat, setShowChat] = useState(false);
-  const [showDebug, setShowDebug] = useState(false);
   const [showAddAgent, setShowAddAgent] = useState(false);
-  const [blueprintCollapsed, setBlueprintCollapsed] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [operatingSummary, setOperatingSummary] = useState<{
     plans: number;
@@ -417,30 +381,8 @@ function OfficeSessionWorkspace({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     rememberOfficeSessionId(sessionId);
     setSelectedAgentKey(null);
-    setShowChat(false);
     setStatusMessage('');
-    setShowDebug(false);
   }, [sessionId]);
-
-  useEffect(() => {
-    try {
-      setBlueprintCollapsed(window.localStorage.getItem('avril-dashboard:office-blueprint-collapsed') === '1');
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  function toggleBlueprint() {
-    setBlueprintCollapsed((value) => {
-      const next = !value;
-      try {
-        window.localStorage.setItem('avril-dashboard:office-blueprint-collapsed', next ? '1' : '0');
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }
 
 useEffect(() => {
     let active = true;
@@ -503,66 +445,38 @@ useEffect(() => {
     [agents, selectedAgentKey]
   );
 
-  // Con equipo pero sin selección, abrir el orquestador: es la acción natural.
+  // Con equipo pero sin selección, abrir a Avril: es el interlocutor predeterminado.
   useEffect(() => {
     if (selectedAgentKey || agents.length === 0) return;
     const metaOf = (agent: Agent) =>
       agent.meta && typeof agent.meta === 'object' ? (agent.meta as Record<string, unknown>) : {};
     const orchestrator =
+      agents.find((agent) => agent.agentKey === 'swarm-strategy') ??
       agents.find((agent) => metaOf(agent).orchestrator === true) ??
-      agents.find((agent) => agent.role === 'orchestrator') ??
-      agents.find((agent) => agent.agentKey === 'swarm-strategy');
+      agents.find((agent) => agent.role === 'orchestrator');
     if (orchestrator) setSelectedAgentKey(orchestrator.agentKey);
   }, [agents, selectedAgentKey]);
   const orchestratorAgent = useMemo(() => {
     const metaOf = (agent: Agent) =>
       agent.meta && typeof agent.meta === 'object' ? (agent.meta as Record<string, unknown>) : {};
     return (
+      agents.find((agent) => agent.agentKey === 'swarm-strategy') ??
       agents.find((agent) => metaOf(agent).orchestrator === true) ??
       agents.find((agent) => agent.role === 'orchestrator') ??
-      agents.find((agent) => agent.agentKey === 'swarm-strategy') ??
       null
     );
   }, [agents]);
 
-  const lastEvent = events[events.length - 1] ?? null;
-
-  const workingAgents = agents.filter((agent) => agent.status === 'working').length;
-  const blockedAgents = agents.filter((agent) => agent.status === 'blocked');
-  const completedActivities = activities.filter((activity) => activity.status === 'completed').length;
-  const failedActivities = activities.filter(
-    (activity) => activity.status === 'failed' || activity.status === 'blocked'
-  );
-  const recentActivities = activities.slice(0, 6);
-
   const specialistAgents = agents.filter(
     (agent) => agent.role !== 'orchestrator' && agent.agentKey !== 'swarm-strategy'
   );
+  const activeSpecialistAgents = specialistAgents.filter(
+    (agent) => agent.status !== 'error' && agent.status !== 'completed'
+  );
+  const activeHarnesses = activeHarnessKeysFromAgents(activeSpecialistAgents);
   const hasTeam = specialistAgents.length > 0;
   const hasIntention = Boolean(intentions?.strategic?.trim());
-  const hasActivity = activities.length > 0;
   const hasPlan = (operatingSummary?.plans ?? 0) > 0 || (operatingSummary?.tasks ?? 0) > 0;
-  const hasWork = hasPlan || hasActivity;
-  const showOperational = hasIntention && hasTeam && hasWork;
-  const stage: 'direccion' | 'equipo' | 'planificacion' | 'operacion' = !hasIntention
-    ? 'direccion'
-    : !hasTeam
-      ? 'equipo'
-      : !hasWork
-        ? 'planificacion'
-        : 'operacion';
-  const stageHint = {
-    direccion: 'Define la intención estratégica; después revisaremos el Company Blueprint.',
-    equipo: 'El orquestador ya está listo. Activa solo los especialistas que necesites.',
-    planificacion: 'Construye la estrategia y organiza las primeras tareas con el orquestador.',
-    operacion: 'Supervisa resultados, aprueba lo pendiente y ajusta la intención.',
-  }[stage];
-  const stageCta = {
-    direccion: { label: 'Definir intención', onClick: () => setEditingIntention(true) },
-    equipo: { label: 'Activar equipo', onClick: () => setView('team') },
-    planificacion: { label: 'Construir estrategia', onClick: () => openChat() },
-    operacion: { label: 'Ver Runs', onClick: () => setView('runs') },
-  }[stage];
 
   const defaultChatPrompt = useMemo(() => {
     const goal = intentions?.strategic?.trim();
@@ -585,63 +499,12 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
     return `Tengo esta intención general: “${goal}”. El equipo activo es: ${team}. Revisa el plan, las tareas y la evidencia actual; dime qué falta y propón el siguiente ajuste sin ejecutar actividades.`;
   }, [intentions?.strategic, hasTeam, hasPlan, specialistAgents]);
 
-  const openChat = useCallback(
-    (prompt?: string) => {
-      setChatDraft(prompt ?? null);
-      setSelectedAgentKey(orchestratorAgent?.agentKey ?? null);
-      setView('chat');
-    },
-    [defaultChatPrompt, orchestratorAgent?.agentKey]
-  );
-
-  const askOrchestrator = useCallback((prompt: string) => {
+  const askOrchestrator = useCallback((prompt: string, context?: { activityId: string }) => {
     setChatDraft(prompt);
-    setSelectedAgentKey(orchestratorAgent?.agentKey ?? null);
+    setConversationContext(context ?? null);
+    setSelectedAgentKey(orchestratorAgent?.agentKey ?? 'swarm-strategy');
     setView('chat');
   }, [orchestratorAgent?.agentKey]);
-
-  const RESPONSIBILITY: Record<string, string> = {
-    orchestrator: 'Coordina al equipo y delega el trabajo',
-    support: 'Atención al cliente y triaje de incidencias',
-    b2b: 'Cualificación y relación con cuentas',
-    prospecting: 'Descubrimiento de oportunidades',
-    marketing: 'Posicionamiento y auditoría de sitio',
-  };
-  const responsibilityOf = (agent: Agent) => RESPONSIBILITY[agent.role ?? ''] ?? 'Trabajo del equipo';
-
-  const activityForAgent = (agent: Agent) => {
-    if (agent.role === 'orchestrator') return null;
-    const rows = activities.filter((activity) => activity.harnessType === agent.role);
-    return rows.find((activity) => activity.status === 'running' || activity.status === 'queued') ?? rows[0] ?? null;
-  };
-  const wsStatus = useMemo(() => {
-    for (let i = events.length - 1; i >= 0; i -= 1) {
-      const t = events[i]?.type;
-      if (t === 'gateway.connected') return 'connected';
-      if (t === 'gateway.connecting') return 'connecting';
-      if (t === 'gateway.disconnected') return 'disconnected';
-    }
-    return 'connecting';
-  }, [events]);
-
-  async function sendAgentCommand(command: 'pause' | 'kill') {
-    if (!sessionId || !selectedAgent) return;
-    const res = await fetch('/api/orchestration/control', {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-      },
-      body: JSON.stringify({ sessionId, agentKey: selectedAgent.agentKey, command }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setStatusMessage(data?.error?.message || `Failed to ${command} agent`);
-      return;
-    }
-    setStatusMessage(`Solicitud de ${command} enviada a ${selectedAgent.name}. Esperando confirmación del backend.`);
-  }
 
   async function setOrchestrator(agentKey: string | null) {
     if (!sessionId) return;
@@ -653,10 +516,12 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data?.ok) {
-      setStatusMessage(data?.error?.message || 'No se pudo cambiar el orquestador.');
+      setStatusMessage(data?.error?.message || 'No se pudo cambiar el coordinador.');
       return;
     }
-    setStatusMessage(agentKey ? `Orquestador de la sesión: ${agentKey}.` : 'Orquestador nativo de Avril.');
+    setStatusMessage(
+      agentKey ? `Coordinación de la sesión: ${displayAgentKeyName(agentKey)}.` : 'Avril (nativo).'
+    );
     setReloadNonce((value) => value + 1);
   }
 
@@ -716,40 +581,6 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
       setSavingIntention(false);
     }
   }
-
-  // Aprobaciones y actividades de la sesión (datos reales, sin polling extra:
-  // se recargan al montar y cuando cambia reloadNonce).
-  useEffect(() => {
-    let active = true;
-    async function loadSupervision() {
-      const headers = { ...authHeaders };
-      const [proposalRes, activityRes] = await Promise.all([
-        fetch(`/api/orchestration/proposals?sessionId=${encodeURIComponent(sessionId)}`, {
-          cache: 'no-store',
-          credentials: 'include',
-          headers,
-        }).catch(() => null),
-        fetch(`/api/orchestration/harness/activities?sessionId=${encodeURIComponent(sessionId)}&limit=20`, {
-          cache: 'no-store',
-          credentials: 'include',
-          headers,
-        }).catch(() => null),
-      ]);
-      if (!active) return;
-      if (proposalRes?.ok) {
-        const data = await proposalRes.json().catch(() => ({}));
-        setProposals(Array.isArray(data?.proposals) ? data.proposals : []);
-      }
-      if (activityRes?.ok) {
-        const data = await activityRes.json().catch(() => ({}));
-        setActivities(Array.isArray(data?.activities) ? (data.activities as HarnessActivityRow[]) : []);
-      }
-    }
-    void loadSupervision();
-    return () => {
-      active = false;
-    };
-  }, [sessionId, authHeaders, reloadNonce]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -817,23 +648,17 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
       >
         {view === 'office' && (
           <div className="p-4 md:p-5">
-            <div
-              className={cn(
-                'grid gap-4',
-                blueprintCollapsed
-                  ? 'xl:grid-cols-[minmax(0,1fr)_52px]'
-                  : 'xl:grid-cols-[minmax(0,1fr)_340px]'
-              )}
-            >
-            <div className="space-y-4">
-            {/* 1. Dirección estratégica */}
+            <div className="mx-auto w-full max-w-4xl space-y-4">
+            <CompanyBlueprintCard sessionId={sessionId} onAskOrchestrator={askOrchestrator} />
+
+            {/* 2. Dirección estratégica */}
             <div
               id="session-intention"
               className="space-y-3 rounded-2xl border p-5"
               style={{ backgroundColor: 'var(--sem-mint-soft)', borderColor: 'var(--sem-mint-line)' }}
             >
               <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-mint-text">
-                1 · Dirección estratégica
+                2 · Dirección estratégica
               </p>
 
               {!hasIntention && !editingIntention ? (
@@ -842,7 +667,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                     ¿Qué vamos a conseguir?
                   </h3>
                   <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-                    Define el objetivo de esta sesión. El orquestador ya está listo; el Company Blueprint y el equipo se completan después.
+                    Define el objetivo de esta sesión a partir del contexto del Blueprint. Avril ya está disponible; el equipo se completa después.
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
@@ -851,13 +676,6 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                       className="rounded-full border border-mint bg-mint px-4 py-1.5 font-heading text-xs font-semibold text-black transition-opacity hover:opacity-90"
                     >
                       Definir intención
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openChat()}
-                      className="rounded-full border border-mint-line bg-surface/60 px-4 py-1.5 font-heading text-xs text-foreground transition-colors hover:bg-surface"
-                    >
-                      Hablar con el orquestador
                     </button>
                   </div>
                 </>
@@ -907,13 +725,6 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                     >
                       Modificar
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openChat()}
-                      className="rounded-full border border-mint bg-mint px-3 py-1.5 font-heading text-xs font-semibold text-black hover:opacity-90"
-                    >
-                      Hablar con el orquestador
-                    </button>
                     {intentions?.updatedAt && (
                       <span className="text-[11px] text-muted-foreground">
                         Actualizada {new Date(intentions.updatedAt).toLocaleString()}
@@ -944,411 +755,36 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               )}
             </div>
 
-            <OperationPrepCard
-              sessionId={sessionId}
-              agents={agents.map((agent) => ({
-                agentKey: agent.agentKey,
-                name: agent.name,
-                role: agent.role ?? '',
-                status: agent.status,
-              }))}
-              onOpenBlueprint={() => setView('blueprint')}
-              onOpenTeam={() => setView('team')}
-              onAskOrchestrator={askOrchestrator}
-            />
+            {hasIntention ? (
+              <TeamSetupCard
+                sessionId={sessionId}
+                agents={agents.map((agent) => ({
+                  agentKey: agent.agentKey,
+                  name: agent.name,
+                  role: agent.role ?? '',
+                  status: agent.status,
+                }))}
+                intention={intentions?.strategic ?? ''}
+                onChanged={() => setReloadNonce((value) => value + 1)}
+                onOpenTeam={() => setView('team')}
+              />
+            ) : null}
 
-            <div className={cn('space-y-4', showOperational && 'hidden')}>
-            <TeamSetupCard
-              sessionId={sessionId}
-              agents={agents.map((agent) => ({
-                agentKey: agent.agentKey,
-                name: agent.name,
-                role: agent.role ?? '',
-                status: agent.status,
-              }))}
-              intention={intentions?.strategic ?? ''}
-              onChanged={() => setReloadNonce((value) => value + 1)}
-              onOpenTeam={() => setView('team')}
-            />
-
-            {hasTeam && (
-              <GlassPanel className="flex flex-wrap items-center justify-between gap-2 p-4">
-                <div>
-                  <p className="font-heading text-[10px] uppercase tracking-[0.16em] text-muted-foreground">4 · Estrategia y Kanban</p>
-                  <p className="mt-0.5 text-sm text-foreground">Convierte la intención y el equipo en plan, objetivos y tareas.</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      askOrchestrator(
-                        `Tengo esta intención: “${intentions?.strategic ?? ''}”. El equipo activo está listo. Construye un plan estratégico breve, objetivos medibles y las primeras tareas en Backlog. Revisa el Company Blueprint y los contratos antes de proponer. No ejecutes actividades.`
-                      )
-                    }
-                    className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 text-[11px] text-brand"
-                  >
-                    Construir estrategia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView('tasks')}
-                    className="rounded-full border border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-                  >
-                    Abrir Kanban
-                  </button>
-                </div>
-              </GlassPanel>
-            )}
-            </div>
-
-            {/* 2. Siguiente paso */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-step-line bg-step-soft px-4 py-2.5">
-              <p className="text-xs text-muted-foreground">
-                <span className="font-heading uppercase tracking-[0.12em] text-step-text">Siguiente paso</span>
-                <span className="mx-2 text-border">·</span>
-                {stageHint}
-              </p>
-              <button
-                type="button"
-                onClick={stageCta.onClick}
-                className="rounded-full border border-step-line bg-step px-3 py-1 font-heading text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
-              >
-                {stageCta.label}
-              </button>
-            </div>
-
-            {/* 3. Indicadores */}
-            <div className={cn('grid grid-cols-2 gap-3 lg:grid-cols-4', !showOperational && 'hidden')}>
-              {[
-                {
-                  label: 'Agentes',
-                  value: agents.length,
-                  hint: 'en la sesión',
-                  icon: Users,
-                  tone: 'neutral',
-                  borderColor: 'var(--sem-neutral-line)',
-                  accent: 'text-neutral-text',
-                },
-                {
-                  label: 'Trabajando',
-                  value: workingAgents,
-                  hint: 'ahora mismo',
-                  icon: Activity,
-                  tone: 'active',
-                  borderColor: 'var(--sem-active-line)',
-                  accent: 'text-active-text',
-                },
-                {
-                  label: 'Aprobaciones',
-                  value: proposals.length,
-                  hint: 'pendientes',
-                  icon: ShieldAlert,
-                  tone: 'approval',
-                  borderColor: 'var(--sem-approval-line)',
-                  accent: 'text-approval-text',
-                },
-                {
-                  label: 'Completadas',
-                  value: completedActivities,
-                  hint: 'actividades',
-                  icon: CheckCircle2,
-                  tone: 'success',
-                  borderColor: 'var(--sem-success-line)',
-                  accent: 'text-success-text',
-                },
-              ].map((stat) => {
-                const Icon = stat.icon;
-                return (
-                  <GlassPanel
-                    key={stat.label}
-                    className="space-y-1 border p-4"
-                    style={{ borderColor: stat.borderColor }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[10px] font-heading uppercase tracking-[0.14em] text-muted-foreground">
-                        {stat.label}
-                      </p>
-                      <Icon size={14} className={stat.accent} aria-hidden />
-                    </div>
-                    <p className={cn('text-2xl font-heading', stat.value > 0 ? stat.accent : 'text-foreground')}>
-                      {stat.value}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">{stat.hint}</p>
-                  </GlassPanel>
-                );
-              })}
-            </div>
-
-            <div className={cn('grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]', !showOperational && 'hidden')}>
-              <div className="space-y-4">
-                {/* 4. Equipo */}
-                <GlassPanel className="space-y-3 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className={cn(avrilTypography.card, 'text-sm')}>Equipo</h4>
-                    <div className="flex gap-1" role="tablist" aria-label="Vista del equipo">
-                      {(['list', 'map'] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="tab"
-                          aria-selected={teamMode === mode}
-                          onClick={() => setTeamMode(mode)}
-                          className={cn(
-                            'rounded-full border px-2.5 py-1 text-[11px] font-heading transition-colors',
-                            teamMode === mode
-                              ? 'border-brand/40 bg-brand/15 text-brand'
-                              : 'border-border/70 bg-surface/60 text-muted-foreground hover:text-foreground'
-                          )}
-                        >
-                          {mode === 'list' ? 'Lista' : 'Mapa'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {agents.length === 0 ? (
-                    <div className="space-y-2 rounded-xl border border-border/60 bg-surface/40 p-4">
-                      <p className="text-sm text-foreground">Esta sesión todavía no tiene agentes.</p>
-                      <p className="text-xs text-muted-foreground">
-                        La sesión existe y está vacía a propósito. Añade el orquestador y los arneses desde Team.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setView('team')}
-                        className="rounded-full border border-brand/40 bg-brand/15 px-3 py-1.5 font-heading text-xs text-brand hover:bg-brand/25"
-                      >
-                        Ir a Team
-                      </button>
-                    </div>
-                  ) : teamMode === 'list' ? (
-                    <ul className="space-y-1.5">
-                      {agents.map((agent) => {
-                        const current = activityForAgent(agent);
-                        const selected = agent.agentKey === selectedAgentKey;
-                        return (
-                          <li key={agent.agentKey}>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAgentKey(agent.agentKey)}
-                              className={cn(
-                                'flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                                selected ? '' : 'border-white/10 bg-surface/60 hover:border-white/20'
-                              )}
-                              style={
-                                selected
-                                  ? {
-                                      backgroundColor: 'var(--sem-direction-soft)',
-                                      borderColor: 'var(--sem-direction-line)',
-                                    }
-                                  : undefined
-                              }
-                            >
-                              <span className="min-w-0">
-                                <span className="block truncate text-sm font-medium text-foreground">{agent.name}</span>
-                                <span className="block truncate text-[11px] text-muted-foreground">
-                                  {responsibilityOf(agent)}
-                                </span>
-                                {current && (
-                                  <span className="block truncate text-[11px] text-muted-foreground/80">
-                                    Ahora: {current.title || current.activity}
-                                  </span>
-                                )}
-                              </span>
-                              <span
-                                className={cn(
-                                  'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-heading uppercase tracking-wide',
-                                  stateTone(agent.status)
-                                )}
-                              >
-                                {agent.status}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <OfficeWorld2D
-                      agents={agents}
-                      selectedAgentKey={selectedAgentKey}
-                      onSelectAgent={setSelectedAgentKey}
-                    />
-                  )}
-                </GlassPanel>
-
-                {/* 5. Supervisión */}
-                <GlassPanel className="space-y-3 p-4">
-                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Supervisión</h4>
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    <div className="space-y-2">
-                      <p className="text-[10px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
-                        Requiere tu atención
-                      </p>
-                      {proposals.length === 0 && blockedAgents.length === 0 && failedActivities.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">Nada pendiente. Todo en orden.</p>
-                      ) : (
-                        <ul className="space-y-1.5 text-xs">
-                          {proposals.slice(0, 4).map((proposal, index) => (
-                            <li
-                              key={String(proposal._id ?? index)}
-                              className="rounded-lg border border-approval-line bg-approval-soft px-2.5 py-1.5 text-approval-text"
-                            >
-                              Aprobación pendiente · {String(proposal.summary ?? proposal.tool ?? 'acción')}
-                            </li>
-                          ))}
-                          {blockedAgents.map((agent) => (
-                            <li
-                              key={`blocked-${agent.agentKey}`}
-                              className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-danger-text"
-                            >
-                              {agent.name} está bloqueado
-                            </li>
-                          ))}
-                          {failedActivities.slice(0, 3).map((activity) => (
-                            <li
-                              key={activity.activityId}
-                              className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-danger-text"
-                            >
-                              {activity.title || activity.activity} · {activity.status}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openChat()}
-                        className="text-[11px] text-brand hover:underline"
-                      >
-                        Revisar en Chat →
-                      </button>
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="text-[10px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
-                        Actividad reciente
-                      </p>
-                      {recentActivities.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">Sin actividad todavía.</p>
-                      ) : (
-                        <ul className="space-y-1.5">
-                          {recentActivities.slice(0, 5).map((activity) => (
-                            <li
-                              key={activity.activityId}
-                              className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface/40 px-2.5 py-1.5"
-                            >
-                              <span className="min-w-0">
-                                <span className="block truncate text-[11px] text-foreground">
-                                  {activity.title || activity.activity}
-                                </span>
-                                <span className="block truncate font-mono text-[10px] text-muted-foreground">
-                                  {activity.harnessType} · {new Date(activity.createdAt).toLocaleString()}
-                                </span>
-                              </span>
-                              <span
-                                className={cn(
-                                  'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-heading uppercase tracking-wide',
-                                  stateTone(activity.status)
-                                )}
-                              >
-                                {activity.status}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setView('runs')}
-                        className="text-[11px] text-brand hover:underline"
-                      >
-                        Ver Runs →
-                      </button>
-                    </div>
-                  </div>
-                </GlassPanel>
-              </div>
-
-              {/* Inspector contextual */}
-              <div className="min-w-0">
-                <GlassPanel className="space-y-3 p-4">
-                  <h4 className={cn(avrilTypography.card, 'text-sm')}>Inspector</h4>
-                  {!selectedAgent ? (
-                    <p className="text-xs text-muted-foreground">
-                      Selecciona un agente en el equipo para ver su estado, su actividad y abrir su chat.
-                    </p>
-                  ) : (
-                    <>
-                      <div className="space-y-1">
-                        <p className="text-sm font-heading font-semibold text-foreground">{selectedAgent.name}</p>
-                        <p className="text-[11px] text-muted-foreground">{responsibilityOf(selectedAgent)}</p>
-                        <span
-                          className={cn(
-                            'inline-block rounded-full border px-2 py-0.5 text-[10px] font-heading uppercase tracking-wide',
-                            stateTone(selectedAgent.status)
-                          )}
-                        >
-                          {selectedAgent.status}
-                        </span>
-                      </div>
-
-                      <div className="rounded-lg border border-border/60 bg-surface/40 p-2.5">
-                        <p className="text-[10px] font-heading uppercase tracking-[0.12em] text-muted-foreground">
-                          Actividad actual
-                        </p>
-                        {(() => {
-                          const current = activityForAgent(selectedAgent);
-                          if (!current) {
-                            return <p className="text-xs text-muted-foreground">Sin actividad en curso.</p>;
-                          }
-                          return (
-                            <p className="text-xs text-foreground">
-                              {current.title || current.activity} · {current.status}
-                            </p>
-                          );
-                        })()}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => openChat()}
-                        className="w-full rounded-full border border-direction bg-direction px-3 py-1.5 font-heading text-xs font-semibold text-black hover:opacity-90"
-                      >
-                        Abrir chat
-                      </button>
-
-                      <div className="flex flex-wrap gap-2 border-t border-border/50 pt-2">
-                        <button
-                          type="button"
-                          onClick={() => void sendAgentCommand('pause')}
-                          className="rounded-full border border-neutral-line bg-neutral-soft px-2.5 py-1 text-[11px] text-neutral-text hover:bg-surface"
-                        >
-                          Pause
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void sendAgentCommand('kill')}
-                          className="rounded-full border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] text-danger-text hover:opacity-90"
-                        >
-                          Kill
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </GlassPanel>
-              </div>
-            </div>
-            </div>
-            <BlueprintSidebar
-              intention={intentions?.strategic ?? ''}
-              onEditIntention={() => {
-                setEditingIntention(true);
-                document.getElementById('session-intention')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }}
-              onAskOrchestrator={askOrchestrator}
-              sessionId={sessionId}
-              collapsed={blueprintCollapsed}
-              onToggle={toggleBlueprint}
-            />
+            {hasIntention && activeHarnesses.length > 0 ? (
+              <OfficeActivitySelector
+                sessionId={sessionId}
+                activeHarnesses={activeHarnesses}
+                intention={intentions?.strategic ?? ''}
+                onTalkToAvril={() =>
+                  askOrchestrator(
+                    'No veo una actividad recomendada para esta intención. Ayúdame a decidir el siguiente paso sin ejecutar nada.'
+                  )
+                }
+                onReviewResults={(prompt, activityId) =>
+                  askOrchestrator(prompt, { activityId })
+                }
+              />
+            ) : null}
             </div>
           </div>
         )}
@@ -1357,7 +793,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
           <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-2 p-3 md:p-4">
             <div className="flex items-center justify-between gap-2">
               <h4 className={cn(avrilTypography.card, 'text-sm')}>Chat de la sesión</h4>
-              <span className="text-[11px] text-muted-foreground">Orquestador y agentes</span>
+              <span className="text-[11px] text-muted-foreground">Avril y agentes</span>
             </div>
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
@@ -1390,6 +826,8 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 draft={chatDraft}
                 starterPrompt={defaultChatPrompt}
                 onDraftConsumed={() => setChatDraft(null)}
+                conversationContext={conversationContext}
+                onConversationContextConsumed={() => setConversationContext(null)}
                 draftScope={`${session?.organizationId ?? 'org'}:${sessionId}`}
               />
             </div>
@@ -1411,7 +849,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
 
                 {agents.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Todavía no hay agentes. Añade el orquestador y los arneses para constituir el equipo.
+                    Todavía no hay agentes. Añade a Avril y los arneses para constituir el equipo.
                   </p>
                 ) : (
                   <ul className="space-y-2">
@@ -1431,10 +869,9 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                             onClick={() => setSelectedAgentKey(agent.agentKey)}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <p className="truncate text-sm font-medium text-foreground">{agent.name}</p>
+                            <p className="truncate text-sm font-medium text-foreground">{displayAgentName(agent)}</p>
                             <p className="truncate font-mono text-[10px] text-muted-foreground">
-                              {agent.agentKey} · {agent.role || '—'} · {agent.status}
-                              {isOrchestrator ? ' · orquestador' : ''}
+                              {agent.agentKey} · {displayAgentRole(agent)} · {agent.status}
                             </p>
                           </button>
                           {!isOrchestrator && (
@@ -1464,7 +901,14 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               <GlassPanel className="space-y-3 p-4">
                 <h4 className={cn(avrilTypography.card, 'text-sm')}>Quién coordina la sesión</h4>
                 <p className="text-xs text-muted-foreground">
-                  Actual: {session?.orchestratorAgentKey ?? 'Avril (nativo)'}
+                  Actual: {session?.orchestratorAgentKey
+                    ? displayAgentName(
+                        agents.find((agent) => agent.agentKey === session.orchestratorAgentKey) ?? {
+                          agentKey: session.orchestratorAgentKey,
+                          name: session.orchestratorAgentKey,
+                        }
+                      )
+                    : 'Avril'}
                 </p>
                 <button
                   type="button"
@@ -1505,7 +949,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 <GlassPanel className="space-y-2 p-4">
                   <p className="text-[11px] font-heading uppercase tracking-[0.12em] text-muted-foreground">Intención estratégica</p>
                   <p className="text-sm text-foreground">
-                    {intentions.strategic?.trim() || 'Sin definir. Pídesela al orquestador en el chat.'}
+                    {intentions.strategic?.trim() || 'Sin definir. Pídesela a Avril en el chat.'}
                   </p>
                 </GlassPanel>
 

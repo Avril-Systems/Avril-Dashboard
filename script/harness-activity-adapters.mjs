@@ -126,28 +126,53 @@ async function runExtensionInvocation(input, ctx) {
   // Capacidad nativa: se ejecuta con código nuestro, sin servidor MCP externo.
   if (plan.kind === 'native') {
     if (toolId !== 'fetch_url') throw new Error(`native_tool_not_supported:${toolId}`);
+    const requestedUrl = String(input.args?.url ?? '').trim();
     try {
       const fetched = await fetchPublicUrl({
-        url: String(input.args?.url ?? ''),
+        url: requestedUrl,
         maxChars: typeof input.args?.max_length === 'number' ? input.args.max_length : undefined,
       });
+      const internalLinks = fetched.links.filter((link) => link.internal).length;
+      const externalLinks = fetched.links.length - internalLinks;
       return {
+        requestedUrl: fetched.requestedUrl,
+        finalUrl: fetched.finalUrl,
+        status: fetched.status,
         summary: {
           extensionKey: plan.extensionKey ?? null,
           toolId,
+          requestedUrl: fetched.requestedUrl,
+          finalUrl: fetched.finalUrl,
           status: fetched.status,
           bytes: fetched.bytes,
           redirects: fetched.redirects,
           truncated: fetched.truncated,
+          linkCount: fetched.links.length,
+          internalLinks,
+          externalLinks,
+          linkDiscovery: fetched.links.length
+            ? 'Enlaces reales disponibles en `links`.'
+            : 'No se descubrieron enlaces <a>; no inventes rutas.',
         },
+        // Compatibilidad: el item self se conserva. Los enlaces reales van en `links`.
         items: [{ title: fetched.title, url: fetched.finalUrl, description: null }],
+        links: fetched.links,
+        ...(fetched.links.length
+          ? { note: 'Enlaces reales del HTML en `links`; no inventes rutas fuera de ellos.' }
+          : {
+              note: 'No se descubrieron enlaces <a> en el HTML. No inventes rutas; si hace falta, pide otra fuente o un sitemap.',
+            }),
         text: fetched.text,
       };
     } catch (error) {
       if (error instanceof FetchBlockedError) {
-        throw new Error(`fetch_blocked:${error.code}:${error.message}`);
+        throw new Error(
+          `fetch_blocked:${error.code}:${error.message} [requestedUrl=${error.requestedUrl ?? requestedUrl} finalUrl=${error.finalUrl ?? requestedUrl} status=${error.status ?? 'n/a'}]`,
+        );
       }
-      throw error;
+      throw new Error(
+        `fetch_failed:${error instanceof Error ? error.message : String(error)} [requestedUrl=${requestedUrl}]`,
+      );
     }
   }
 

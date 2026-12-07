@@ -44,15 +44,29 @@ const agentSnapshot = (agent: {
   meta: agent.meta ?? null,
 });
 
+const contextResetAt = (chat: any): string | null =>
+  typeof chat?.contextResetAt === 'string' && chat.contextResetAt ? chat.contextResetAt : null;
+
+const summaryIsCurrent = (chat: any): boolean => {
+  const resetAt = contextResetAt(chat);
+  if (!resetAt) return true;
+  return typeof chat?.summaryUpdatedAt === 'string' && chat.summaryUpdatedAt > resetAt;
+};
+
 /** Memoria acumulativa del chat (resumen + cursor). Vive en la fila del chat. */
-const chatMemorySnapshot = (chat: any) => ({
-  summary: typeof chat.summary === 'string' && chat.summary.trim() ? chat.summary : null,
-  summaryUpdatedAt: chat.summaryUpdatedAt ?? null,
-  summaryCursor: chat.summaryCursor ?? null,
-  summaryCursorAt: chat.summaryCursorAt ?? null,
-  summaryMessageCount: chat.summaryMessageCount ?? 0,
-  summaryTokens: chat.summaryTokens ?? 0,
-});
+const chatMemorySnapshot = (chat: any) => {
+  const current = summaryIsCurrent(chat);
+  const resetAt = contextResetAt(chat);
+  return {
+    contextResetAt: resetAt,
+    summary: current && typeof chat.summary === 'string' && chat.summary.trim() ? chat.summary : null,
+    summaryUpdatedAt: current ? chat.summaryUpdatedAt ?? null : null,
+    summaryCursor: current ? chat.summaryCursor ?? null : null,
+    summaryCursorAt: current ? chat.summaryCursorAt ?? null : null,
+    summaryMessageCount: current ? chat.summaryMessageCount ?? 0 : 0,
+    summaryTokens: current ? chat.summaryTokens ?? 0 : 0,
+  };
+};
 
 /** Chat humano 1:1 del agente (ignora chats operativos de runs). */
 async function findHumanAgentChat(ctx: any, sessionId: any, agentKey: string) {
@@ -148,6 +162,117 @@ export const getOrCreateAgentChatServer = mutation({
     });
 
     return { chatId, agent: agentSnapshot(agent), ...chatMemorySnapshot({}) };
+  },
+});
+
+/**
+ * Reinicia únicamente el contexto conversacional del chat humano de un agente.
+ *
+ * No borra mensajes, resúmenes ni checkpoints: fija `contextResetAt` y los
+ * lectores excluyen todo lo anterior. Si hay un turno con checkpoint `running`,
+ * no reinicia (la UI debe esperar o detenerlo con el mecanismo existente).
+ */
+export const resetAgentChatContextServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeKey(args.agentKey, 'agentKey');
+    const session = requireEntity(await ctx.db.get(args.sessionId), 'Orchestration session');
+
+    const agent = await ctx.db
+      .query('orchestrationAgents')
+      .withIndex('by_session_agentKey', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', args.agentKey))
+      .first();
+    if (!agent) throw new Error('Unknown agent for this session.');
+
+    const chat = await findHumanAgentChat(ctx, args.sessionId, args.agentKey);
+    if (!chat) {
+      const now = new Date().toISOString();
+      const title = `${agent.name}${agent.role ? ` · ${agent.role}` : ''}`.slice(0, 120);
+      const chatId = await ctx.db.insert('chats', {
+        organizationId: session.organizationId,
+        title: title || agent.agentKey,
+        kind: 'agent',
+        orchestrationSessionId: args.sessionId,
+        agentKey: agent.agentKey,
+        contextResetAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { ok: true as const, chatId, resetAt: now };
+    }
+
+    const resetAt = contextResetAt(chat);
+    const latestCheckpoint = await ctx.db
+      .query('agentCheckpoints')
+      .withIndex('by_chat_createdAt', (q) => q.eq('chatId', chat._id))
+      .order('desc')
+      .take(1);
+    const latest = latestCheckpoint[0];
+    if (latest?.status === 'running' && (!resetAt || latest.createdAt > resetAt)) {
+      return { ok: false as const, reason: 'turn_running' as const };
+    }
+
+    const now = new Date().toISOString();
+    await ctx.db.patch(chat._id, {
+      contextResetAt: now,
+      updatedAt: now,
+    });
+    return { ok: true as const, chatId: chat._id, resetAt: now };
+  },
+});
+
+/**
+ * Deshace el último reinicio del contexto del chat humano del agente.
+ *
+ * Solo retira `contextResetAt`; mensajes, resúmenes, checkpoints y propuestas
+ * siguen intactos. No se permite si hay un turno running después del reinicio.
+ */
+export const restoreAgentChatContextServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeKey(args.agentKey, 'agentKey');
+    requireEntity(await ctx.db.get(args.sessionId), 'Orchestration session');
+
+    const agent = await ctx.db
+      .query('orchestrationAgents')
+      .withIndex('by_session_agentKey', (q) => q.eq('sessionId', args.sessionId).eq('agentKey', args.agentKey))
+      .first();
+    if (!agent) throw new Error('Unknown agent for this session.');
+
+    const chat = await findHumanAgentChat(ctx, args.sessionId, args.agentKey);
+    if (!chat) return { ok: false as const, reason: 'chat_not_found' as const };
+
+    const resetAt = contextResetAt(chat);
+    if (!resetAt) {
+      return { ok: true as const, chatId: chat._id, restoredAt: new Date().toISOString() };
+    }
+
+    const latestCheckpoint = await ctx.db
+      .query('agentCheckpoints')
+      .withIndex('by_chat_createdAt', (q) => q.eq('chatId', chat._id))
+      .order('desc')
+      .take(1);
+    const latest = latestCheckpoint[0];
+    if (latest?.status === 'running' && latest.createdAt > resetAt) {
+      return { ok: false as const, reason: 'turn_running' as const };
+    }
+
+    const now = new Date().toISOString();
+    await ctx.db.patch(chat._id, {
+      contextResetAt: undefined,
+      updatedAt: now,
+    });
+    return { ok: true as const, chatId: chat._id, restoredAt: now };
   },
 });
 
@@ -372,12 +497,17 @@ export const listAgentToolCallsServer = query({
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
-    requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    const chat = requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    const resetAt = contextResetAt(chat);
 
     const take = Math.max(1, Math.min(args.limit ?? 20, 50));
     const rows = await ctx.db
       .query('agentToolCalls')
-      .withIndex('by_chat', (q) => q.eq('chatId', args.chatId))
+      .withIndex('by_chat_createdAt', (q) =>
+        resetAt
+          ? q.eq('chatId', args.chatId).gt('createdAt', resetAt)
+          : q.eq('chatId', args.chatId)
+      )
       .order('desc')
       .take(take);
 
@@ -646,19 +776,22 @@ export const listAgentToolProposalsServer = query({
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
-    requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    const chat = requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    const resetAt = contextResetAt(chat);
 
     const take = Math.max(1, Math.min(args.limit ?? 20, 50));
     const rows = await ctx.db
       .query('agentToolProposals')
       .withIndex('by_chat', (q) => q.eq('chatId', args.chatId))
       .order('desc')
-      .take(take);
+      .take(Math.max(take, 100));
 
     const now = Date.now();
     return rows
+      .filter((row) => !resetAt || row.createdAt > resetAt)
       .filter((row) => (args.status ? row.status === args.status : true))
       .filter((row) => (row.status !== 'pending' || row.expiresAt > now))
+      .slice(0, take)
       .map(proposalPublic);
   },
 });

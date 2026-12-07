@@ -104,6 +104,8 @@ export type ActivityDef = {
   origin: 'original' | 'additional';
   sourceUrl?: string;
   inputFields: InputField[];
+  /** Si el servidor exige una misión explícita para encolar esta actividad. */
+  requiresMission?: boolean;
 };
 
 export type HarnessDef = {
@@ -204,6 +206,7 @@ export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
       {
         key: 'discover_prospects',
         label: 'Descubrir prospectos (general)',
+        requiresMission: true,
         description:
           'Busca personas u organizaciones con una capacidad de búsqueda habilitada, verifica evidencia pública y persiste hasta N candidatos nuevos en una colección de Avril Data. No contacta a nadie.',
         defaultTitle: 'Descubrimiento de prospectos',
