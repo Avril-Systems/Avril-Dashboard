@@ -3,7 +3,7 @@
 **SDD:** `docs/SDD_AVRIL_OPERATIONAL_CONSOLIDATION.md`  
 **Rama:** `feat/operational-simplification`  
 **Baseline inicial:** `f009006` (SDD recuperado de `origin` en `cdd89ac`)  
-**Última actualización:** 2026-12-07
+**Última actualización:** 2026-12-07 · S1–S4 implementados, validación integral pendiente
 
 > Registro breve de implementación. No es una transcripción del chat. La
 > validación integral sigue pendiente de revisión humana del flujo en localhost.
@@ -15,7 +15,51 @@
 | S1 — Estado de sesión, consultas y atribución | Implementado · checks focalizados OK | `d0dd759` | `node --test script/operational-consolidation-check.mjs` (10/10), parse check de archivos tocados, `git diff --check` |
 | S2 — Team limpio y operación directa | Implementado · checks focalizados OK | `838fef1` | `node --test script/operational-consolidation-check.mjs` (16/16), parse check de archivos tocados, `git diff --check` |
 | S3 — Runs y trazabilidad real | Implementado · checks focalizados OK | `e0b0e46` | `node --test script/operational-consolidation-check.mjs` (19/19), parse check de archivos tocados, `git diff --check` |
-| S4 — Misiones, presupuesto y artefactos | Pendiente | — | — |
+| S4 — Misiones, presupuesto y artefactos | Implementado · checks focalizados OK | `540fe38` | `node --test script/operational-consolidation-check.mjs` (27/27), parse check de archivos tocados, `git diff --check` |
+
+## S4 — Misiones, presupuesto y artefactos
+
+**Implementado**
+
+- `getLatestAgentMissionServer` + `getLatestAgentMission`: una continuación
+  vinculada ve la última misión aunque esté exhausted/paused/cancelled.
+- `missionGuard` decide antes de proveedor/worker: misión no activa, sin saldo
+  o inexistente bloquea con mensaje que apunta a **Office (Misiones)** y no
+  crea/amplía nada. Conversación y delegación con reserva propia conservan su
+  camino.
+- Continuaciones tras aprobación sólo se consideran vinculadas a misión cuando
+  la acción confirmada es operativa (`assign_activity`, `propose_mission`,
+  `delegate_to_agent`, `invoke_extension`).
+- `assignHarnessActivity` valida la misión antes de encolar; `reserveAgentMission…`
+  usa la misma regla pura `decideMissionReservation` (consumo + reservas vivas),
+  sin doble reserva en carreras serializadas por Convex.
+- El texto de bloqueo dice Office (Misiones), no Team.
+- `resolveCheckpointArtifactRef`: sólo anuncia artefacto cuando hay
+  `agentToolCallId` + `artifactRef`; un storageId antiguo no se presenta como
+  referencia válida de `read_artifact`.
+- `artifactReferenceIssue` centraliza el aislamiento chat/sesión/agente y la
+  ausencia de storage; `getToolArtifactRefServer` la aplica.
+- `isDuplicateToolSignature`/`toolCallSignature` conservan el guard de tools
+  repetidas sin reejecutar; un error de `read_artifact` sigue siendo tratable.
+
+**Pruebas ejecutadas**
+
+- `node --test script/operational-consolidation-check.mjs` → 27/27 PASS
+  (S1 10 + S2 6 + S3 3 + S4 8: bloqueo por estado/saldo, mensaje Office,
+  lookup explícito/última/activa, reservas concurrentes, pausada sin reserva,
+  aislamiento de artefacto, checkpoint legacy y guard de duplicados).
+- Parse/syntax check con `typescript.transpileModule` → OK.
+- `git diff --check` → OK.
+
+**Pendientes / notas**
+
+- `getLatestAgentMissionServer` es una función Convex nueva: para probar en
+  localhost hay que sincronizar el deployment dev (`npx convex dev`) o el
+  backend responderá que la función no existe.
+- No se ejecutó typecheck global, build, suite completa, E2E ni ninguna
+  inferencia con gasto real.
+- Queda pendiente la revisión humana del flujo Office → Team → Tasks → Data →
+  Runs y, sólo después de su aprobación, la validación integral de §5.2.
 
 ## S3 — Runs y trazabilidad real
 
