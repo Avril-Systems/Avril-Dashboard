@@ -177,3 +177,10 @@
 - La validación de índices contra un deployment dev queda para la validación
   integral; no se hizo push ni migración.
 - `docs/P2_AVRIL_WORKFLOWS.md` permanece sin trackear y fuera de los commits.
+
+## Ajustes de cierre
+
+- `1564008` — tipado del arnés del agente en el preflight de Team.
+- `fffa6a8` — coordinador configurado visible en el organigrama; resultado
+  completo de Team cargado bajo demanda; un agente en error no inicia
+  actividades nuevas, sin ocultarlo del equipo.
