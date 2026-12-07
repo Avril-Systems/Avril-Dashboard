@@ -13,6 +13,8 @@ export default defineSchema({
     createdAt: v.string(),
     /** Company Blueprint único del workspace (I03). */
     blueprintId: v.optional(v.id('workspaceBlueprints')),
+    /** Danger Zone: el workspace está en proceso de borrado; bloquea nuevas ejecuciones. */
+    deletingAt: v.optional(v.string()),
   }).index('by_slug', ['slug']),
   /**
    * Nonces de login SIWE (F1): uno vigente por address, de un solo uso.
@@ -63,6 +65,8 @@ export default defineSchema({
     orchestratorAgentKey: v.optional(v.string()),
     /** Propósito declarado al crear la sesión desde cero (opcional). */
     purpose: v.optional(v.string()),
+    /** Danger Zone: la sesión está en proceso de borrado; bloquea nuevas ejecuciones. */
+    deletingAt: v.optional(v.string()),
     status: v.union(
       v.literal('queued'),
       v.literal('spawning'),

@@ -11,8 +11,9 @@
 
 import { mutation } from './_generated/server';
 import { v } from 'convex/values';
-import { atLeast, resolveActorRole } from './lib/extensionAccess';
+import { atLeast, requireOrgRole, resolveActorRole } from './lib/extensionAccess';
 import { ensureWebFetchCapability } from './lib/onboarding';
+import { deleteSessionCascade } from './lib/workspaceCleanup';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 
@@ -40,6 +41,10 @@ export const createSessionFromScratchServer = mutation({
     const role = await resolveActorRole(ctx, args.organizationId, address);
     if (!role) throw new Error('not_a_member');
     if (!atLeast(role, 'operator')) throw new Error('insufficient_role');
+
+    const organization = await ctx.db.get(args.organizationId);
+    if (!organization) throw new Error('organization_not_found');
+    if (organization.deletingAt) throw new Error('organization_deleting');
 
     const name = args.name.trim().slice(0, 80);
     if (name.length < 2) throw new Error('invalid_session_name');
@@ -99,5 +104,47 @@ export const createSessionFromScratchServer = mutation({
     );
 
     return { sessionId, chatId, orchestratorAgentKey: 'swarm-strategy' };
+  },
+});
+
+/**
+ * Danger Zone — borra una sesión y su trabajo asociado.
+ * Solo owner/admin del workspace; la organización se revalida en servidor.
+ */
+export const deleteSessionServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    actorAddress: v.string(),
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'admin');
+
+    const session = await ctx.db.get(args.sessionId);
+    if (!session || String(session.organizationId) !== String(args.organizationId)) {
+      throw new Error('session_not_found');
+    }
+
+    // Defensa en profundidad: el endpoint ya espera, pero una carrera no debe
+    // permitir borrar mientras queda trabajo pendiente/en ejecución.
+    const activities = await ctx.db
+      .query('harnessActivities')
+      .withIndex('by_session_createdAt', (q) => q.eq('sessionId', args.sessionId))
+      .collect();
+    if (activities.some((row) => row.status === 'queued' || row.status === 'running')) {
+      throw new Error('active_work');
+    }
+    const delegations = await ctx.db
+      .query('agentDelegations')
+      .withIndex('by_session_createdAt', (q) => q.eq('sessionId', args.sessionId))
+      .collect();
+    if (delegations.some((row) => row.status === 'queued' || row.status === 'running')) {
+      throw new Error('active_work');
+    }
+
+    const counts = await deleteSessionCascade(ctx, args.sessionId, args.organizationId);
+    return { ok: true, sessionId: String(args.sessionId), counts };
   },
 });

@@ -8,6 +8,7 @@
 import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireOrgRole } from './lib/extensionAccess';
+import { deleteWorkspaceCascade } from './lib/workspaceCleanup';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -212,5 +213,91 @@ export const listOrganizationMembersServer = query({
       });
     }
     return rows;
+  },
+});
+
+/** Renombra el workspace. El slug se mantiene estable. */
+export const updateOrganizationServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    address: v.string(),
+    organizationId: v.id('organizations'),
+    name: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const address = normalizeAddress(args.address);
+    await requireOrgRole(ctx, args.organizationId, address, 'admin');
+
+    const name = args.name.trim().slice(0, 80);
+    if (name.length < 2) throw new Error('invalid_organization_name');
+
+    await ctx.db.patch(args.organizationId, { name });
+    return { ok: true, organizationId: String(args.organizationId), name };
+  },
+});
+
+/**
+ * Danger Zone — borra el workspace completo.
+ * Solo el owner puede hacerlo y debe confirmar el nombre exacto en servidor.
+ */
+export const deleteOrganizationServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    address: v.string(),
+    organizationId: v.id('organizations'),
+    confirmName: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const address = normalizeAddress(args.address);
+    await requireOrgRole(ctx, args.organizationId, address, 'owner');
+
+    const organization = await ctx.db.get(args.organizationId);
+    if (!organization) throw new Error('organization_not_found');
+
+    if (args.confirmName.trim() !== String(organization.name ?? '').trim()) {
+      throw new Error('confirmation_mismatch');
+    }
+
+    // Defensa en profundidad: no borrar el workspace con trabajo vivo.
+    const activities = await ctx.db
+      .query('harnessActivities')
+      .filter((q) => q.eq(q.field('organizationId'), args.organizationId))
+      .collect();
+    if (activities.some((row) => row.status === 'queued' || row.status === 'running')) {
+      throw new Error('active_work');
+    }
+    const delegations = await ctx.db
+      .query('agentDelegations')
+      .filter((q) => q.eq(q.field('organizationId'), args.organizationId))
+      .collect();
+    if (delegations.some((row) => row.status === 'queued' || row.status === 'running')) {
+      throw new Error('active_work');
+    }
+
+    const sessions = await ctx.db
+      .query('orchestrationSessions')
+      .withIndex('by_org_updatedAt', (q) => q.eq('organizationId', args.organizationId))
+      .collect();
+    for (const session of sessions) {
+      const sessionActivities = await ctx.db
+        .query('harnessActivities')
+        .withIndex('by_session_createdAt', (q) => q.eq('sessionId', session._id))
+        .collect();
+      if (sessionActivities.some((row) => row.status === 'queued' || row.status === 'running')) {
+        throw new Error('active_work');
+      }
+      const sessionDelegations = await ctx.db
+        .query('agentDelegations')
+        .withIndex('by_session_createdAt', (q) => q.eq('sessionId', session._id))
+        .collect();
+      if (sessionDelegations.some((row) => row.status === 'queued' || row.status === 'running')) {
+        throw new Error('active_work');
+      }
+    }
+
+    const counts = await deleteWorkspaceCascade(ctx, args.organizationId);
+    return { ok: true, organizationId: String(args.organizationId), counts };
   },
 });

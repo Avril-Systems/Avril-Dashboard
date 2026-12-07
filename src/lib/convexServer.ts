@@ -1170,6 +1170,22 @@ export async function createSessionFromScratch(input: {
   })) as { sessionId: string; chatId: string };
 }
 
+/** Danger Zone: borra una sesión y su trabajo asociado (owner/admin). */
+export async function deleteSession(input: {
+  organizationId: string;
+  sessionId: string;
+  actorAddress: string;
+}): Promise<{ ok: true; sessionId: string; counts: Record<string, number> }> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return (await (client as any).mutation('sessions:deleteSessionServer', {
+    serverSecret,
+    organizationId: input.organizationId,
+    sessionId: input.sessionId,
+    actorAddress: input.actorAddress,
+  })) as { ok: true; sessionId: string; counts: Record<string, number> };
+}
+
 /** Registra el orquestador nativo o un arnés en una sesión (Flujo 04). */
 export async function addNativeAgent(input: {
   sessionId: string;

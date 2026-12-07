@@ -480,6 +480,10 @@ export const ingestEvent = mutation({
     ),
     payload: v.any(),
     idempotencyKey: v.string(),
+    /** Validación opcional de pertenencia para eventos emitidos por el worker. */
+    organizationId: v.optional(v.id('organizations')),
+    sessionId: v.optional(v.id('orchestrationSessions')),
+    activityId: v.optional(v.string()),
 
     // Trazabilidad de código y DeepSeek
     repository: v.optional(v.string()),
@@ -496,6 +500,40 @@ export const ingestEvent = mutation({
   handler: async (ctx, args) => {
     // 1. Denegar acceso anónimo o secreto inválido
     requireServerSecret(args.serverSecret);
+
+    /**
+     * Los eventos emitidos por el worker traen la organización/sesión/actividad.
+     * Se valida que sigan existiendo y que pertenezcan al mismo ámbito antes de
+     * persistir. Los eventos externos/legacy sin estos campos conservan su
+     * comportamiento para no romper integraciones ambiguas.
+     */
+    if (args.organizationId) {
+      const organization = await ctx.db.get(args.organizationId);
+      if (!organization) throw new Error('organization_not_found');
+    }
+    if (args.sessionId) {
+      const session = await ctx.db.get(args.sessionId);
+      if (!session) throw new Error('session_not_found');
+      if (args.organizationId && String(session.organizationId) !== String(args.organizationId)) {
+        throw new Error('session_org_mismatch');
+      }
+    }
+    if (args.activityId) {
+      const activity = await ctx.db
+        .query('harnessActivities')
+        .withIndex('by_tenant_activity', (q) =>
+          q.eq('tenantId', args.tenantId).eq('activityId', args.activityId as string)
+        )
+        .first();
+      if (!activity) throw new Error('activity_not_found');
+      if (activity.status === 'cancelled') throw new Error('activity_cancelled');
+      if (args.organizationId && String(activity.organizationId ?? '') !== String(args.organizationId)) {
+        throw new Error('activity_org_mismatch');
+      }
+      if (args.sessionId && String(activity.sessionId ?? '') !== String(args.sessionId)) {
+        throw new Error('activity_session_mismatch');
+      }
+    }
 
     if (args.eventType === "tool.call.completed") {
   const requiredFields = [
@@ -532,8 +570,14 @@ export const ingestEvent = mutation({
       };
     }
 
-    // 3. Extraemos serverSecret para NO persistirlo nunca en la base de datos
-    const { serverSecret: _secret, ...eventData } = args;
+    // 3. Extraemos serverSecret y los campos de validación para NO persistirlos como eventos
+    const {
+      serverSecret: _secret,
+      organizationId: _organizationId,
+      sessionId: _sessionId,
+      activityId: _activityId,
+      ...eventData
+    } = args;
     const timestamp = Date.now();
 
     const eventId = await ctx.db.insert("orchestratorEvents", {
@@ -923,6 +967,20 @@ export const assignHarnessActivity = mutation({
       throw new Error("Arnés o actividad no válidos.");
     }
 
+    if (args.organizationId) {
+      const organization = await ctx.db.get(args.organizationId);
+      if (!organization) throw new Error('organization_not_found');
+      if (organization.deletingAt) throw new Error('organization_deleting');
+    }
+    if (args.sessionId) {
+      const session = await ctx.db.get(args.sessionId);
+      if (!session) throw new Error('session_not_found');
+      if (args.organizationId && String(session.organizationId) !== String(args.organizationId)) {
+        throw new Error('session_org_mismatch');
+      }
+      if (session.deletingAt) throw new Error('session_deleting');
+    }
+
     if (args.taskId) {
       const task = await ctx.db.get(args.taskId);
       if (!task) throw new Error('Tarea no encontrada.');
@@ -1056,6 +1114,35 @@ export const claimNextHarnessActivity = mutation({
       .order("asc")
       .first();
     if (!next || next.status !== "queued") return null;
+
+    /**
+     * Danger Zone: una actividad en cola no debe empezar si su sesión/workspace
+     * entró en eliminación. Se cancela aquí para cerrar la carrera entre el
+     * barrido de cancelación y el claim del worker.
+     */
+    if (next.sessionId || next.organizationId) {
+      const session = next.sessionId ? await ctx.db.get(next.sessionId) : null;
+      const organization = next.organizationId
+        ? await ctx.db.get(next.organizationId)
+        : session
+          ? await ctx.db.get(session.organizationId)
+          : null;
+      const mismatch =
+        session && organization
+          ? String(session.organizationId) !== String(organization._id)
+          : false;
+      if (
+        (next.sessionId && !session) ||
+        !organization ||
+        mismatch ||
+        session?.deletingAt ||
+        organization.deletingAt
+      ) {
+        const nowIso = new Date().toISOString();
+        await ctx.db.patch(next._id, { status: "cancelled", updatedAt: nowIso, finishedAt: nowIso });
+        return null;
+      }
+    }
 
     const now = Date.now();
     const nowIso = new Date(now).toISOString();

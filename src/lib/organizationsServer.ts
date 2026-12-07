@@ -77,3 +77,33 @@ export async function listOrganizationMembers(address: string, organizationId: s
     organizationId,
   })) as Array<{ userId: string; role: OrgRole; walletAddress: string | null; email: string | null }>;
 }
+
+/** Renombra el workspace (admin/owner). */
+export async function updateOrganization(input: {
+  address: string;
+  organizationId: string;
+  name: string;
+}) {
+  const { serverSecret } = config();
+  return (await (client() as any).mutation('organizations:updateOrganizationServer', {
+    serverSecret,
+    address: input.address,
+    organizationId: input.organizationId,
+    name: input.name,
+  })) as { ok: true; organizationId: string; name: string };
+}
+
+/** Danger Zone: borra el workspace completo (owner, confirmando el nombre). */
+export async function deleteOrganization(input: {
+  address: string;
+  organizationId: string;
+  confirmName: string;
+}) {
+  const { serverSecret } = config();
+  return (await (client() as any).mutation('organizations:deleteOrganizationServer', {
+    serverSecret,
+    address: input.address,
+    organizationId: input.organizationId,
+    confirmName: input.confirmName,
+  })) as { ok: true; organizationId: string; counts: Record<string, number> };
+}

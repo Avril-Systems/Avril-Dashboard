@@ -6,6 +6,7 @@ import { ArrowLeft, Database, Home, Menu } from 'lucide-react';
 import { useWaaP } from './WaaPProvider';
 import ThemePillarToggle from './ThemePillarToggle';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
+import { useActiveWorkspace } from '@/src/hooks/useActiveWorkspace';
 import { cn } from '@/lib/utils';
 
 const TITLES: Record<string, string> = {
@@ -37,9 +38,12 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
     'Avril Dashboard';
   const { address, logout } = useWaaP();
   const router = useRouter();
+  const workspace = useActiveWorkspace();
   const [copied, setCopied] = useState(false);
   const isHome = pathname === '/home' || pathname === '/';
   const isOffice = pathname === '/agents/office' || pathname.startsWith('/agents/office/');
+  const showDataLink =
+    pathname !== '/data' && !workspace.loading && Boolean(workspace.activeOrganizationId);
 
   const handleCopy = async () => {
     if (!address) return;
@@ -96,7 +100,7 @@ export default function Topbar({ menuOpen, onMenuToggle }: TopbarProps) {
         ) : null}
         <h1 className="font-heading text-base font-semibold text-foreground">{title}</h1>
         <WorkspaceSwitcher />
-        {pathname !== '/data' ? (
+        {showDataLink ? (
           <Link
             href="/data"
             className={cn(

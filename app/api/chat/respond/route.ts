@@ -170,6 +170,8 @@ type ApiErrorCode =
   | 'BAD_REQUEST'
   | 'CONFIG_ERROR'
   | 'CHAT_NOT_FOUND'
+  | 'SESSION_NOT_FOUND'
+  | 'SESSION_DELETING'
   | 'AGENT_NOT_FOUND'
   | 'AGENT_NOT_AUTHORIZED'
   | 'AGENT_CHAT_FAILED'
@@ -1238,15 +1240,34 @@ export async function POST(req: Request): Promise<NextResponse> {
       let sessionOrchestratorKey: string | null = null;
       try {
         const sessionRecord = await getOrchestrationSession({ sessionId: agentSessionId });
+        if (!sessionRecord) {
+          return errorResponse(
+            404,
+            'SESSION_NOT_FOUND',
+            'La sesión ya no existe; el turno no puede continuar.'
+          );
+        }
         const sessionOrganizationId = String(
           (sessionRecord as { organizationId?: unknown } | null)?.organizationId ?? ''
         );
-        if (sessionOrganizationId && sessionOrganizationId !== org.organizationId) {
+        if (sessionOrganizationId !== org.organizationId) {
           return errorResponse(403, 'AGENT_NOT_AUTHORIZED', 'La sesión no pertenece al workspace activo.');
         }
+        if ((sessionRecord as { deletingAt?: unknown } | null)?.deletingAt) {
+          return errorResponse(
+            409,
+            'SESSION_DELETING',
+            'La sesión está en proceso de eliminación; no se inician nuevos turnos.'
+          );
+        }
         sessionOrchestratorKey = (sessionRecord as { orchestratorAgentKey?: string } | null)?.orchestratorAgentKey ?? null;
-      } catch {
-        sessionOrchestratorKey = null;
+      } catch (error) {
+        return errorResponse(
+          502,
+          'CONVEX_ERROR',
+          'No se pudo validar la sesión activa; el turno no continúa.',
+          { details: error instanceof Error ? error.message : String(error) }
+        );
       }
 
       const identity = resolveAgentIdentity(

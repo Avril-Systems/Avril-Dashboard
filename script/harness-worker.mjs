@@ -548,6 +548,9 @@ async function emitProspectEvents(activity, result) {
         payload: { ...prospect, runId: activity.runId, activityId: activity.activityId, isMock: false },
         idempotencyKey: `prospecto_${activity.activityId}_${prospect.handle}`,
         humanApprovalRequired: false,
+        activityId: activity.activityId,
+        ...(activity.organizationId ? { organizationId: activity.organizationId } : {}),
+        ...(activity.sessionId ? { sessionId: activity.sessionId } : {}),
       });
     } catch (err) {
       log('prospecting', `no se pudo emitir prospecto.verificado de @${prospect.handle}: ${sanitizeError(err)}`, activity.activityId);

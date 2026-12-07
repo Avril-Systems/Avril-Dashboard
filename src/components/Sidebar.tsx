@@ -16,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import GlassIcons, { type GlassIconItem } from '@/components/ui/glass-icons';
+import { useActiveWorkspace } from '@/src/hooks/useActiveWorkspace';
 
 const NAV_BASE: Array<{
   href: string;
@@ -52,6 +53,7 @@ type NavDrawerProps = {
 /** Full-screen overlay with glass icon grid centered on the page (hamburger). */
 export default function NavDrawer({ open, onClose }: NavDrawerProps) {
   const pathname = usePathname();
+  const workspace = useActiveWorkspace();
 
   useEffect(() => {
     if (!open) return;
@@ -62,7 +64,9 @@ export default function NavDrawer({ open, onClose }: NavDrawerProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const items: GlassIconItem[] = NAV_BASE.map((item) => ({
+  const items: GlassIconItem[] = NAV_BASE.filter(
+    (item) => item.href !== '/data' || (!workspace.loading && Boolean(workspace.activeOrganizationId))
+  ).map((item) => ({
     href: item.href,
     label: item.label,
     color: item.color,

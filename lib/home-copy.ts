@@ -11,12 +11,14 @@ export const homeCopy = {
   en: {
     eyebrow: 'Home',
     workspaceTitle: 'Workspace',
-    workspaceSubtitle: 'Sessions, connected agents and the harness library.',
+    workspaceSubtitle: 'Sessions, agents, harnesses, blueprints, data and workspace settings.',
     tabs: {
       organizations: 'Sessions',
       agents: 'Agents',
       harnesses: 'Harnesses',
       blueprint: 'Blueprint',
+      data: 'Data',
+      settings: 'Settings',
     },
     common: {
       loading: 'Loading…',
@@ -191,12 +193,14 @@ export const homeCopy = {
   es: {
     eyebrow: 'Inicio',
     workspaceTitle: 'Espacio de trabajo',
-    workspaceSubtitle: 'Sesiones, agentes conectados y la librería de arneses.',
+    workspaceSubtitle: 'Sesiones, agentes, arneses, blueprints, datos y ajustes del workspace.',
     tabs: {
       organizations: 'Sesiones',
       agents: 'Agentes',
       harnesses: 'Arneses',
       blueprint: 'Blueprint',
+      data: 'Datos',
+      settings: 'Ajustes',
     },
     common: {
       loading: 'Cargando…',

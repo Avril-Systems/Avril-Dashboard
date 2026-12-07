@@ -78,6 +78,9 @@ export const createAgentDelegationServer = mutation({
     const session = await ctx.db.get(args.sessionId);
     if (!session) throw new Error('session_not_found');
     if (String(session.organizationId) !== String(args.organizationId)) throw new Error('session_org_mismatch');
+    const organization = await ctx.db.get(args.organizationId);
+    if (!organization) throw new Error('organization_not_found');
+    if (organization.deletingAt || session.deletingAt) throw new Error('deletion_pending');
 
     const parent = await ctx.db
       .query('orchestrationAgents')

@@ -1,5 +1,6 @@
 import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
+import { requireEntity } from './lib/authz';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 
@@ -63,6 +64,25 @@ export const createAgentCheckpointServer = mutation({
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
+
+    /**
+     * Un checkpoint solo puede pertenecer a un workspace/sesión/chat vivos.
+     * Esto cierra la ventana en la que un turno ya iniciado intenta escribir
+     * después de que el workspace o la sesión fueron eliminados.
+     */
+    const organization = requireEntity(await ctx.db.get(args.organizationId), 'Organization');
+    const session = requireEntity(await ctx.db.get(args.sessionId), 'Orchestration session');
+    const chat = requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    if (String(session.organizationId) !== String(organization._id)) {
+      throw new Error('checkpoint_org_mismatch');
+    }
+    if (String(chat.orchestrationSessionId ?? '') !== String(args.sessionId)) {
+      throw new Error('checkpoint_session_mismatch');
+    }
+    if (chat.organizationId && String(chat.organizationId) !== String(organization._id)) {
+      throw new Error('checkpoint_chat_org_mismatch');
+    }
+
     const now = new Date().toISOString();
     return await ctx.db.insert('agentCheckpoints', {
       organizationId: args.organizationId,

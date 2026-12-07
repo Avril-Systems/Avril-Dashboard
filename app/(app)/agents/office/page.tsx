@@ -13,6 +13,7 @@ import AgentDelegationsPanel from '@/src/components/office/AgentDelegationsPanel
 import AgentMissionsPanel from '@/src/components/office/AgentMissionsPanel';
 import BlueprintSidebar from '@/src/components/office/BlueprintSidebar';
 import BlueprintWorkspace from '@/src/components/blueprint/BlueprintWorkspace';
+import DataWorkspace from '@/src/components/data/DataWorkspace';
 import TeamSetupCard from '@/src/components/office/TeamSetupCard';
 import OperationPrepCard from '@/src/components/office/OperationPrepCard';
 import AddAgentDialog from '@/src/components/office/AddAgentDialog';
@@ -339,7 +340,7 @@ function OfficeEmptyState({
     </div>
   );
 }
-type OfficeView = 'office' | 'chat' | 'team' | 'intentions' | 'blueprint' | 'tasks' | 'runs';
+type OfficeView = 'office' | 'chat' | 'team' | 'intentions' | 'blueprint' | 'data' | 'tasks' | 'runs';
 
 const OFFICE_VIEWS: Array<{ id: OfficeView; label: string }> = [
   { id: 'office', label: 'Office' },
@@ -347,6 +348,7 @@ const OFFICE_VIEWS: Array<{ id: OfficeView; label: string }> = [
   { id: 'team', label: 'Team' },
   { id: 'intentions', label: 'Intentions' },
   { id: 'blueprint', label: 'Blueprint' },
+  { id: 'data', label: 'Data' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'runs', label: 'Runs' },
 ];
@@ -762,18 +764,6 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href="/blueprint"
-              className="rounded-full border border-border/70 bg-surface/60 px-3 py-1.5 font-heading text-xs text-muted-foreground transition-colors hover:border-brand/40 hover:text-brand"
-            >
-              Blueprint
-            </Link>
-            <Link
-              href="/data"
-              className="rounded-full border border-border/70 bg-surface/60 px-3 py-1.5 font-heading text-xs text-muted-foreground transition-colors hover:border-brand/40 hover:text-brand"
-            >
-              Datos
-            </Link>
             {session && (
               <span
                 className={cn(
@@ -1546,6 +1536,12 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
         {view === 'blueprint' && (
           <div className="p-4 md:p-5">
             <BlueprintWorkspace sessionId={sessionId} />
+          </div>
+        )}
+
+        {view === 'data' && (
+          <div className="p-4 md:p-5">
+            <DataWorkspace />
           </div>
         )}
 
