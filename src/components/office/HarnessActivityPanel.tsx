@@ -47,6 +47,9 @@ export type HarnessActivityItem = {
   missionId?: string;
   taskId?: string;
   budgetReservedTokens?: number;
+  claimedBy?: string;
+  leaseExpiresAt?: number;
+  attempt?: number;
 };
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';

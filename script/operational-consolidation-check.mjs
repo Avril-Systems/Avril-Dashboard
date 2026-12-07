@@ -25,6 +25,8 @@ import {
 } from '../src/lib/activityPreflight.ts';
 import { getActivityDef } from '../convex/lib/harnessActivities.ts';
 import { shouldApplyChatResponse } from '../src/lib/chatTurnIsolation.ts';
+import { countRunEventsBySource, mergeRunEvents } from '../src/lib/runEvents.ts';
+import { mergeActivityPage } from '../src/lib/runActivities.ts';
 import { HARNESS_CATALOG } from '../convex/lib/harnessActivities.ts';
 
 const T = (s) => new Date(Date.parse('2026-12-07T00:00:00.000Z') + s * 1000).toISOString();
@@ -230,4 +232,74 @@ test('S2: respuesta de un hilo no se aplica a otro hilo ni a una secuencia vieja
     }),
     false,
   );
+});
+
+
+// ── S3 · eventos y paginación de runs ───────────────────────────────────────
+
+const workerEvent = (id, runId, type, s) => ({
+  _id: id,
+  runId,
+  type,
+  payload: { activityId: 'act_1' },
+  createdAt: T(s),
+});
+const sessionEvent = (id, type, payload, s) => ({
+  _id: id,
+  type,
+  payload,
+  createdAt: T(s),
+});
+
+test('S3: sólo eventos del run solicitado, por runId/activityId persistidos', () => {
+  const merged = mergeRunEvents({
+    workerEvents: [
+      workerEvent('w1', 'run_1', 'activity.assigned', 1),
+      workerEvent('w2', 'run_2', 'activity.failed', 2),
+    ],
+    sessionEvents: [
+      sessionEvent('s1', 'activity.completed', { runId: 'run_1' }, 3),
+      sessionEvent('s2', 'activity.assigned', { activityId: 'act_1' }, 4),
+      sessionEvent('s3', 'agent.status', { runId: 'run_2' }, 5),
+      sessionEvent('s4', 'texto', { message: 'run_1 aparece en el texto' }, 6),
+    ],
+    runId: 'run_1',
+    activityIds: ['act_1'],
+  });
+  assert.deepEqual(merged.map((event) => event._id), ['w1', 's1', 's2']);
+  assert.deepEqual(
+    merged.map((event) => event.source),
+    ['worker', 'session', 'session'],
+  );
+});
+
+test('S3: deduplica por _id y ordena cronológicamente', () => {
+  const merged = mergeRunEvents({
+    workerEvents: [
+      { _id: 'same', runId: 'r', type: 'a', createdAt: T(2) },
+      { _id: 'later', runId: 'r', type: 'b', createdAt: T(3) },
+    ],
+    sessionEvents: [
+      { _id: 'same', type: 'a', payload: { runId: 'r' }, createdAt: T(2) },
+      { _id: 'first', type: 'c', payload: { runId: 'r' }, createdAt: T(1) },
+    ],
+    runId: 'r',
+    activityIds: [],
+  });
+  assert.deepEqual(merged.map((event) => event._id), ['first', 'same', 'later']);
+  assert.equal(countRunEventsBySource(merged).worker, 2);
+  assert.equal(countRunEventsBySource(merged).session, 1);
+});
+
+test('S3: paginación de actividades deduplica y mantiene orden descendente', () => {
+  const first = [
+    { activityId: 'a', createdAt: T(3) },
+    { activityId: 'b', createdAt: T(2) },
+  ];
+  const page = [
+    { activityId: 'b', createdAt: T(2) },
+    { activityId: 'c', createdAt: T(1) },
+  ];
+  const merged = mergeActivityPage(first, page);
+  assert.deepEqual(merged.map((row) => row.activityId), ['a', 'b', 'c']);
 });
