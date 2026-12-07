@@ -82,11 +82,15 @@ export default function TeamAgentOperations({
   onOpenRuns: () => void;
 }) {
   const harness = agentHarness(agent);
+  const agentCannotOperate = agent.status === 'error';
   const [readiness, setReadiness] = useState<HarnessReadiness | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<OperationTab>('work');
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
   const [preflightActivity, setPreflightActivity] = useState<string | null>(null);
+  const [resultDetail, setResultDetail] = useState<HarnessActivityItem | null>(null);
+  const [resultLoading, setResultLoading] = useState(false);
+  const [resultError, setResultError] = useState('');
 
   useEffect(() => {
     setTab('work');
@@ -152,6 +156,41 @@ export default function TeamAgentOperations({
   const { current: currentWork, lastResult } = pickCurrentAndLastResult(agentActivities);
   const selectedResult =
     completed.find((activity) => activity.activityId === selectedResultId) ?? completed[0] ?? null;
+
+  // S3 — el resultado completo se pide sólo al abrir Resultados, no en el poll.
+  useEffect(() => {
+    if (tab !== 'results' || !selectedResult) {
+      setResultDetail(null);
+      setResultError('');
+      return;
+    }
+    let live = true;
+    setResultDetail(null);
+    setResultLoading(true);
+    setResultError('');
+    fetch(
+      `/api/orchestration/harness/activities?sessionId=${encodeURIComponent(sessionId)}&activityId=${encodeURIComponent(selectedResult.activityId)}`,
+      { credentials: 'include', cache: 'no-store', headers: { ...(DASHBOARD_TOKEN ? { 'x-dashboard-token': DASHBOARD_TOKEN } : {}) } },
+    )
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!live) return;
+        if (!response.ok || body?.ok !== true || !body.activity) {
+          setResultError('No se pudo leer el resultado completo.');
+          return;
+        }
+        setResultDetail(body.activity as HarnessActivityItem);
+      })
+      .catch(() => {
+        if (live) setResultError('No se pudo leer el resultado completo.');
+      })
+      .finally(() => {
+        if (live) setResultLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [tab, selectedResult?.activityId, sessionId]);
 
   const tabs: Array<{ id: OperationTab; label: string; count?: number }> = [
     { id: 'work', label: 'Trabajo', count: availableActivities.length + running.length + failed.length },
@@ -229,7 +268,7 @@ export default function TeamAgentOperations({
                       <button
                         type="button"
                         onClick={() => setPreflightActivity(activity.activity)}
-                        disabled={!harness}
+                        disabled={!harness || agentCannotOperate}
                         className="text-[10px] text-brand hover:underline disabled:opacity-40"
                       >
                         Iniciar
@@ -240,9 +279,16 @@ export default function TeamAgentOperations({
               </ul>
             ) : (
               <p className="mt-1 text-[10px] text-muted-foreground">
-                {harness ? 'Sin actividades disponibles en el contrato.' : 'Avril coordina las actividades de la sesión.'}
+                {harness
+                  ? 'Sin actividades disponibles en el contrato.'
+                  : 'Avril coordina las actividades de la sesión.'}
               </p>
             )}
+            {agentCannotOperate ? (
+              <p className="mt-1 text-[10px] text-amber-200">
+                El agente está en error; no se inician actividades nuevas hasta recuperarlo.
+              </p>
+            ) : null}
           </section>
 
           <section>
@@ -339,8 +385,13 @@ export default function TeamAgentOperations({
               ))}
             </div>
           ) : null}
+          {resultLoading ? (
+            <p className="text-[10px] text-muted-foreground">Cargando resultado completo…</p>
+          ) : resultError ? (
+            <p className="text-[10px] text-amber-200">{resultError}</p>
+          ) : null}
           {selectedResult ? (
-            <ActivityResultsPanel activities={[selectedResult]} />
+            <ActivityResultsPanel activities={[resultDetail ?? selectedResult]} />
           ) : (
             <p className="text-[10px] text-muted-foreground">Sin resultados completados para este especialista.</p>
           )}

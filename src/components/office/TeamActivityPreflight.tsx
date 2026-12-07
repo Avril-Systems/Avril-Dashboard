@@ -87,6 +87,8 @@ export default function TeamActivityPreflight({
     async function load() {
       setLoading(true);
       setLoadError('');
+      setReadiness(null);
+      setMissions([]);
       try {
         const [contractsRes, blueprintRes, missionsRes] = await Promise.all([
           fetch(`/api/orchestration/harness-contracts?sessionId=${encodeURIComponent(sessionId)}`, {

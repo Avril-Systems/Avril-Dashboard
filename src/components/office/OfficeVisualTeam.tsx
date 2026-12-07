@@ -44,11 +44,14 @@ export default function OfficeVisualTeam({
   sessionId,
   agents,
   activities,
+  orchestratorAgentKey,
   selectedAgentKey,
   onSelectAgent,
 }: {
   sessionId: string;
   agents: VisualAgent[];
+  /** Coordinador configurado por la sesión; Avril es el fallback. */
+  orchestratorAgentKey?: string | null;
   /** S1 — lectura compartida por la página; no se vuelve a pedir aquí. */
   activities: HarnessActivityItem[];
   selectedAgentKey: string | null;
@@ -109,14 +112,18 @@ export default function OfficeVisualTeam({
     return result;
   }, [activities, agents]);
 
-  const orchestrator = agents.find(
-    (agent) =>
-      agent.role === 'orchestrator' ||
-      agent.agentKey === 'swarm-strategy' ||
-      (agent.meta &&
-        typeof agent.meta === 'object' &&
-        (agent.meta as Record<string, unknown>).orchestrator === true)
-  );
+  const orchestrator =
+    (orchestratorAgentKey
+      ? agents.find((agent) => agent.agentKey === orchestratorAgentKey)
+      : undefined) ??
+    agents.find(
+      (agent) =>
+        agent.role === 'orchestrator' ||
+        agent.agentKey === 'swarm-strategy' ||
+        (agent.meta &&
+          typeof agent.meta === 'object' &&
+          (agent.meta as Record<string, unknown>).orchestrator === true)
+    );
   const knownKeys = new Set(agents.map((agent) => agent.agentKey));
   const explicitHierarchy = agents
     .filter((agent) => agent.parentAgentKey && knownKeys.has(agent.parentAgentKey))

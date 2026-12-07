@@ -542,7 +542,10 @@ useEffect(() => {
   );
   // S1 — la membresía no se infiere del estado de la última ejecución: un
   // agente registrado sigue visible aunque su última actividad haya terminado.
-  const activeHarnesses = activeHarnessKeysFromAgents(specialistAgents);
+  // Para operar sólo se excluye un agente en error explícito (carril no sano);
+  // no se confunde con trabajo histórico completado.
+  const executableSpecialists = specialistAgents.filter((agent) => agent.status !== 'error');
+  const activeHarnesses = activeHarnessKeysFromAgents(executableSpecialists);
   const officeAgents = useMemo(() => {
     const next = new Map<string, Agent>();
     if (orchestratorAgent) next.set(orchestratorAgent.agentKey, orchestratorAgent);
@@ -1023,6 +1026,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
                 sessionId={sessionId}
                 agents={visualAgents}
                 activities={sessionActivities}
+                orchestratorAgentKey={session?.orchestratorAgentKey ?? orchestratorAgent?.agentKey ?? null}
                 selectedAgentKey={selectedAgentKey}
                 onSelectAgent={selectTeamAgent}
               />
