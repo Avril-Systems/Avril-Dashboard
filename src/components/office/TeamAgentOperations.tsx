@@ -156,10 +156,11 @@ export default function TeamAgentOperations({
   const { current: currentWork, lastResult } = pickCurrentAndLastResult(agentActivities);
   const selectedResult =
     completed.find((activity) => activity.activityId === selectedResultId) ?? completed[0] ?? null;
+  const selectedResultActivityId = selectedResult?.activityId ?? null;
 
   // S3 — el resultado completo se pide sólo al abrir Resultados, no en el poll.
   useEffect(() => {
-    if (tab !== 'results' || !selectedResult) {
+    if (tab !== 'results' || !selectedResultActivityId) {
       setResultDetail(null);
       setResultError('');
       return;
@@ -169,7 +170,7 @@ export default function TeamAgentOperations({
     setResultLoading(true);
     setResultError('');
     fetch(
-      `/api/orchestration/harness/activities?sessionId=${encodeURIComponent(sessionId)}&activityId=${encodeURIComponent(selectedResult.activityId)}`,
+      `/api/orchestration/harness/activities?sessionId=${encodeURIComponent(sessionId)}&activityId=${encodeURIComponent(selectedResultActivityId)}`,
       { credentials: 'include', cache: 'no-store', headers: { ...(DASHBOARD_TOKEN ? { 'x-dashboard-token': DASHBOARD_TOKEN } : {}) } },
     )
       .then(async (response) => {
@@ -190,7 +191,7 @@ export default function TeamAgentOperations({
     return () => {
       live = false;
     };
-  }, [tab, selectedResult?.activityId, sessionId]);
+  }, [tab, selectedResultActivityId, sessionId]);
 
   const tabs: Array<{ id: OperationTab; label: string; count?: number }> = [
     { id: 'work', label: 'Trabajo', count: availableActivities.length + running.length + failed.length },

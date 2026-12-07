@@ -17,6 +17,27 @@
 import type { MemoryConfig } from './config.ts';
 import { estimateTokens } from './context.ts';
 
+/**
+ * Ajusta el presupuesto del turno al saldo autorizado. En presupuestos
+ * pequeños la reserva de síntesis no puede consumir todo el tope; si no, la
+ * primera inferencia se rechaza antes de empezar. La reserva se reduce de
+ * forma proporcional y se elimina en topes mínimos.
+ */
+export function withAuthorizedTurnBudget(base: MemoryConfig, effectiveBudget: number): MemoryConfig {
+  const budget = Math.max(1, Math.trunc(effectiveBudget));
+  const reserve =
+    budget <= 5_000
+      ? 0
+      : Math.min(base.synthesisReserveTokens, Math.max(0, Math.floor(budget * 0.25)));
+  return {
+    ...base,
+    turnInputBudgetTokens: Math.min(base.turnInputBudgetTokens, Math.max(4_000, budget)),
+    turnTotalBudgetTokens: budget,
+    maxInferenceTokens: Math.min(base.maxInferenceTokens, 20_000),
+    synthesisReserveTokens: reserve,
+  };
+}
+
 export type TurnStopReason =
   | 'final'
   | 'turn_budget'

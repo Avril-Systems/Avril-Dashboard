@@ -1,7 +1,7 @@
 import { action, mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
-import { artifactReferenceIssue } from './lib/artifactScope';
+import { artifactReferenceIssue, resolveArtifactRefId } from './lib/artifactScope';
 import type { Id } from './_generated/dataModel';
 
 /**
@@ -85,7 +85,15 @@ export const getToolArtifactRefServer = query({
     requireServerSecret(args.serverSecret);
     await requireAgentChatScope(ctx, args);
 
-    const row = await ctx.db.get(args.ref as Id<'agentToolCalls'>);
+    // S4 — normalizar antes de consultar: un storageId o un ID de otra tabla
+    // no debe llegar a `db.get` ni provocar un error de tablas de sistema.
+    const normalizedRef = resolveArtifactRefId(args.ref, (table, id) =>
+      ctx.db.normalizeId(table, id),
+    );
+    if (!normalizedRef) {
+      throw new Error('La referencia no pertenece a este chat.');
+    }
+    const row = await ctx.db.get(normalizedRef as Id<'agentToolCalls'>);
     if (!row) {
       throw new Error('La referencia no pertenece a este chat.');
     }

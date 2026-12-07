@@ -266,10 +266,48 @@ export const recordAgentMissionUsageServer = mutation({
       .query('agentMissionUsage')
       .withIndex('by_mission_turn', (q) => q.eq('missionId', args.missionId).eq('turnId', args.turnId))
       .first();
-    if (existing) return { usage: existing, idempotent: true, mission: missionPublic(mission) };
 
     const input = Math.max(0, Math.trunc(args.inputTokens));
     const output = Math.max(0, Math.trunc(args.outputTokens));
+    const costUsd = Number.isFinite(args.costUsd) && Number(args.costUsd) > 0 ? Number(args.costUsd) : 0;
+    const now = new Date().toISOString();
+
+    /**
+     * S4 — si este turno reservó saldo antes de llamar al proveedor, el
+     * registro real liquida esa reserva en la MISMA mutación serializada.
+     * Nunca se descuenta dos veces ni se deja la reserva viva.
+     */
+    if (existing) {
+      if (existing.status !== 'reserved') {
+        return { usage: existing, idempotent: true, mission: missionPublic(mission) };
+      }
+      const release = Math.max(0, existing.reservedTokens ?? 0);
+      await ctx.db.patch(existing._id, {
+        kind: args.kind.slice(0, 64),
+        inputTokens: input,
+        outputTokens: output,
+        costUsd,
+        reservedTokens: 0,
+        status: 'settled',
+        updatedAt: now,
+      });
+      const consumedInput = mission.consumedInputTokens + input;
+      const consumedOutput = mission.consumedOutputTokens + output;
+      const consumed = consumedInput + consumedOutput;
+      await ctx.db.patch(args.missionId, {
+        consumedInputTokens: consumedInput,
+        consumedOutputTokens: consumedOutput,
+        reservedTokens: Math.max(0, (mission.reservedTokens ?? 0) - release),
+        status: mission.status === 'active' && consumed >= mission.authorizedBudgetTokens ? 'exhausted' : mission.status,
+        updatedAt: now,
+      });
+      return {
+        usage: await ctx.db.get(existing._id),
+        idempotent: false,
+        mission: missionPublic(await ctx.db.get(args.missionId)),
+      };
+    }
+
     const usageId = await ctx.db.insert('agentMissionUsage', {
       missionId: args.missionId,
       organizationId: mission.organizationId,
@@ -280,13 +318,15 @@ export const recordAgentMissionUsageServer = mutation({
       kind: args.kind.slice(0, 64),
       inputTokens: input,
       outputTokens: output,
-      costUsd: Number.isFinite(args.costUsd) && Number(args.costUsd) > 0 ? Number(args.costUsd) : 0,
-      createdAt: new Date().toISOString(),
+      costUsd,
+      reservedTokens: 0,
+      status: 'settled',
+      updatedAt: now,
+      createdAt: now,
     });
     const consumedInput = mission.consumedInputTokens + input;
     const consumedOutput = mission.consumedOutputTokens + output;
     const consumed = consumedInput + consumedOutput;
-    const now = new Date().toISOString();
     await ctx.db.patch(args.missionId, {
       consumedInputTokens: consumedInput,
       consumedOutputTokens: consumedOutput,
@@ -294,6 +334,169 @@ export const recordAgentMissionUsageServer = mutation({
       updatedAt: now,
     });
     return { usage: await ctx.db.get(usageId), idempotent: false, mission: missionPublic(await ctx.db.get(args.missionId)) };
+  },
+});
+
+/**
+ * S4 — reserva atómica para un turno de chat financiado por misión.
+ *
+ * Se ejecuta antes de llamar al proveedor. La mutación de Convex serializa la
+ * lectura de `reservedTokens` y la escritura, así que dos turnos concurrentes
+ * (o un turno y una actividad) no pueden comprometer el mismo saldo. El
+ * `turnId` hace la operación idempotente. El turno liquida con
+ * `recordAgentMissionUsageServer` o libera con `releaseAgentMissionTurnServer`.
+ */
+export const reserveAgentMissionTurnServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    missionId: v.id('agentMissions'),
+    turnId: v.string(),
+    agentKey: v.string(),
+    estimatedTokens: v.number(),
+    /** Vida máxima de la reserva si el proceso muere antes de liquidarla. */
+    ttlMs: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    if (!args.turnId || args.turnId.length > 128) throw new Error('turnId inválido.');
+    let mission = await ctx.db.get(args.missionId);
+    if (!mission) throw new Error('mission_not_found');
+
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    // Libera reservas vencidas de turnos que murieron sin liquidar. Es acotado
+    // al índice de la misión y no toca reservas vivas ni actividades.
+    const reservedRows = await ctx.db
+      .query('agentMissionUsage')
+      .withIndex('by_mission_status', (q) =>
+        q.eq('missionId', args.missionId).eq('status', 'reserved')
+      )
+      .collect();
+    let expiredRelease = 0;
+    for (const row of reservedRows) {
+      if (!row.expiresAt || row.expiresAt > now) continue;
+      expiredRelease += Math.max(0, row.reservedTokens ?? 0);
+      await ctx.db.patch(row._id, {
+        reservedTokens: 0,
+        status: 'released',
+        updatedAt: nowIso,
+      });
+    }
+    if (expiredRelease > 0) {
+      await ctx.db.patch(args.missionId, {
+        reservedTokens: Math.max(0, (mission.reservedTokens ?? 0) - expiredRelease),
+        updatedAt: nowIso,
+      });
+      mission = await ctx.db.get(args.missionId);
+      if (!mission) throw new Error('mission_not_found');
+    }
+
+    const existing = await ctx.db
+      .query('agentMissionUsage')
+      .withIndex('by_mission_turn', (q) => q.eq('missionId', args.missionId).eq('turnId', args.turnId))
+      .first();
+    if (existing) {
+      if (existing.status === 'reserved') {
+        return {
+          reserved: existing.reservedTokens ?? 0,
+          idempotent: true,
+          blocked: null,
+          available: missionPublic(mission).availableTokens,
+          mission: missionPublic(mission),
+        };
+      }
+      return {
+        reserved: 0,
+        idempotent: true,
+        blocked: 'mission_turn_already_closed',
+        available: missionPublic(mission).availableTokens,
+        mission: missionPublic(mission),
+      };
+    }
+
+    const decision = decideMissionReservation(mission, args.estimatedTokens);
+    if (!decision.ok) {
+      return {
+        reserved: 0,
+        idempotent: false,
+        blocked: decision.reason,
+        available: decision.available,
+        requested: decision.requested,
+        mission: missionPublic(mission),
+      };
+    }
+
+    const ttl = Math.max(60_000, Math.min(Math.trunc(args.ttlMs ?? 15 * 60_000), 30 * 60_000));
+    await ctx.db.insert('agentMissionUsage', {
+      missionId: args.missionId,
+      organizationId: mission.organizationId,
+      sessionId: mission.sessionId,
+      turnId: args.turnId,
+      agentKey: args.agentKey.slice(0, 128),
+      kind: 'turn_reservation',
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      reservedTokens: decision.reserved,
+      status: 'reserved',
+      expiresAt: now + ttl,
+      updatedAt: nowIso,
+      createdAt: nowIso,
+    });
+    await ctx.db.patch(args.missionId, {
+      reservedTokens: (mission.reservedTokens ?? 0) + decision.reserved,
+      updatedAt: nowIso,
+    });
+    return {
+      reserved: decision.reserved,
+      idempotent: false,
+      blocked: null,
+      available: decision.available,
+      requested: Math.max(1, Math.trunc(args.estimatedTokens)),
+      mission: missionPublic({
+        ...mission,
+        reservedTokens: (mission.reservedTokens ?? 0) + decision.reserved,
+      }),
+    };
+  },
+});
+
+/** Libera una reserva de turno que no llegó a consumirse (error/cancelación). */
+export const releaseAgentMissionTurnServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    missionId: v.id('agentMissions'),
+    turnId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const mission = await ctx.db.get(args.missionId);
+    if (!mission) throw new Error('mission_not_found');
+    const existing = await ctx.db
+      .query('agentMissionUsage')
+      .withIndex('by_mission_turn', (q) => q.eq('missionId', args.missionId).eq('turnId', args.turnId))
+      .first();
+    if (!existing) return { released: 0, idempotent: true, mission: missionPublic(mission) };
+    if (existing.status !== 'reserved') {
+      return { released: 0, idempotent: true, mission: missionPublic(mission) };
+    }
+    const release = Math.max(0, existing.reservedTokens ?? 0);
+    const now = new Date().toISOString();
+    await ctx.db.patch(existing._id, {
+      reservedTokens: 0,
+      status: 'released',
+      updatedAt: now,
+    });
+    await ctx.db.patch(args.missionId, {
+      reservedTokens: Math.max(0, (mission.reservedTokens ?? 0) - release),
+      updatedAt: now,
+    });
+    return {
+      released: release,
+      idempotent: false,
+      mission: missionPublic(await ctx.db.get(args.missionId)),
+    };
   },
 });
 

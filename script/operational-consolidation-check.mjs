@@ -32,10 +32,19 @@ import {
   decideMissionReservation,
   missionOperationIssue,
 } from '../convex/lib/missionBudget.ts';
-import { missionBlockMessage, missionExecutionIssue, resolveMissionLookup } from '../src/lib/missionGuard.ts';
-import { artifactReferenceIssue } from '../convex/lib/artifactScope.ts';
+import {
+  authoritativeTurnBudget,
+  missionBlockMessage,
+  missionExecutionIssue,
+  missionLookupFailureIsFatal,
+  missionReservationBlockMessage,
+  resolveMissionLookup,
+} from '../src/lib/missionGuard.ts';
+import { artifactReferenceIssue, resolveArtifactRefId } from '../convex/lib/artifactScope.ts';
 import { resolveCheckpointArtifactRef } from '../src/lib/checkpointArtifacts.ts';
 import { isDuplicateToolSignature, toolCallSignature } from '../src/lib/toolCallGuard.ts';
+import { TurnBudget, withAuthorizedTurnBudget } from '../src/modules/memory/budget.ts';
+import { readMemoryConfig } from '../src/modules/memory/config.ts';
 import { HARNESS_CATALOG } from '../convex/lib/harnessActivities.ts';
 
 const T = (s) => new Date(Date.parse('2026-12-07T00:00:00.000Z') + s * 1000).toISOString();
@@ -425,4 +434,60 @@ test('S4: guard de tool duplicada conserva la firma y no confunde argumentos', (
   const seen = new Set([toolCallSignature('get_activity_result', { activityId: 'act_1' })]);
   assert.equal(isDuplicateToolSignature(seen, toolCallSignature('get_activity_result', { activityId: 'act_1' })), true);
   assert.equal(isDuplicateToolSignature(seen, toolCallSignature('get_activity_result', { activityId: 'act_2' })), false);
+});
+
+
+// ── Release Alpha · fail-safe y presupuesto autorizado ─────────────────────
+
+test('Release: un fallo al leer una misión vinculada no cae a presupuesto general', () => {
+  assert.equal(missionLookupFailureIsFatal('latest', true), true);
+  assert.equal(missionLookupFailureIsFatal('explicit', true), true);
+  assert.equal(missionLookupFailureIsFatal('latest', false), false);
+  assert.equal(missionLookupFailureIsFatal('explicit', false), false);
+  // Una operación independiente que sólo consulta la misión activa conserva su camino.
+  assert.equal(missionLookupFailureIsFatal('active', true), false);
+});
+
+test('Release: el presupuesto de delegación del request no es autoritativo', () => {
+  const server = authoritativeTurnBudget({
+    serverDelegationBudget: 12_000,
+    missionAvailableTokens: 99_000,
+  });
+  assert.equal(server, 12_000);
+  const missionOnly = authoritativeTurnBudget({
+    serverDelegationBudget: undefined,
+    missionAvailableTokens: 8_000,
+  });
+  assert.equal(missionOnly, 8_000);
+  assert.equal(authoritativeTurnBudget({ serverDelegationBudget: 0, missionAvailableTokens: 0 }), undefined);
+});
+
+test('Release: el mensaje de reserva bloqueada apunta a Office', () => {
+  assert.match(missionReservationBlockMessage('mission_budget_exhausted') ?? '', /Office/);
+  assert.match(missionReservationBlockMessage('mission_paused') ?? '', /Office/);
+  assert.equal(missionReservationBlockMessage(null), null);
+});
+
+test('Release: normalizeId rechaza storageIds y acepta IDs de agentToolCalls', () => {
+  const normalize = (table, id) => (table === 'agentToolCalls' && id.startsWith('tc_') ? id : null);
+  assert.equal(resolveArtifactRefId('tc_valid', normalize), 'tc_valid');
+  assert.equal(resolveArtifactRefId('kg_storage_id', normalize), null);
+  assert.equal(resolveArtifactRefId('', normalize), null);
+  assert.equal(resolveArtifactRefId('x'.repeat(129), normalize), null);
+});
+
+
+test('Release: un presupuesto autorizado pequeño deja espacio a la primera inferencia', () => {
+  const base = readMemoryConfig({});
+  const config = withAuthorizedTurnBudget(base, 8_000);
+  assert.equal(config.turnTotalBudgetTokens, 8_000);
+  assert.ok(config.synthesisReserveTokens <= 2_000);
+  const budget = new TurnBudget(config);
+  const decision = budget.reserve(3_267, { kind: 'chat', useSynthesisReserve: true });
+  assert.equal(decision.ok, true, decision.ok ? '' : decision.message);
+
+  const tiny = withAuthorizedTurnBudget(base, 4_000);
+  assert.equal(tiny.synthesisReserveTokens, 0);
+  const tinyBudget = new TurnBudget(tiny);
+  assert.equal(tinyBudget.reserve(3_267, { kind: 'chat', useSynthesisReserve: true }).ok, true);
 });

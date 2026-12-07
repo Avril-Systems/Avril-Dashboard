@@ -134,6 +134,38 @@ export async function completeAgentMission(missionId: string, actorAddress: stri
   })) as AgentMission;
 }
 
+export type MissionTurnReservation = {
+  reserved: number;
+  idempotent: boolean;
+  blocked: string | null;
+  available: number;
+  requested?: number;
+  mission: AgentMission;
+};
+
+export async function reserveAgentMissionTurn(input: {
+  missionId: string;
+  turnId: string;
+  agentKey: string;
+  estimatedTokens: number;
+  ttlMs?: number;
+}): Promise<MissionTurnReservation> {
+  return (await (client() as any).mutation('agentMissions:reserveAgentMissionTurnServer', {
+    serverSecret: SERVER_SECRET,
+    ...input,
+  })) as MissionTurnReservation;
+}
+
+export async function releaseAgentMissionTurn(input: {
+  missionId: string;
+  turnId: string;
+}): Promise<{ released: number; idempotent: boolean; mission: AgentMission }> {
+  return (await (client() as any).mutation('agentMissions:releaseAgentMissionTurnServer', {
+    serverSecret: SERVER_SECRET,
+    ...input,
+  })) as { released: number; idempotent: boolean; mission: AgentMission };
+}
+
 export async function recordAgentMissionUsage(input: {
   missionId: string;
   turnId: string;

@@ -80,10 +80,15 @@ import {
   getAgentMission,
   getLatestAgentMission,
   recordAgentMissionUsage,
+  releaseAgentMissionTurn,
+  reserveAgentMissionTurn,
 } from '@/src/lib/missionServer';
 import {
+  authoritativeTurnBudget,
   missionBlockMessage,
   missionExecutionIssue,
+  missionLookupFailureIsFatal,
+  missionReservationBlockMessage,
   resolveMissionLookup,
 } from '@/src/lib/missionGuard';
 import { resolveCheckpointArtifactRef } from '@/src/lib/checkpointArtifacts';
@@ -118,7 +123,7 @@ import {
   sumMessageTokens,
 } from '@/src/modules/memory/context';
 import { compactChatMemory } from '@/src/modules/memory/compactChat';
-import { estimatePromptTokens, TurnBudget } from '@/src/modules/memory/budget';
+import { estimatePromptTokens, TurnBudget, withAuthorizedTurnBudget } from '@/src/modules/memory/budget';
 import { inferenceCostUsd, readInferencePrices } from '@/src/modules/memory/cost';
 import type { InferenceCallKind, TurnStopReason } from '@/src/modules/memory/budget';
 import { storeToolArtifact } from '@/src/modules/memory/toolArtifacts';
@@ -1510,6 +1515,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         hasExplicitMission: Boolean(missionIdForTurn),
         continuation: continuationForMission,
       });
+      let missionLookupFailed = false;
       try {
         mission =
           missionLookup === 'explicit' && missionIdForTurn
@@ -1523,9 +1529,22 @@ export async function POST(req: Request): Promise<NextResponse> {
             String(mission.sessionId) !== String(agentSessionId))
         ) {
           mission = null;
+          missionLookupFailed = true;
         }
       } catch {
         mission = null;
+        missionLookupFailed = true;
+      }
+
+      // S4 — si falla la lectura de una misión vinculada, no se degrada a
+      // presupuesto general: el turno se detiene antes de llamar al proveedor.
+      if (missionLookupFailureIsFatal(missionLookup, missionLookupFailed)) {
+        return errorResponse(
+          502,
+          'CONVEX_ERROR',
+          'No se pudo verificar la misión vinculada; el turno no continúa sin esa autorización.',
+          { retryable: true },
+        );
       }
 
       if (missionLookup === 'explicit' && missionIdForTurn && !mission) {
@@ -1814,15 +1833,16 @@ export async function POST(req: Request): Promise<NextResponse> {
     }
 
     const baseMemoryConfig = readMemoryConfig();
-    const delegatedBudget = Number(body.delegationBudgetTokens);
-    const missionBudgetCap =
-      mission && !body.delegationId && mission.availableTokens > 0 ? mission.availableTokens : undefined;
-    const effectiveBudget =
-      Number.isFinite(delegatedBudget) && delegatedBudget > 0
-        ? delegatedBudget
-        : delegationBudgetFromRecord && delegationBudgetFromRecord > 0
-          ? delegationBudgetFromRecord
-          : missionBudgetCap;
+    // S4 — el presupuesto del run hijo sale del registro de la delegación
+    // recuperado del backend. `body.delegationBudgetTokens` no es autoritativo
+    // y se ignora para evitar que el cliente amplíe su propio tope.
+    const effectiveBudget = authoritativeTurnBudget({
+      serverDelegationBudget: delegationBudgetFromRecord,
+      missionAvailableTokens:
+        mission && !body.delegationId && mission.availableTokens > 0
+          ? mission.availableTokens
+          : null,
+    });
     const memoryConfig = conversational
       ? {
           ...baseMemoryConfig,
@@ -1830,16 +1850,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           turnTotalBudgetTokens: baseMemoryConfig.conversationTotalBudgetTokens,
         }
       : Number.isFinite(effectiveBudget) && Number(effectiveBudget) > 0
-        ? {
-            ...baseMemoryConfig,
-            turnInputBudgetTokens: Math.min(
-              baseMemoryConfig.turnInputBudgetTokens,
-              Math.max(4_000, Math.trunc(Number(effectiveBudget))),
-            ),
-            // P3.2 — el presupuesto autorizado acota input + output reales.
-            turnTotalBudgetTokens: Math.max(1, Math.trunc(Number(effectiveBudget))),
-            maxInferenceTokens: Math.min(baseMemoryConfig.maxInferenceTokens, 20_000),
-          }
+        ? withAuthorizedTurnBudget(baseMemoryConfig, Number(effectiveBudget))
         : baseMemoryConfig;
     const internalSecret = req.headers.get('x-delegation-secret') ?? '';
     const expectedInternalSecret =
@@ -2410,7 +2421,39 @@ export async function POST(req: Request): Promise<NextResponse> {
           })()
         : null;
 
-    const result: Awaited<ReturnType<typeof callModel>> = autoDiscoveryArgs
+    // S4 — reserva atómica antes del proveedor. Sin reserva no se llama al
+    // modelo: dos turnos (o un turno y una actividad) no pueden comprometer el
+    // mismo saldo de misión.
+    let missionTurnReservation: Awaited<ReturnType<typeof reserveAgentMissionTurn>> | null = null;
+    if (mission && !conversational && !body.delegationId && !autoDiscoveryArgs) {
+      try {
+        missionTurnReservation = await reserveAgentMissionTurn({
+          missionId: mission._id,
+          turnId,
+          agentKey: agentAuthorId ?? 'agent',
+          estimatedTokens: Math.max(1, Math.trunc(memoryConfig.turnTotalBudgetTokens)),
+        });
+      } catch (err) {
+        return errorResponse(
+          502,
+          'CONVEX_ERROR',
+          'No se pudo reservar el presupuesto de misión; el turno no llama al proveedor.',
+          { retryable: true, details: err instanceof Error ? err.message : String(err) },
+        );
+      }
+      if (missionTurnReservation.blocked) {
+        return errorResponse(
+          409,
+          'BAD_REQUEST',
+          missionReservationBlockMessage(missionTurnReservation.blocked) ??
+            'No se pudo reservar presupuesto de misión para este turno.',
+        );
+      }
+    }
+    let missionTurnSettled = false;
+
+    try {
+      const result: Awaited<ReturnType<typeof callModel>> = autoDiscoveryArgs
       ? ({
           ok: true,
           text: 'Preparé la actividad de descubrimiento con la colección autorizada. Revisá y confirmá la tarjeta para que el worker la ejecute; no se ejecutó nada todavía.',
@@ -3783,6 +3826,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           outputTokens: budgetSummary.outputTokens,
           costUsd: budgetSummary.costUsd,
         });
+        missionTurnSettled = true;
       } catch (err) {
         console.warn('[mission] no se pudo registrar el consumo:', err instanceof Error ? err.message : String(err));
       }
@@ -3946,6 +3990,19 @@ export async function POST(req: Request): Promise<NextResponse> {
       ...(mode === 'architect' && architectPayload !== null ? { architectPayload } : {}),
       ...(ignitionReady ? { ignitionReady: true } : {}),
     });
+    } finally {
+      if (missionTurnReservation && !missionTurnSettled) {
+        await releaseAgentMissionTurn({
+          missionId: missionTurnReservation.mission._id,
+          turnId,
+        }).catch((err) => {
+          console.warn(
+            '[mission] no se pudo liberar la reserva del turno:',
+            err instanceof Error ? err.message : String(err),
+          );
+        });
+      }
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown server error';
     return errorResponse(500, 'INTERNAL_ERROR', message, { retryable: true });

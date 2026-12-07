@@ -730,10 +730,18 @@ export default defineSchema({
     inputTokens: v.number(),
     outputTokens: v.number(),
     costUsd: v.number(),
+    /** S4 — reserva viva de un turno de chat aún no liquidado. */
+    reservedTokens: v.optional(v.number()),
+    status: v.optional(
+      v.union(v.literal('reserved'), v.literal('settled'), v.literal('released')),
+    ),
+    expiresAt: v.optional(v.number()),
+    updatedAt: v.optional(v.string()),
     createdAt: v.string(),
   })
     .index('by_mission_createdAt', ['missionId', 'createdAt'])
     .index('by_mission_turn', ['missionId', 'turnId'])
+    .index('by_mission_status', ['missionId', 'status'])
     .index('by_delegation', ['delegationId']),
 
   /**

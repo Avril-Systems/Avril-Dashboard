@@ -49,3 +49,40 @@ export function missionBlockMessage(mission: Pick<AgentMission, 'title' | 'statu
     'No se crea ni se amplía automáticamente.'
   );
 }
+
+
+/** Una consulta fallida de una misión vinculada no puede degradar a presupuesto general. */
+export function missionLookupFailureIsFatal(lookup: MissionLookup, failed: boolean): boolean {
+  if (!failed) return false;
+  return lookup === 'explicit' || lookup === 'latest';
+}
+
+/**
+ * Presupuesto autorizado del turno. La fuente es el registro del servidor
+ * (delegación) o el saldo de la misión; nunca el valor enviado por el cliente.
+ */
+export function authoritativeTurnBudget(input: {
+  serverDelegationBudget?: number | null;
+  missionAvailableTokens?: number | null;
+}): number | undefined {
+  const server = Number(input.serverDelegationBudget);
+  if (Number.isFinite(server) && server > 0) return Math.trunc(server);
+  const mission = Number(input.missionAvailableTokens);
+  if (Number.isFinite(mission) && mission > 0) return Math.trunc(mission);
+  return undefined;
+}
+
+/** Motivo legible para el bloqueo de reserva concurrente. */
+export function missionReservationBlockMessage(reason: string | null): string | null {
+  if (!reason) return null;
+  if (reason === 'mission_budget_exhausted') {
+    return 'La misión no tiene saldo disponible para este turno. Amplía o reanuda la misión en Office (Misiones).';
+  }
+  if (reason === 'mission_turn_already_closed') {
+    return 'Este turno ya fue liquidado; no se vuelve a ejecutar ni a reservar saldo.';
+  }
+  if (reason.startsWith('mission_')) {
+    return 'La misión no está activa para financiar este turno. Revisa su estado en Office (Misiones).';
+  }
+  return 'No se pudo reservar presupuesto de misión para este turno.';
+}

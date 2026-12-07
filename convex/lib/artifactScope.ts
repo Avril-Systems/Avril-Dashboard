@@ -30,3 +30,20 @@ export function artifactReferenceIssue(input: {
   }
   return null;
 }
+
+
+/**
+ * S4 — normaliza una referencia antes de `ctx.db.get`.
+ *
+ * `normalizeId` rechaza IDs de otras tablas (incluido un storageId de
+ * `_storage`) y devuelve `null`, evitando que `db.get` intente resolver una
+ * tabla de sistema con una referencia ajena.
+ */
+export function resolveArtifactRefId(
+  ref: string,
+  normalize: (table: 'agentToolCalls', id: string) => string | null,
+): string | null {
+  const value = String(ref ?? '').trim();
+  if (!value || value.length > 128) return null;
+  return normalize('agentToolCalls', value);
+}
