@@ -4,7 +4,7 @@
 **Código candidato:** `bd4251b`  
 **Base solicitada:** `ed8ba20`  
 **Destino:** `app.avril.life`  
-**Estado:** **NO-GO condicionado** — correcciones críticas verdes; faltan verificaciones de producción y triage de dos suites live.
+**Estado:** **GO condicionado** — código y checks verdes; el merge/despliegue no se ejecutó y requiere autorización y la ventana operativa descrita abajo.
 
 > Este documento no autoriza merge, push ni deploy. El despliegue real sigue
 > siendo una acción separada del operador.
