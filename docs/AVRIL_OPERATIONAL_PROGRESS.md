@@ -13,9 +13,50 @@
 | Slice | Estado | Commit | Checks focalizados |
 |---|---|---|---|
 | S1 — Estado de sesión, consultas y atribución | Implementado · checks focalizados OK | `d0dd759` | `node --test script/operational-consolidation-check.mjs` (10/10), parse check de archivos tocados, `git diff --check` |
-| S2 — Team limpio y operación directa | Pendiente | — | — |
+| S2 — Team limpio y operación directa | Implementado · checks focalizados OK | `838fef1` | `node --test script/operational-consolidation-check.mjs` (16/16), parse check de archivos tocados, `git diff --check` |
 | S3 — Runs y trazabilidad real | Pendiente | — | — |
 | S4 — Misiones, presupuesto y artefactos | Pendiente | — | — |
+
+## S2 — Team limpio y operación directa
+
+**Implementado**
+
+- Navegación superior restaurada: Office / Team / Tasks / Data / Runs. El
+  tablero Tasks vuelve a ser una pestaña independiente y ya no se duplica
+  debajo del organigrama.
+- `TeamActivityPreflight`: el botón **Iniciar** de una actividad concreta abre
+  el formulario de esa actividad para ese agente dentro de Team. Precarga la
+  URL del Blueprint cuando está confirmada, muestra requisitos faltantes
+  concretos, exige misión existente cuando el catálogo la requiere y no crea
+  nada al cancelar.
+- Confirmación con POST real y `agentKey`; el servidor valida pertenencia y
+  arnés. El doble clic queda bloqueado con un ref además del estado de React.
+- El chat por agente conserva borradores e historial; contraer/ampliar ya no
+  desmonta el hilo. Un cambio de agente/sesión aborta e invalida la respuesta
+  en vuelo (helper `shouldApplyChatResponse`).
+- El contexto de revisión queda ligado al agente destinatario: una revisión
+  preparada para Avril no se envía como conversación al especialista B.
+- Delegaciones y diagnóstico HarnessPanel se movieron a Runs; el cambio de
+  coordinador quedó en Office avanzado. Team conserva el inspector de
+  capacidades/extensiones del agente.
+- Resultados y actividades usan nombres humanos del catálogo, no claves
+  internas.
+- Finalizar el wizard sin actividad es explícito: no crea una ejecución.
+
+**Pruebas ejecutadas**
+
+- `node --test script/operational-consolidation-check.mjs` → 16/16 PASS
+  (10 de S1 + 6 de S2: prefill, URL obligatoria, confirmación bloqueada,
+  requisito de misión, defaults y aislamiento de respuesta de chat).
+- Parse/syntax check con `typescript.transpileModule` sobre los archivos
+  tocados → OK.
+- `git diff --check` → OK.
+
+**Pendientes / notas**
+
+- La comprobación visual de escritorio y pantalla estrecha queda para la
+  revisión humana del flujo en localhost.
+- No se ejecutó build, suite completa ni typecheck global.
 
 ## S1 — Estado de sesión, consultas y atribución
 
