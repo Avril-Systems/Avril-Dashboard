@@ -156,11 +156,14 @@ export default function TeamActivityPreflight({
   }, [busy, onClose]);
 
   const missing = activity ? missingRequiredFields(activity, values) : [];
-  const blockedReason = readiness && BLOCKED_STATUSES.has(readiness.status)
-    ? readiness.humanNeeds.slice(0, 3).join(' · ') || 'Esta actividad aún no está disponible para ejecutarse.'
-    : readiness?.status === 'not_triggered'
-      ? 'El contrato de este arnés aún no está listo para ejecutar la actividad.'
-      : null;
+  // Si el contrato no se pudo leer, no se afirma que la actividad esté lista.
+  const blockedReason = !loading && (!readiness || loadError)
+    ? 'No se pudo confirmar el contrato de este arnés; no se inicia sin verificación del servidor.'
+    : readiness && BLOCKED_STATUSES.has(readiness.status)
+      ? readiness.humanNeeds.slice(0, 3).join(' · ') || 'Esta actividad aún no está disponible para ejecutarse.'
+      : readiness?.status === 'not_triggered'
+        ? 'El contrato de este arnés aún no está listo para ejecutar la actividad.'
+        : null;
   const requiresMission = Boolean(activity?.requiresMission);
   const ready = Boolean(activity) &&
     canSubmitPreflight({

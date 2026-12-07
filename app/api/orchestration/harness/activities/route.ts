@@ -149,6 +149,32 @@ export async function POST(req: Request) {
     if (err instanceof HarnessInputError) {
       return NextResponse.json({ ok: false, error: { code: 'BAD_INPUT', message: err.message } }, { status: 400 });
     }
+    const detail = err instanceof Error ? err.message : '';
+    if (/mission_(not_executable|budget_exhausted|paused|exhausted|cancelled|completed)/.test(detail)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: 'MISSION_NOT_EXECUTABLE',
+            message:
+              'La misión vinculada no puede financiar esta actividad. Amplía o reanuda la misión en Office (Misiones) antes de continuar; no se crea ni se amplía automáticamente.',
+          },
+        },
+        { status: 409 },
+      );
+    }
+    if (/agent_not_in_session|agent_harness_mismatch|agent_without_harness|session_required_for_agent/.test(detail)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: 'AGENT_NOT_AUTHORIZED',
+            message: 'El agente seleccionado no pertenece a la sesión o no puede ejecutar esa actividad.',
+          },
+        },
+        { status: 403 },
+      );
+    }
     return errorResponse(err, 'ACTIVITY_ASSIGN_FAILED');
   }
 }

@@ -4,6 +4,7 @@ import { requireEntity } from './lib/authz';
 import { deriveCompanyDisplayName, isPlaceholderChatTitle } from './lib/companyDisplayName';
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import { activityMatchesScope, orderAndLimitActivities } from './lib/activityScope';
+import { missionOperationIssue } from './lib/missionBudget';
 import {
   HARNESS_TYPES,
   getActivityDef,
@@ -1043,6 +1044,9 @@ export const assignHarnessActivity = mutation({
       if (args.sessionId && String(mission.sessionId) !== String(args.sessionId)) {
         throw new Error('La misión no pertenece a la sesión.');
       }
+      // S4 — no encolar trabajo financiado por una misión que no puede ejecutarse.
+      const missionIssue = missionOperationIssue(mission);
+      if (missionIssue) throw new Error(missionIssue);
     }
 
     const inputJson = JSON.stringify(args.input ?? {});

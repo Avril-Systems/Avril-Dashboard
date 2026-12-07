@@ -1,6 +1,7 @@
 import { action, mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
+import { artifactReferenceIssue } from './lib/artifactScope';
 import type { Id } from './_generated/dataModel';
 
 /**
@@ -85,15 +86,21 @@ export const getToolArtifactRefServer = query({
     await requireAgentChatScope(ctx, args);
 
     const row = await ctx.db.get(args.ref as Id<'agentToolCalls'>);
-    if (!row || row.chatId !== args.chatId) {
+    if (!row) {
       throw new Error('La referencia no pertenece a este chat.');
     }
-    if (row.sessionId !== args.sessionId || row.agentKey !== args.agentKey) {
-      throw new Error('La referencia no pertenece a este agente/sesión.');
-    }
-    if (!row.resultStorageId) {
-      throw new Error('Esa llamada no tiene un resultado guardado como artefacto.');
-    }
+    const issue = artifactReferenceIssue({
+      row: {
+        chatId: String(row.chatId),
+        sessionId: String(row.sessionId),
+        agentKey: row.agentKey,
+        resultStorageId: row.resultStorageId,
+      },
+      chatId: String(args.chatId),
+      sessionId: String(args.sessionId),
+      agentKey: args.agentKey,
+    });
+    if (issue) throw new Error(issue);
 
     return {
       storageId: row.resultStorageId,

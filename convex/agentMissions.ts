@@ -1,6 +1,7 @@
 import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireOrgRole } from './lib/extensionAccess';
+import { decideMissionReservation } from './lib/missionBudget';
 
 const SERVER_SECRET_ENV = 'CONVEX_SERVER_SECRET';
 function requireServerSecret(serverSecret: string | undefined) {
@@ -110,6 +111,25 @@ export const getAgentMissionServer = query({
     requireServerSecret(args.serverSecret);
     const row = await ctx.db.get(args.missionId);
     return row ? missionPublic(row) : null;
+  },
+});
+
+/**
+ * S4 — última misión de la sesión, con cualquier estado.
+ *
+ * Permite que una continuación vinculada vea una misión exhausted/paused y se
+ * bloquee en vez de caer silenciosamente al presupuesto general.
+ */
+export const getLatestAgentMissionServer = query({
+  args: { serverSecret: v.string(), sessionId: v.id('orchestrationSessions') },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const rows = await ctx.db
+      .query('agentMissions')
+      .withIndex('by_session_createdAt', (q) => q.eq('sessionId', args.sessionId))
+      .order('desc')
+      .take(1);
+    return rows[0] ? missionPublic(rows[0]) : null;
   },
 });
 
@@ -387,36 +407,30 @@ export const reserveAgentMissionActivityServer = mutation({
     if (already > 0) {
       return { reserved: already, idempotent: true, blocked: null, mission: missionPublic(mission) };
     }
-    if (mission.status !== 'active') {
-      return { reserved: 0, idempotent: false, blocked: `mission_${mission.status}`, mission: missionPublic(mission) };
-    }
-
-    const estimated = Math.max(1, Math.trunc(args.estimatedTokens));
-    const available =
-      mission.authorizedBudgetTokens -
-      mission.consumedInputTokens -
-      mission.consumedOutputTokens -
-      mission.reservedTokens;
-    if (available < estimated) {
+    const decision = decideMissionReservation(mission, args.estimatedTokens);
+    if (!decision.ok) {
       return {
         reserved: 0,
         idempotent: false,
-        blocked: 'mission_budget_exhausted',
-        available: Math.max(0, available),
-        requested: estimated,
+        blocked: decision.reason,
+        available: decision.available,
+        requested: decision.requested,
         mission: missionPublic(mission),
       };
     }
 
     const now = new Date().toISOString();
-    await ctx.db.patch(activity._id, { budgetReservedTokens: estimated, updatedAt: now });
-    await ctx.db.patch(mission._id, { reservedTokens: mission.reservedTokens + estimated, updatedAt: now });
+    await ctx.db.patch(activity._id, { budgetReservedTokens: decision.reserved, updatedAt: now });
+    await ctx.db.patch(mission._id, {
+      reservedTokens: (mission.reservedTokens ?? 0) + decision.reserved,
+      updatedAt: now,
+    });
     return {
-      reserved: estimated,
+      reserved: decision.reserved,
       idempotent: false,
       blocked: null,
-      available: Math.max(0, available - estimated),
-      mission: missionPublic({ ...mission, reservedTokens: mission.reservedTokens + estimated }),
+      available: decision.available,
+      mission: missionPublic({ ...mission, reservedTokens: (mission.reservedTokens ?? 0) + decision.reserved }),
     };
   },
 });

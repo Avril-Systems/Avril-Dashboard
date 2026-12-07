@@ -70,6 +70,13 @@ export async function getAgentMission(missionId: string): Promise<AgentMission |
   })) as AgentMission | null;
 }
 
+export async function getLatestAgentMission(sessionId: string): Promise<AgentMission | null> {
+  return (await (client() as any).query('agentMissions:getLatestAgentMissionServer', {
+    serverSecret: SERVER_SECRET,
+    sessionId,
+  })) as AgentMission | null;
+}
+
 export async function getActiveAgentMission(sessionId: string): Promise<AgentMission | null> {
   return (await (client() as any).query('agentMissions:getActiveAgentMissionServer', {
     serverSecret: SERVER_SECRET,

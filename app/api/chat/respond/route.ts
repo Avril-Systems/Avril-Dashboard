@@ -75,7 +75,19 @@ import {
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
 import { budgetClosingText, isPendingCapabilityOutcome, pendingCapabilityClosingText } from '@/src/modules/agents/turnClosing';
-import { getActiveAgentMission, getAgentMission, recordAgentMissionUsage } from '@/src/lib/missionServer';
+import {
+  getActiveAgentMission,
+  getAgentMission,
+  getLatestAgentMission,
+  recordAgentMissionUsage,
+} from '@/src/lib/missionServer';
+import {
+  missionBlockMessage,
+  missionExecutionIssue,
+  resolveMissionLookup,
+} from '@/src/lib/missionGuard';
+import { resolveCheckpointArtifactRef } from '@/src/lib/checkpointArtifacts';
+import { isDuplicateToolSignature, toolCallSignature } from '@/src/lib/toolCallGuard';
 import {
   createAgentCheckpoint,
   getLatestAgentCheckpoint,
@@ -320,14 +332,14 @@ function renderCheckpointBlock(checkpoint: Pick<AgentCheckpoint, 'runtime' | 'mo
   const runtime = checkpoint.runtime;
   const model = checkpoint.modelState;
   const completed = runtime.completedToolCalls.slice(-12).map((entry) => {
-    // `artifactRef` puede venir de checkpoints antiguos con un storageId.
-    // Para `read_artifact` la referencia válida es el id de la llamada.
-    const artifactReadRef = entry.agentToolCallId ?? entry.artifactRef;
+    // `artifactRef` antiguo puede ser un storageId; `read_artifact` sólo acepta
+    // el id de la llamada. Sin ambos, no se anuncia un artefacto recuperable.
+    const artifactRef = resolveCheckpointArtifactRef(entry);
     const refs = [
       entry.activityId ? `activityId ${entry.activityId}` : null,
       entry.runId ? `runId ${entry.runId}` : null,
       entry.agentToolCallId ? `agentToolCallId ${entry.agentToolCallId}` : null,
-      artifactReadRef ? `artifact ${artifactReadRef}` : null,
+      artifactRef ? `artefacto ${artifactRef}` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -1485,11 +1497,26 @@ export async function POST(req: Request): Promise<NextResponse> {
 
       // Misión que financia el turno. Se carga ANTES del prompt para que el
       // agente conozca objetivo, criterios y saldo antes de delegar/decidir.
+      // S4 — una continuación vinculada mira también la última misión no activa:
+      // una misión exhausted no puede caer en silencio al presupuesto general.
+      const missionIdForTurn = body.missionId?.trim() || delegationMissionId;
+      const missionRelatedPostApproval =
+        postApprovalContinuation &&
+        /Acción confirmada:\s*(assign_activity|propose_mission|delegate_to_agent|invoke_extension)\b/i.test(message);
+      const continuationForMission =
+        !conversational &&
+        (isContinuationMessage(message) || missionRelatedPostApproval || teamContinuation);
+      const missionLookup = resolveMissionLookup({
+        hasExplicitMission: Boolean(missionIdForTurn),
+        continuation: continuationForMission,
+      });
       try {
-        const missionIdForTurn = body.missionId ?? delegationMissionId;
-        mission = missionIdForTurn
-          ? await getAgentMission(missionIdForTurn)
-          : await getActiveAgentMission(agentSessionId);
+        mission =
+          missionLookup === 'explicit' && missionIdForTurn
+            ? await getAgentMission(missionIdForTurn)
+            : missionLookup === 'latest'
+              ? await getLatestAgentMission(agentSessionId)
+              : await getActiveAgentMission(agentSessionId);
         if (
           mission &&
           (String(mission.organizationId) !== String(org.organizationId) ||
@@ -1499,6 +1526,21 @@ export async function POST(req: Request): Promise<NextResponse> {
         }
       } catch {
         mission = null;
+      }
+
+      if (missionLookup === 'explicit' && missionIdForTurn && !mission) {
+        return errorResponse(
+          409,
+          'BAD_REQUEST',
+          'La misión indicada no existe o no pertenece a esta sesión. No se ejecutó ninguna llamada.',
+        );
+      }
+      const missionIssue = missionExecutionIssue(mission, {
+        conversational,
+        delegation: Boolean(body.delegationId),
+      });
+      if (missionIssue && mission) {
+        return errorResponse(409, 'BAD_REQUEST', missionBlockMessage(mission));
       }
 
       // Recursos reales del workspace para que el orquestador no invente colecciones.
@@ -1771,23 +1813,6 @@ export async function POST(req: Request): Promise<NextResponse> {
       });
     }
 
-    /**
-     * C4 — una misión agotada/pausada/cancelada no financia nuevos turnos del
-     * padre. El run hijo conserva su reserva (body.delegationId); el resto debe
-     * ampliar/reanudar la misión o trabajar sin ella.
-     */
-    if (
-      mission &&
-      !body.delegationId &&
-      !conversational &&
-      (mission.status !== 'active' || mission.availableTokens <= 0)
-    ) {
-      return errorResponse(
-        409,
-        'BAD_REQUEST',
-        `La misión «${mission.title}» no tiene saldo autorizado (estado ${mission.status}, disponible ${mission.availableTokens}). Ampliá o reanudá la misión en Team antes de continuar.`
-      );
-    }
     const baseMemoryConfig = readMemoryConfig();
     const delegatedBudget = Number(body.delegationBudgetTokens);
     const missionBudgetCap =
@@ -2634,8 +2659,8 @@ export async function POST(req: Request): Promise<NextResponse> {
               observations.push(toolValidationMessage(def, validation));
               continue;
             }
-            const signature = `${def.name}:${JSON.stringify(nativeArgs)}`;
-            if (seenCalls.has(signature)) {
+            const signature = toolCallSignature(def.name, nativeArgs);
+            if (isDuplicateToolSignature(seenCalls, signature)) {
               observations.push(`[${def.name}] Ya se ejecutó con los mismos argumentos; se omite.`);
               continue;
             }
@@ -3000,8 +3025,8 @@ export async function POST(req: Request): Promise<NextResponse> {
         }
 
         const call = { ...parsedCall.call, args: unwrapNativeArgs(parsedCall.call.args) };
-        const signature = `${call.tool}:${JSON.stringify(call.args)}`;
-        if (seenCalls.has(signature)) {
+        const signature = toolCallSignature(call.tool, call.args);
+        if (isDuplicateToolSignature(seenCalls, signature)) {
           /**
            * C4 — en una continuación, repetir una consulta no debe cerrar el
            * turno si el estado real aún exige misión/colección/delegación.

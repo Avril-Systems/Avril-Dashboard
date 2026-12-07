@@ -27,6 +27,15 @@ import { getActivityDef } from '../convex/lib/harnessActivities.ts';
 import { shouldApplyChatResponse } from '../src/lib/chatTurnIsolation.ts';
 import { countRunEventsBySource, mergeRunEvents } from '../src/lib/runEvents.ts';
 import { mergeActivityPage } from '../src/lib/runActivities.ts';
+import {
+  availableMissionTokens,
+  decideMissionReservation,
+  missionOperationIssue,
+} from '../convex/lib/missionBudget.ts';
+import { missionBlockMessage, missionExecutionIssue, resolveMissionLookup } from '../src/lib/missionGuard.ts';
+import { artifactReferenceIssue } from '../convex/lib/artifactScope.ts';
+import { resolveCheckpointArtifactRef } from '../src/lib/checkpointArtifacts.ts';
+import { isDuplicateToolSignature, toolCallSignature } from '../src/lib/toolCallGuard.ts';
 import { HARNESS_CATALOG } from '../convex/lib/harnessActivities.ts';
 
 const T = (s) => new Date(Date.parse('2026-12-07T00:00:00.000Z') + s * 1000).toISOString();
@@ -302,4 +311,118 @@ test('S3: paginación de actividades deduplica y mantiene orden descendente', ()
   ];
   const merged = mergeActivityPage(first, page);
   assert.deepEqual(merged.map((row) => row.activityId), ['a', 'b', 'c']);
+});
+
+
+// ── S4 · misión, presupuesto, artefactos y duplicados ───────────────────────
+
+const mission = (overrides = {}) => ({
+  status: 'active',
+  availableTokens: 5_000,
+  authorizedBudgetTokens: 10_000,
+  consumedInputTokens: 0,
+  consumedOutputTokens: 0,
+  reservedTokens: 0,
+  title: 'Piloto',
+  ...overrides,
+});
+
+test('S4: misión agotada/pausada/cancelada bloquea la continuación operativa', () => {
+  for (const status of ['exhausted', 'paused', 'cancelled', 'completed']) {
+    const value = mission({ status, availableTokens: 0 });
+    assert.equal(missionExecutionIssue(value, { conversational: false, delegation: false }), `mission_${status}`);
+  }
+  assert.equal(missionExecutionIssue(mission(), { conversational: false, delegation: false }), null);
+  assert.equal(
+    missionExecutionIssue(mission({ status: 'exhausted', availableTokens: 0 }), {
+      conversational: true,
+      delegation: false,
+    }),
+    null,
+  );
+  assert.equal(
+    missionExecutionIssue(mission({ status: 'exhausted', availableTokens: 0 }), {
+      conversational: false,
+      delegation: true,
+    }),
+    null,
+  );
+});
+
+test('S4: activo con cero disponible bloquea; el mensaje guía a Office', () => {
+  const zero = mission({ availableTokens: 0, authorizedBudgetTokens: 0 });
+  assert.equal(missionOperationIssue(zero), 'mission_budget_exhausted');
+  assert.equal(missionExecutionIssue(zero, { conversational: false, delegation: false }), 'mission_budget_exhausted');
+  const message = missionBlockMessage(zero);
+  assert.match(message, /Office \(Misiones\)/);
+  assert.match(message, /No se crea ni se amplía automáticamente/);
+});
+
+test('S4: la continuación mira la última misión; una operación nueva mira la activa', () => {
+  assert.equal(
+    resolveMissionLookup({ hasExplicitMission: true, continuation: true }),
+    'explicit',
+  );
+  assert.equal(
+    resolveMissionLookup({ hasExplicitMission: false, continuation: true }),
+    'latest',
+  );
+  assert.equal(
+    resolveMissionLookup({ hasExplicitMission: false, continuation: false }),
+    'active',
+  );
+});
+
+test('S4: reservas concurrentes no superan el saldo autorizado', () => {
+  const base = mission({ authorizedBudgetTokens: 1_000, consumedInputTokens: 100, reservedTokens: 0 });
+  assert.equal(availableMissionTokens(base), 900);
+  const first = decideMissionReservation(base, 600);
+  assert.equal(first.ok, true);
+  const afterFirst = { ...base, reservedTokens: 600 };
+  const second = decideMissionReservation(afterFirst, 500);
+  assert.equal(second.ok, false);
+  assert.equal(second.reason, 'mission_budget_exhausted');
+  assert.equal(availableMissionTokens(afterFirst), 300);
+  const third = decideMissionReservation(afterFirst, 300);
+  assert.equal(third.ok, true);
+});
+
+test('S4: una misión pausada no reserva aunque tenga saldo', () => {
+  const decision = decideMissionReservation(mission({ status: 'paused', availableTokens: 5_000 }), 100);
+  assert.equal(decision.ok, false);
+  assert.equal(decision.reason, 'mission_paused');
+});
+
+test('S4: referencia de artefacto válida y aislamiento de chat/sesión/agente', () => {
+  const row = {
+    chatId: 'chat-1',
+    sessionId: 'session-1',
+    agentKey: 'marketing',
+    resultStorageId: 'storage-1',
+  };
+  const valid = { row, chatId: 'chat-1', sessionId: 'session-1', agentKey: 'marketing' };
+  assert.equal(artifactReferenceIssue(valid), null);
+  assert.match(artifactReferenceIssue({ ...valid, sessionId: 'session-2' }) ?? '', /sesión/);
+  assert.match(artifactReferenceIssue({ ...valid, agentKey: 'avril' }) ?? '', /agente/);
+  assert.match(artifactReferenceIssue({ ...valid, chatId: 'chat-2' }) ?? '', /chat/);
+  assert.match(
+    artifactReferenceIssue({ ...valid, row: { ...row, resultStorageId: undefined } }) ?? '',
+    /no tiene un resultado guardado/,
+  );
+});
+
+test('S4: checkpoint sólo anuncia artefacto con id de llamada y artefacto', () => {
+  assert.equal(
+    resolveCheckpointArtifactRef({ agentToolCallId: 'call-1', artifactRef: 'call-1' }),
+    'call-1',
+  );
+  assert.equal(resolveCheckpointArtifactRef({ artifactRef: 'storage-legacy' }), null);
+  assert.equal(resolveCheckpointArtifactRef({ agentToolCallId: 'call-1' }), null);
+  assert.equal(resolveCheckpointArtifactRef({}), null);
+});
+
+test('S4: guard de tool duplicada conserva la firma y no confunde argumentos', () => {
+  const seen = new Set([toolCallSignature('get_activity_result', { activityId: 'act_1' })]);
+  assert.equal(isDuplicateToolSignature(seen, toolCallSignature('get_activity_result', { activityId: 'act_1' })), true);
+  assert.equal(isDuplicateToolSignature(seen, toolCallSignature('get_activity_result', { activityId: 'act_2' })), false);
 });
