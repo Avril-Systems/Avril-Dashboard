@@ -7,7 +7,7 @@ Fecha de revisión: 8 de diciembre de 2026. Alcance: este checkout local; no se 
 | Criterio | Estado | Evidencia / reproducción |
 |---|---|---|
 | README explica contrato B2B, inputs, clasificación, adaptadores, dependencias y outputs JSON/CSV | PASS | [README](../README.md#arnés-b2b-y-runs) y [runbook de actividades](./SWARMY_ACTIVITIES.md). |
-| `b2b_intake_original`: fixture sintética conocida produce clasificación, faltantes y borradores no enviados | BLOQUEADO en esta sesión | La fixture son los 10 casos ficticios de `harness/original/b2b/data/solicitudes.json`; el contrato y los conteos previamente observados (10; 4 listas, 4 incompletas, 1 fuera de alcance, 1 duplicada; `draftsNotSent: true`) constan en [SWARMY_ACTIVITIES](./SWARMY_ACTIVITIES.md#7-evidencia-de-ejecución-real-entorno-dev). La reejecución local del adaptador falló antes de iniciar Python: Windows devolvió `spawn python EACCES`; `python`, `python3` y `py` apuntan a alias de WindowsApps que el entorno no puede ejecutar. No se afirma una nueva corrida ni un nuevo resultado de Runs. |
+| `b2b_intake_original`: fixture sintética conocida produce clasificación, faltantes y borradores no enviados | PASS | Ejecución real del adaptador del Dashboard en modo `reglas`: 10 solicitudes, 4 `listo_para_validar`, 4 `faltan_datos`, 1 `fuera_de_alcance`, 1 `duplicado`; `draftsNotSent: true`; CSV con encabezado y 10 filas. S03 produjo los faltantes `nombre`, `empresa`, `ubicacion`, `metros`, `frecuencia` y sus cinco preguntas. Las 24 pruebas unitarias Python también pasan. La corrida local no creó un Run Convex. |
 | `account_qualification`: target público autorizado devuelve señales/razones | PASS parcial (adaptador directo) | El 8 dic 2026, GET a `https://avril.systems/` respondió HTTP 200. Resultado del adaptador: título “Avril Systems”, descripción, Next.js, canal de contacto, 249 palabras, score 2/10 (“bajo”), razones “Canal de contacto o formulario” y “Jerarquía H1 clara”. Reproducir con el comando de abajo. Es un sitio público del proyecto; la petición fue solo de lectura. |
 | `account_qualification`: estado y resultado reales en Runs; error controlado con target inválido | BLOQUEADO | No hay variables de entorno `CONVEX_*`/`SWARMY_*` disponibles en este proceso y no se pudo invocar el endpoint autenticado de asignación/consultar Runs. El adaptador directo no crea Runs. La validación local sí rechaza targets inválidos antes de la petición: `npm run harness:check` cubre localhost y direcciones privadas; no equivale a una actividad `failed` visible en Runs. Requisito: entorno dev autorizado, worker y conexión Convex disponibles, y permiso para crear una ejecución de prueba. |
 | Action Gateway: inventario y contrato al Dashboard, identidad, OAuth, scopes, aprobaciones; sin duplicar gateway | PASS (diseño documentado); ejecución integrada BLOQUEADA | [Inventario y contrato](#action-gateway-e-integración-de-extensiones). Este checkout contiene cliente MCP compartido y ejecutor restringido para You.com Free, pero no el dispatcher/registro de extensiones en el runtime del Dashboard. La nota previa [S01 handoff](./Specs/AVRIL-SWARMY-S01-MCP-HANDOFF.md) describe las discrepancias observadas en referencias de backend/dashboard. |
@@ -23,15 +23,16 @@ Input opcional: `solicitudes` (arreglo JSON sintético de máximo 20 elementos, 
 Comandos reproducibles desde la raíz:
 
 ```powershell
-# Cuando Python esté instalado y ejecutable por el worker
-$env:HARNESS_PYTHON = (Get-Command python).Source
+# Apunta al python.exe ejecutable instalado en este equipo
+$env:HARNESS_PYTHON = '<ruta a python.exe>'
 node --input-type=module -e "import { runOriginalB2B } from './script/harness-original-adapters.mjs'; const r=await runOriginalB2B({modo:'reglas'},{log:()=>{}}); console.log(JSON.stringify({summary:r.summary, first:r.items[0], missing:r.items.find(x=>x.estado==='faltan_datos')?.faltantes, draftsSent:r.items.some(x=>x.enviado!==false)}));"
 
 # Contrato de inputs, incluyendo URL inválida y targets privados
 npm run harness:check
 
-# Pruebas Python del arnés original (si Python está disponible)
-python -m unittest discover -s harness/original/b2b/tests -v
+# Pruebas Python del arnés original: ejecutar desde su carpeta
+Set-Location harness/original/b2b
+& $env:HARNESS_PYTHON -m unittest discover -s tests -v
 ```
 
 Para demostrar Runs: abrir `/agents/swarmy`, elegir B2B → Captación B2B original, usar modo `reglas` y fixture predeterminada, asignar con worker B2B activo y abrir el run para comprobar estado y resultado. Para calificación, usar exclusivamente un dominio público autorizado; asignar `account_qualification` con `https://avril.systems` y comprobar el evento/resultados en el mismo run. Un input inválido como `localhost` debe rechazarse en la validación, antes de cualquier GET.
@@ -62,8 +63,8 @@ Se requiere la versión vigente del runtime Action Gateway y la rama Dashboard q
 ## Evidencia de esta sesión
 
 - PASS: `node --test script/harness-activities-check.mjs` — 13/13; incluye catálogo↔adaptadores, normalización B2B y rechazo de destinos privados.
+- PASS (8 dic 2026): adaptador `runOriginalB2B` con Python 3.14.3 en modo `reglas` — 10/4/4/1/1; S03 con cinco campos faltantes y preguntas; JSON+CSV; ningún borrador enviado.
+- PASS (8 dic 2026): `python -m unittest discover -s tests -v` desde `harness/original/b2b` — 24/24.
 - PASS: `account_qualification` directo a `https://avril.systems` — HTTP 200, 1 objetivo alcanzable, score 2, razones y señales descritas arriba. No genera registro en Runs.
-- BLOQUEADO: `runOriginalB2B` — Python child process inaccesible (`spawn python EACCES`). `python`, `python3` y `py` resuelven a alias de WindowsApps bloqueados en este entorno.
-- BLOQUEADO: `python -m unittest ...` — el sistema no permite ejecutar `python.exe`.
 - El checkout no expuso variables `CONVEX_*` ni `SWARMY_*`; no se conectó a una instancia Convex/Runs.
 - No se modificó código Convex. `convex/_generated/ai/guidelines.md`, obligatorio según `AGENTS.md`, no existe en este checkout.
