@@ -50,6 +50,7 @@
     "monid:live": "node script/monid-live-check.mjs",
     "research:live": "node script/research-live-check.mjs",
     "profiles:monid:live": "node script/profiles-monid-live-check.mjs",
+    "research:ui:check": "node script/research-ui-check.mjs",
     "comms:check": "node script/internal-communication-check.mjs",
     "tasks:check": "node script/tasks-kanban-check.mjs",
     "data:tools:check": "node --test script/data-tools-check.mjs",

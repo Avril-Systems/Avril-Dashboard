@@ -16,6 +16,12 @@ export function recommendHarnesses(
   // La misma heurística determinista, enriquecida con el contexto del
   // Blueprint. Los llamadores del chat siguen pasando solo la intención.
   const text = `${String(intention ?? '')}\n${String(blueprintContext ?? '')}`.toLowerCase();
+  if (/investig|research|evidencia|comparar|comparaci[oó]n|alternativas|due diligence|estudio|an[aá]lisis/.test(text)) {
+    return [
+      { key: 'research', reason: 'La intención pide evidencia, comparación o análisis antes de decidir.' },
+      { key: 'marketing', reason: 'Marketing puede aportar contexto público y mensaje mientras investigas.' },
+    ];
+  }
   if (/waitlist|registro|registros|lead|captaci[oó]n|interesad/.test(text)) {
     return [
       { key: 'marketing', reason: 'La intención es captar registros: mensaje, landing y campaña.' },

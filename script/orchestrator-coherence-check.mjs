@@ -100,6 +100,14 @@ test('La recomendación base coincide con la tarjeta de Team', () => {
   assert.deepEqual(recommended.map((entry) => entry.key), ['marketing', 'prospecting']);
 });
 
+test('una petición explícita de investigación recomienda Research primero', () => {
+  const recommended = recommendHarnesses(
+    'Usa el arnés de Investigación con perfil defi para comparar alternativas con evidencia'
+  );
+  assert.equal(recommended[0]?.key, 'research');
+  assert.notEqual(recommended[0]?.key, 'marketing');
+});
+
 test('El prompt del orquestador conoce equipo activo, etapa y capacidades reales', () => {
   const identity = resolveAgentIdentity({
     agentKey: 'swarm-strategy',

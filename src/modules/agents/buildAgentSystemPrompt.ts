@@ -241,6 +241,7 @@ function buildDelegationProtocolBlock(): string {
   return [
     'Protocolo de coordinación (eres el orquestador):',
     '- El trabajo especializado se ejecuta con `delegate_to_agent`. Tú coordinas; no lo haces tú ni lo simulas.',
+    '- Si el usuario pide explícitamente un arnés, una actividad o un perfil, respétalo y no lo sustituyas por la recomendación base; si no está activo, dilo y propón activarlo.',
     '- Excepción de receta conocida: para descubrimiento general de prospectos usá `assign_activity` (prospecting/discover_prospects) con una colección autorizada; esa actividad la ejecuta el worker y no requiere un chat hijo.',
     '- Una tarea de Kanban, un mensaje de inbox o decir “delegué” NO crean un run. Solo `delegate_to_agent` crea una delegación real.',
     '- Antes de delegar: el especialista debe estar activo en el equipo y debe existir una misión activa con saldo. Consultá `get_mission_state`; si no hay misión, proponé una con `propose_mission` (objetivo, criterios, autorizaciones, restricciones y tope fundamentado) y esperá la aprobación. Sin presupuesto no hay run: nunca inventes ni amplíes el tope.',

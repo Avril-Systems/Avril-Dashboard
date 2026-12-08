@@ -171,3 +171,10 @@ La UI no se pulsó con navegador: se ejercitaron los mismos endpoints que usa (a
 - viewer rechazado.
 
 Sesión de evidencia: `m97ar2y1d0nb5hkj3chyj8gn598kqy65`. Research no alteró el comportamiento de los cuatro arneses existentes.
+
+### Fase C — Integración visible · 2026-12-08
+
+Home muestra Research en ambos idiomas, la recomendación de equipo lo incluye y el orquestador
+respeta una petición explícita de Investigación con perfil. Validado con `npm run research:ui:check`
+3/3 (Home EN/ES, recomendación en Office y conversación natural real). Detalle y evidencia en
+`CERTIFICATION_REPORT_RESEARCH_MONID.md` §8.

@@ -146,3 +146,43 @@ Limitaciones de esta conciliación: no se creó ninguna actividad ni workspace d
 producción para no ensuciar datos reales; la certificación funcional con worker real está hecha en
 dev con el mismo código (`b4a10ff`). El `409 ORGANIZATION_REQUIRED` de metacognición del worker es
 preexistente y no afecta al claim de actividades.
+
+## 8. Fase C — Integración visible de Research · 2026-12-08
+
+Dos omisiones detectadas en pruebas de usuario, corregidas:
+
+1. **`lib/home-copy.ts`**: la biblioteca del workspace mostraba solo cuatro arneses. Añadido
+   **Research** en inglés y **Investigación** en español, con descripción y capacidades del
+   catálogo real (`research_plan`, …). El comentario del panel pasa de cuatro a cinco nativos.
+2. **`src/modules/team/recommendation.ts`**: no contemplaba Research. Nueva regla que lo pone
+   primero ante señales de investigación/evidencia/comparación/alternativas/due diligence/análisis.
+
+Además, para que una petición explícita no se sustituya en silencio:
+
+- Regla en el protocolo del orquestador: si el usuario pide un arnés, actividad o perfil, se
+  respeta y no se sustituye por la recomendación base.
+- El contrato de Research marca `research_profiles` como **implemented** y el dominio de perfiles
+  como `full`; antes el modelo podía declarar el perfil `defi` como «pendiente de asignación».
+
+### Validación desde interfaz real y conversación natural
+
+`npm run research:ui:check` (Playwright + Chrome, servidor y worker reales, inferencia real):
+**3/3 PASS**.
+
+- Home: tarjeta **Research** en inglés y **Investigación** en español tras cambiar idioma, con
+  `research_plan` visible. Captura: `.harness-runs/research-home-library.png`.
+- Office: la tarjeta de equipo recomienda **Investigación** (badge «recomendado») con la intención
+  de investigación.
+- Chat del orquestador: mensaje natural pidiendo «arnés Investigación con perfil defi, no
+  Marketing». La respuesta confirma textualmente Investigación + defi, excluye Marketing y no crea
+  propuestas de `assign_activity` hacia marketing. Captura:
+  `.harness-runs/research-chat-orchestrator.png`.
+
+Pruebas: `orchestrator:check` 13/13, `agents:check` 58/58, `genui:check` 15/15, `harness:check`
+15/15, `research:check` 9/9, `monid:check` 11/11, `extensions:check` 16/16, `contracts:check` 8/8,
+`tsc --noEmit` 0.
+
+Nota: dos frases que verifican suites existentes se conservaron al simplificar («Una pregunta
+informativa del usuario NO autoriza cambios» y «Contratos de arnés»). El orquestador sigue
+reportando capacidades de investigación (`source_search`, `research_artifacts`) como no asignadas;
+eso limita la recuperación de fuentes reales en ese turno, no la elección del arnés ni del perfil.

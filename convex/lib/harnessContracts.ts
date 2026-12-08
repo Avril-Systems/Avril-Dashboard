@@ -594,7 +594,7 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
       { id: 'analysis', label: 'Análisis comparado', description: 'Opciones comparadas contra los checks del perfil.', implemented: 'full', activities: ['research_analysis'], capabilities: ['research_analysis'] },
       { id: 'review', label: 'Revisión adversarial', description: 'Cada opción atacada; riesgos y huecos registrados.', implemented: 'full', activities: ['research_review'], capabilities: ['research_review'] },
       { id: 'recommendation', label: 'Recomendación', description: 'Decisión acotada pendiente de revisión humana.', implemented: 'full', activities: ['research_recommendation'], capabilities: ['research_recommendation'] },
-      { id: 'profiles', label: 'Perfiles de dominio', description: 'Nueve perfiles: ocho integrados y uno Custom por organización.', implemented: 'partial', activities: ['research_plan'], capabilities: ['research_profiles'] },
+      { id: 'profiles', label: 'Perfiles de dominio', description: 'Nueve perfiles: ocho integrados y uno Custom por organización.', implemented: 'full', activities: ['research_plan'], capabilities: ['research_profiles'] },
     ],
     knowledge: [
       { key: 'identity', label: 'Identidad', purpose: 'Qué es Avril y qué no es.', minimum: 'researched' },
@@ -608,7 +608,7 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
       { key: 'source_search', label: 'Búsqueda de fuentes', kind: 'extension', status: 'connectable', purpose: 'Búsqueda autorizada por el host.' },
       { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Recuperación de documentos autorizada.' },
       { key: 'research_artifacts', label: 'Artefactos de investigación', kind: 'integration', status: 'connectable', purpose: 'Resolver de artefactos completados de la misma misión.' },
-      { key: 'research_profiles', label: 'Perfiles de investigación', kind: 'integration', status: 'connectable', purpose: 'Perfiles integrados y Custom por organización.' },
+      { key: 'research_profiles', label: 'Perfiles de investigación', kind: 'integration', status: 'implemented', purpose: 'Ocho perfiles integrados y Custom versionado por organización.' },
       { key: 'paid_data_feeds', label: 'Datasets de pago', kind: 'integration', status: 'not_connected', purpose: 'Acceso a datasets de pago; no contratado ni habilitado.' },
     ],
     inputs: [

@@ -187,6 +187,12 @@ export const homeCopy = {
           description:
             'Triages tickets and incidents, detects severity and prepares the handoff to development.',
         },
+        {
+          key: 'research',
+          name: 'Research',
+          description:
+            'Reduces uncertainty with authorized evidence, compares alternatives and reviews before recommending — without executing the decision.',
+        },
       ],
     },
   },
@@ -368,6 +374,12 @@ export const homeCopy = {
           name: 'Soporte',
           description:
             'Hace triaje de tickets e incidentes, detecta severidad y prepara el handoff para desarrollo.',
+        },
+        {
+          key: 'research',
+          name: 'Investigación',
+          description:
+            'Reduce la incertidumbre con evidencia autorizada, compara alternativas y revisa antes de recomendar, sin ejecutar la decisión.',
         },
       ],
     },
