@@ -51,6 +51,7 @@ const HARNESS_BASE = [
   'set_my_intention',
   'invoke_extension',
   'get_activity_result',
+  'assign_activity',
   'get_operating_state',
   'get_company_blueprint',
   'get_mission_state',
@@ -63,6 +64,7 @@ const HARNESS_BASE = [
 const HARNESS_ESSENTIAL = new Set([
   'invoke_extension',
   'get_activity_result',
+  'assign_activity',
   'data_query_records',
   'data_upsert_record',
   'data_create_collection',
