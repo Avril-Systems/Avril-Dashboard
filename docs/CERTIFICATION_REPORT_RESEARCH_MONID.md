@@ -1,0 +1,121 @@
+# Certificación — Research Harness + Monid (2026-12-08)
+
+Reporte consolidado de la ejecución de:
+[SDD_RESEARCH_HARNESS_INTEGRATION.md](SDD_RESEARCH_HARNESS_INTEGRATION.md) (R0–R4) y
+[SDD_MONID_INTEGRATION.md](SDD_MONID_INTEGRATION.md) (M0–M4).
+
+**Resultado:** R0–R4 completos y certificados en dev; M0–M3 completos y M4 certificado en sus
+rutas de denegación. Única pieza pendiente: el `run` free real de Monid, bloqueado por ausencia
+de `MONID_API_KEY`.
+
+## 1. Commits
+
+| Commit | Contenido |
+|---|---|
+| `ebd61c8` | R0 — baseline, solapamiento con PRs/ramas y puntos de integración |
+| `269273b` | R1 — Research como quinto arnés: catálogo, contrato, persona, adaptadores, activación |
+| `5dc53d4` | R2 — resolver de fuentes/artefactos y cadena de cinco fases |
+| `f3d305b` | R3 — nueve perfiles, Custom versionado, API y panel |
+| `8db9503` | R4 — bloqueo inicial documentado (luego desbloqueado en dev) |
+| `3e2a5a4` | M0–M3 — capacidad Monid acotada por HTTP API |
+| `03d71a4` | Certificación R3/R4 en dev + corrección del scope de fuentes |
+| `596da40` | Regresión live de los cuatro arneses + comando de cierre de M4 |
+
+Todo en `main`, sin force push y sin modificar ramas de alumnos.
+
+## 2. Qué quedó implementado
+
+### Research (R1–R3)
+
+- `research` en `HARNESS_TYPES` con cinco actividades ordenadas y `requiresMission`:
+  `research_plan` → `research_evidence` → `research_analysis` → `research_review` →
+  `research_recommendation`.
+- Harness v0.2.0 vendorizado en `harness/research/` (pin `b38e8158…`, ver `NOTICE.md`).
+- Contrato canónico derivado del manifest, persona e instrucciones de protocolo.
+- `normalizeActivityInput` valida JSON de fase (objeto, ≤150 KB) y el selector de perfil.
+- Adaptadores de worker con `ResearchBlocked → blocked`; `loadArtifact` y `loadSource` acotados a
+  organización y sesión; una lectura **sin** misión pertenece a la sesión, una de **otra** misión
+  se rechaza.
+- Perfiles: 8 integrados del manifest + `custom` con tabla `researchProfiles`, versión asignada
+  por el servidor y snapshot inmutable en el artefacto de plan.
+
+### Monid (M0–M3)
+
+- Transporte HTTP fijo `https://api.monid.ai` (el MCP exige OAuth no soportado).
+- Registro `POST /api/orchestration/extensions/monid` en solo lectura (`discover|inspect|run`),
+  asignable con el toggle existente; clave solo en el worker.
+- Guardas: precio 0 USD demostrable, input ≤8 KB y `maxItems ≤ 5`, sin claves de
+  escritura/contacto/credenciales, 200/202 con polling acotado, sin reenvío ambiguo.
+- Los resultados de Monid son metadatos/snippets y no satisfacen la evidencia de Research sin
+  recuperar la URL con `fetch_url`.
+
+## 3. Pruebas
+
+| Suite | Resultado |
+|---|---|
+| `harness:check` | 15/15 |
+| `agents:check` | 58/58 |
+| `orchestrator:check` | 12/12 |
+| `extensions:check` | 16/16 |
+| `research:check` (offline) | 9/9 |
+| `monid:check` (offline) | 11/11 |
+| `harness:native`, `mcp:security`, `harness:budget`, `harness:delegation`, `turn:closing`, `genui` | PASS |
+| `contracts:check` | 6/7 — la sección API requiere servidor |
+| `native:team:check` (live dev) | 13/13 |
+| `node script/research-live-check.mjs` (live dev) | 11/11 |
+| `node script/profiles-monid-live-check.mjs` (live dev) | 12/12 |
+| `npm run monid:live` | BLOCKED (exit 2): falta `MONID_API_KEY` |
+| `tsc --noEmit` | 0 errores |
+| `npm run build` | PASS, 105 páginas |
+
+## 4. Evidencia live (dev, worker real)
+
+- **R4**: sesión `m97549ybtdvt1dh7b33ajb7wyn8kptv3`, misión
+  `sh7br5xahykzjvy5k2qk7ygt1h8kp87y`.
+  Plan `act_mxf3t9d3_024wum` → fuente real `act_mxf3tb0y_5cogd8` → evidencia
+  `act_mxf3tckb_ozfo62` → análisis `act_mxf3te3f_8m3ojg` → revisión `act_mxf3tfou_knadge` →
+  recomendación `act_mxf3thgp_1ok2uh` (`awaiting_human_review`, `executionAuthorized false`).
+  Regresión Soporte `act_mxf3tj6f_tfctsz`; artefacto ajeno `act_mxf3tlnd_crbw3e` (`blocked`);
+  lectura HTTP entre organizaciones → 403.
+- **R3**: perfil `growth-live` v1→v2→v3; plan con snapshot v2 y v3 sin alterar el anterior;
+  perfil de otra organización `blocked`.
+- **M4 (parcial)**: extensión `pn725f0c849kk577amq37qh96x8kpxeq`; sin clave → `blocked` sin
+  llamada; asignación deshabilitada → `extension_denied`; otra organización no la ve.
+- **Regresión**: sesión `m97ar2y1d0nb5hkj3chyj8gn598kqy65`, `site_audit`
+  `act_mxf3wpic_ti4olt` completada con los cuatro arneses originales.
+
+## 5. Limitaciones
+
+1. **M4 `run` free real pendiente.** No hay `MONID_API_KEY` ni endpoint free confirmado. Cierre
+   exacto:
+   ```sh
+   MONID_API_KEY=... npm run monid:live
+   ```
+   El script verifica discover → inspect (precio 0) → run (`maxItems ≤ 5`), rechazo de pago y
+   revocación.
+2. **UI no pulsada con navegador.** Se ejercitaron los mismos endpoints que usa (activación
+   nativa, misiones, asignación de actividades y perfiles). Las fases se alimentaron con JSON
+   estructurado; no se usó inferencia.
+3. **`contracts:check` 6/7** en local sin servidor; con `npm run dev` activo pasa completa.
+4. **Producción:** los pushes a `main` disparan el despliegue automático de Vercel. El deploy de
+   Convex se hizo **solo a dev** (`academic-chinchilla-476`); no se desplegó Convex a producción.
+
+## 6. Probar en local
+
+```sh
+npx convex dev --once --typecheck=disable   # crea researchProfiles y funciones
+npm run dev
+npm run harness:worker:reactive
+npm run research:check && npm run monid:check
+npm run research:live                      # certificación Research (worker real)
+npm run profiles:monid:live                # perfiles + denegaciones Monid
+npm run native:team:check                  # regresión de los cuatro arneses
+```
+
+Flujo Research en la UI: Office → Team → activar **Investigación** → crear misión →
+`research_plan` con perfil → encadenar fases con el `activityId` anterior → recuperar una URL con
+`fetch_url` y usarla como `sourceRef` en `research_evidence` → revisar la recomendación.
+
+Flujo Monid: definir `MONID_API_KEY` en `.env.local` (solo servidor/worker), registrar la
+capacidad con `POST /api/orchestration/extensions/monid`, asignarla a Research y ejecutar
+`npm run monid:live`.
