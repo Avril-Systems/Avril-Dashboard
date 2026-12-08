@@ -287,7 +287,9 @@ async function loadResearchSource(ctx, sourceRef, expected) {
     if (!row) return undefined;
     if (row.organizationId !== expected.organizationId) return undefined;
     if (row.sessionId !== expected.sessionId) return undefined;
-    if (row.missionId !== expected.missionId) return undefined;
+    // Las lecturas del agente no siempre llevan misión: una lectura sin misión
+    // pertenece a la sesión; una lectura de OTRA misión se rechaza.
+    if (row.missionId !== undefined && row.missionId !== expected.missionId) return undefined;
     if (row.status !== 'completed') return undefined;
     if (row.activity !== 'extension_invoke') return undefined;
     const result = row.result && typeof row.result === 'object' ? row.result : {};

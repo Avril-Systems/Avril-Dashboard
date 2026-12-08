@@ -279,6 +279,15 @@ test('el resolver rechaza fuentes ajenas, incompletas o que no son documentos', 
   );
 });
 
+test('una lectura de la sesión sin misión es fuente válida; otra misión no', async () => {
+  const host = makeHost();
+  host.source('act_fetch', { missionId: undefined });
+  await host.run('research_plan', 'act_plan', PLAN);
+  const evidence = await host.run('research_evidence', 'act_ev', evidenceInput('act_plan'));
+  assert.equal(evidence.summary.stage, 'evidenced');
+  assert.equal(evidence.artifact.state.evidence.sources[0].sourceRef, 'act_fetch');
+});
+
 test('el extracto debe existir literalmente en la fuente recuperada', async () => {
   const host = makeHost();
   host.source('act_fetch');

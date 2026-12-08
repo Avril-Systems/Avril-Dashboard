@@ -47,6 +47,8 @@
     "contracts:check": "node script/harness-contracts-check.mjs",
     "research:check": "node --test script/research-harness-check.mjs",
     "monid:check": "node --test script/monid-check.mjs",
+    "research:live": "node script/research-live-check.mjs",
+    "profiles:monid:live": "node script/profiles-monid-live-check.mjs",
     "comms:check": "node script/internal-communication-check.mjs",
     "tasks:check": "node script/tasks-kanban-check.mjs",
     "data:tools:check": "node --test script/data-tools-check.mjs",

@@ -41,8 +41,8 @@ After each slice: run focused tests and relevant existing checks (harness:check,
 - [x] R0 — Baseline and coordination (2026-12-08)
 - [x] R1 — Native registration (2026-12-08)
 - [x] R2 — Execution and evidence (2026-12-08)
-- [x] R3 — Profiles and Custom (2026-12-08)
-- [ ] R4 — Certification · **BLOCKED** (sin worker/Convex/capacidad de búsqueda live)
+- [x] R3 — Profiles and Custom (2026-12-08, certificado live)
+- [x] R4 — Certification dev (2026-12-08)
 
 ## Execution log
 
@@ -128,3 +128,36 @@ Cómo completar R4 cuando haya entorno:
 4. Recuperar una URL real con `invoke_extension`/`fetch_url` y usarla como `sourceRef` en `research_evidence`.
 5. Verificar en Runs `activity.*`, artefactos con digest, `awaiting_human_review` y que los cuatro arneses originales siguen operando.
 6. Probar aislamiento entre dos organizaciones y que un perfil de otra organización se bloquea.
+
+### R4 — Certification dev · 2026-12-08 · PASS
+
+Se desplegaron funciones a **Convex dev** (`academic-chinchilla-476`, no producción), se levantó `npm run dev` y `npm run harness:worker:reactive`, y se ejecutó `node script/research-live-check.mjs`: **11/11 PASS** con worker real.
+
+Evidencia (workspace de certificación, misión `sh7br5xahykzjvy5k2qk7ygt1h8kp87y`):
+
+| Paso | activityId | Resultado |
+|---|---|---|
+| Plan | `act_mxf3t9d3_024wum` | `planned` |
+| Fuente real (web-fetch, example.com) | `act_mxf3tb0y_5cogd8` | `completed`, 171 chars, `retrieved` |
+| Evidencia | `act_mxf3tckb_ozfo62` | `evidenced`, `evidenceMode retrieved` |
+| Análisis | `act_mxf3te3f_8m3ojg` | `analyzed` |
+| Revisión | `act_mxf3tfou_knadge` | `reviewed` |
+| Recomendación | `act_mxf3thgp_1ok2uh` | `awaiting_human_review`, `executionAuthorized false` |
+| Regresión Soporte (`incident_triage`) | `act_mxf3tj6f_tfctsz` | `completed` |
+| Aislamiento worker (artefacto de otra org) | `act_mxf3tlnd_crbw3e` | `blocked` |
+
+Aislamiento HTTP: lectura cruzada entre organizaciones → **HTTP 403**.
+
+Fallo real encontrado y corregido en la certificación: las lecturas `extension_invoke` no llevan `missionId`, así que el resolver estricto las rechazaba. Regla final: una lectura **sin** misión pertenece a la sesión; una lectura de **otra** misión se rechaza. Cubierto por prueba offline (`research:check` 9/9).
+
+La UI no se pulsó con navegador: se ejercitaron los mismos endpoints que usa (activación nativa, misiones, asignación de actividades, perfiles). Las fases se alimentaron con JSON estructurado; no se usó inferencia.
+
+### R3 — Certificación live · 2026-12-08 · PASS
+
+`node script/profiles-monid-live-check.mjs` → **12/12**:
+
+- 9 perfiles integrados devueltos por la API.
+- `growth-live` v1 → v2 con la misma edición; el listado devuelve la última versión.
+- Plan Custom resuelto por el servidor con snapshot v2 (check `retention`).
+- Nueva edición v3: el plan nuevo usa v3 y el artefacto anterior conserva v2 (snapshot inmutable).
+- Otra organización no ve el perfil; un plan Custom con perfil ajeno queda `blocked` en el worker.

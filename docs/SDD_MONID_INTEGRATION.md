@@ -37,7 +37,7 @@ After each slice: focused tests + extensions:check, mcp:client:check, harness:ch
 - [x] M1 — Assigned capability (2026-12-08)
 - [x] M2 — Cost-bounded execution (2026-12-08, offline)
 - [x] M3 — Agent and evidence integration (2026-12-08)
-- [ ] M4 — Certification · **BLOCKED** (sin clave ni workspace live)
+- [~] M4 — Certification · parcial live (rutas de denegación) · free run **BLOCKED** (sin clave)
 
 ## Execution log
 
@@ -79,3 +79,17 @@ No hay `MONID_API_KEY`, workspace de prueba autorizado ni endpoint free verifica
 3. `discover` → `inspect` para confirmar un endpoint free vigente (precio 0 USD documentado).
 4. `run` con `maxItems <= 5`; registrar `runId`, coste real (`0`), `providerResponse.httpStatus` y origen.
 5. Probar revocación (deshabilitar asignación → `extension_denied`), organización distinta, precio de pago, timeout/202 y clave ausente.
+
+### M4 — Certificación parcial live · 2026-12-08
+
+Ejecutado con worker y servidor reales (`script/profiles-monid-live-check.mjs`, **12/12**):
+
+- Monid registrado como capacidad `api` de solo lectura (extensión `pn725f0c849kk577amq37qh96x8kpxeq`).
+- Asignado al agente Research con el toggle existente.
+- Sin `MONID_API_KEY`, `discover` queda `blocked` con `falta la clave` **sin llamar al proveedor**.
+- Asignación deshabilitada → `extension_denied` (política existente).
+- Otra organización no ve la capacidad ni puede usarla.
+
+**Sigue BLOCKED el free run real** (discover → inspect → run con coste 0 verificado) porque no hay clave de Monid ni endpoint free confirmado en este entorno. No se hizo ninguna llamada real ni se inventó coste.
+
+Para cerrar M4: configurar `MONID_API_KEY` solo en el servidor/worker, asignar la capacidad y ejecutar `discover` → `inspect` (precio 0 USD) → `run` con `maxItems <= 5`; registrar `runId`, coste real y `providerResponse.httpStatus`.
