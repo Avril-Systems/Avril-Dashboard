@@ -42,7 +42,7 @@ After each slice: run focused tests and relevant existing checks (harness:check,
 - [x] R1 — Native registration (2026-12-08)
 - [x] R2 — Execution and evidence (2026-12-08)
 - [x] R3 — Profiles and Custom (2026-12-08)
-- [ ] R4 — Certification
+- [ ] R4 — Certification · **BLOCKED** (sin worker/Convex/capacidad de búsqueda live)
 
 ## Execution log
 
@@ -110,3 +110,21 @@ Limitación: la ejecución live por worker/UI sigue BLOCKED en local (sin servid
 Pruebas: `research:check` 8/8 PASS (borrador Custom con límites, claves reservadas y duplicados; resolución de servidor por organización y bloqueo si falta/es ajena; snapshot con checks y preguntas; alineación con el manifest).
 
 Limitación operativa: las funciones y la tabla nuevas requieren `npx convex deploy` en el deployment de destino. Sin ese paso, la API de perfiles responde error de función inexistente; no es un fallo del código. No se ejecutó ningún despliegue de Convex.
+
+### R4 — Certification · BLOCKED (2026-12-08)
+
+No se ejecutó la certificación live. Prerrequisitos ausentes en este entorno:
+
+- No hay servidor local (`127.0.0.1:3000` no responde) ni Convex dev en ejecución.
+- No hay worker de arneses ni `MONID_API_KEY`/capacidad de búsqueda autorizada para recuperar fuentes reales.
+- `docs/SDD_RESEARCH_HARNESS_INTEGRATION.md` exige además `npx convex deploy` para la tabla/funciones de perfiles; no se ejecutó ningún despliegue de Convex ni manual a producción.
+
+Trabajo independiente completado: build de producción PASS (104 páginas, warnings preexistentes), `tsc --noEmit` 0, regresión de los cuatro arneses existentes en las suites offline, y `research:check` 8/8 con el adaptador y harness reales.
+
+Cómo completar R4 cuando haya entorno:
+1. `npx convex dev --once --typecheck=disable` (o deploy al entorno de prueba) para crear `researchProfiles`.
+2. `npm run dev` + `npm run harness:worker:reactive`.
+3. Activar Research en Team, crear misión, elegir perfil, asignar `research_plan` con `assign_activity`; reintentar la cadena usando `previousActivityId` de cada fase.
+4. Recuperar una URL real con `invoke_extension`/`fetch_url` y usarla como `sourceRef` en `research_evidence`.
+5. Verificar en Runs `activity.*`, artefactos con digest, `awaiting_human_review` y que los cuatro arneses originales siguen operando.
+6. Probar aislamiento entre dos organizaciones y que un perfil de otra organización se bloquea.
