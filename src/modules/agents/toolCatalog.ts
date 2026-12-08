@@ -332,9 +332,9 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       { name: 'title', type: 'string', required: true, description: 'Título corto de la misión.' },
       { name: 'objective', type: 'string', required: true, description: 'Objetivo verificable y acotado.' },
-      { name: 'successCriteria', type: 'object', required: true, description: 'Lista de criterios de éxito medibles.' },
-      { name: 'authorizations', type: 'object', required: true, description: 'Lista de acciones autorizadas (p. ej. leer y escribir en una colección).' },
-      { name: 'restrictions', type: 'object', required: true, description: 'Lista de restricciones (p. ej. no contactar, no publicar).' },
+      { name: 'successCriteria', type: 'array', required: true, description: 'Lista de criterios de éxito medibles.' },
+      { name: 'authorizations', type: 'array', required: true, description: 'Lista de acciones autorizadas (p. ej. leer y escribir en una colección).' },
+      { name: 'restrictions', type: 'array', required: true, description: 'Lista de restricciones (p. ej. no contactar, no publicar).' },
       { name: 'authorizedBudgetTokens', type: 'number', required: true, description: 'Tope de tokens a autorizar (el operador puede ajustarlo antes de aprobar).' },
       { name: 'planId', type: 'string', description: 'Plan relacionado, si existe. Opcional: una misión no requiere plan.' },
       { name: 'objectiveId', type: 'string', description: 'Objetivo del plan relacionado, si existe. Opcional.' },
@@ -512,7 +512,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
       {
         name: 'filters',
-        type: 'object',
+        type: 'array',
         description: 'Array [{field, op, value}] con op eq|in|prefix|gte|lte. Máx. 4.',
       },
       { name: 'limit', type: 'number', description: '1–25 (default 10).' },
@@ -529,7 +529,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
       { name: 'op', type: 'string', required: true, description: 'count | sum | avg | min | max' },
       { name: 'fieldKey', type: 'string', description: 'Campo numérico para sum/avg/min/max.' },
-      { name: 'filters', type: 'object', description: 'Array [{field, op, value}].' },
+      { name: 'filters', type: 'array', description: 'Array [{field, op, value}].' },
       { name: 'groupBy', type: 'string', description: 'Campo indexado para agrupar.' },
     ],
   },
@@ -570,12 +570,12 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'description', type: 'string', description: 'Para qué sirve la colección.' },
       {
         name: 'fields',
-        type: 'object',
+        type: 'array',
         required: true,
         description:
           'Array de campos [{key,label,type,required,indexed,options?,relation?}]. Tipos: text,longtext,number,currency,boolean,date,datetime,email,phone,url,select,multiselect,relation,user.',
       },
-      { name: 'dedupFields', type: 'object', description: 'Keys de campos para dedup (máx. 2).' },
+      { name: 'dedupFields', type: 'array', description: 'Keys de campos para dedup (máx. 2).' },
       { name: 'dedupMode', type: 'string', description: 'block | warn | merge' },
       { name: 'retentionDays', type: 'number', description: '1–3650; opcional.' },
       { name: 'rationale', type: 'string', description: 'Por qué hace falta y qué problema resuelve.' },
@@ -625,13 +625,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'get_harness_contract',
     kind: 'read',
     description:
-      'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son implementadas/conectables/no desarrolladas, si el arnés tiene agente activo y el estado de cada requisito. Si pasas `activity`, evalúa explícitamente esa actividad aunque la intención no la dispare. Úsalo antes de recomendar, delegar o prometer trabajo. Solo lectura.',
+      'Evalúa el contrato y la preparación de un arnés (o del equipo) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son implementadas/conectables/no desarrolladas, si el arnés tiene agente activo y el estado de cada requisito. Si pasas `activity`, evalúa explícitamente esa actividad aunque la intención no la dispare. Úsalo antes de recomendar, delegar o prometer trabajo. Solo lectura.',
     args: [
       { name: 'harnessType', type: 'string', description: 'marketing | prospecting | b2b | support | research. Si se omite, evalúa todos.' },
       { name: 'activity', type: 'string', description: 'Enfoca una actividad concreta del contrato.' },
       {
         name: 'additionalRequirements',
-        type: 'object',
+        type: 'array',
         description:
           'Requisitos adicionales que identifiques por contexto: [{kind:"knowledge"|"capability"|"input", key, label?, reason?, activity?, required?}]. El motor verifica su disponibilidad real; por defecto son advisory y no bloquean. Marca required:true solo si de verdad bloquea la actividad.',
       },
@@ -646,7 +646,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       {
         name: 'sections',
-        type: 'object',
+        type: 'array',
         required: true,
         description:
           'Array de { key, values: string[], status: "researched" | "hypothesis", sources: [{kind: "user"|"url"|"tool"|"activity"|"inference", label, url?, tool?, activityId?, runId?}], notes? }. Keys: identity, website, products_services, value_proposition, ideal_customer, business_model, channels, resources_constraints.',

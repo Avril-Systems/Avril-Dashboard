@@ -114,9 +114,9 @@ function bullets(items: string[]): string {
  * Convex/worker/MCP existen, pero eso no convierte a Avril en un CRM.
  */
 /** Taxonomía compacta: solo lo que cambia una decisión de negocio. */
-function buildBusinessCapabilityBlock(): string {
+function buildBusinessCapabilityBlock(harnessType: ResolvedAgentIdentity['persona']['harnessType']): string {
   const byKey = new Map<string, { label: string; status: string }>();
-  for (const contract of Object.values(HARNESS_CONTRACTS)) {
+  for (const contract of harnessType ? [HARNESS_CONTRACTS[harnessType]] : Object.values(HARNESS_CONTRACTS)) {
     for (const capability of contract.capabilities) {
       if (!byKey.has(capability.key)) byKey.set(capability.key, { label: capability.label, status: capability.status });
     }
@@ -163,7 +163,7 @@ function buildActivityIndexBlock(
   if (persona.harnessType && isHarnessType(persona.harnessType)) {
     const harness = HARNESS_CATALOG[persona.harnessType];
     return [
-      'Actividades de tu arnés (claves; input bajo demanda con `get_harness_contract`):',
+      'Actividades de tu arnés (para ejecución por worker; no limitan el trabajo interno). Evalúa la actividad solicitada con `get_harness_contract(activity)`, aunque no esté recomendada:',
       ...harness.activities.map(
         (activity) => `- ${activity.key}(${compactActivityInputs(activity)}) — ${activity.label}`
       ),
@@ -221,7 +221,7 @@ function buildOrchestratorTeamBlock(
     `Etapa: intención ${hasIntention ? 'definida' : 'sin definir'} · Blueprint ${
       blueprintKnown ? 'con datos' : 'vacío'
     } · equipo ${teamKnown ? `${activeAgents.length} agente(s)` : 'no determinado'} · arneses ${
-      teamKnown ? `${activeHarnessKeys.length}/4` : 'no determinado'
+      teamKnown ? `${activeHarnessKeys.length}/${HARNESS_TYPES.length}` : 'no determinado'
     }.`,
     'Regla: solo los arneses con agente activo reciben trabajo; los demás se activan en Team.',
     ...(recommended.length
@@ -386,7 +386,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     bullets(persona.boundaries),
     'Runs es observabilidad; un pause/stop es una SOLICITUD hasta que llegue `agent.paused`/`agent.stopped`. No maquilles el origen de un dato.',
     '',
-    buildBusinessCapabilityBlock(),
+    buildBusinessCapabilityBlock(persona.harnessType),
     ...(context.tools && context.tools.length
       ? ['', buildToolInstructions(context.tools, { harnessType: persona.harnessType })]
       : ['', 'Sin herramientas de ejecución: conversa y deriva; no inventes acciones.']),

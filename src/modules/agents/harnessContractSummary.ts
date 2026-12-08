@@ -39,7 +39,7 @@ export type HarnessContractLike = {
 };
 
 const statusLabel = (status: string | undefined): string => {
-  if (status === 'not_triggered') return 'sin actividad disparada';
+  if (status === 'not_triggered') return 'no recomendada por la intención';
   if (status === 'startable') return 'ejecutable';
   if (status === 'startable_with_caveats') return 'ejecutable con salvedades';
   if (status === 'needs_human') return 'no ejecutable';
@@ -78,14 +78,13 @@ export function formatHarnessContracts(data: { harnesses?: HarnessContractLike[]
       const activityLines = (harness.activities ?? []).slice(0, 8).map((activity) => {
         const label = activity.label ?? activity.activity ?? '?';
         const status = activity.status;
-        const pertinent = status !== 'not_triggered';
-        const executable = status === 'startable' || status === 'startable_with_caveats';
         const configPending = (activity.requirements ?? []).some(
           (requirement) => requirement.kind === 'config' && requirement.status === 'needs_human'
         );
-        return `${label}: implementada · ${pertinent ? 'pertinente' : 'sin actividad disparada'} · ${
-          executable ? 'ejecutable' : 'no ejecutable'
-        } · config ${configPending ? 'pendiente' : 'ok'}`;
+        const readiness = active === false ? 'sin agente activo' : status === 'not_triggered'
+          ? 'no recomendada; evalúa esta actividad explícitamente si el usuario la pide'
+          : statusLabel(status);
+        return `${label}: implementada · ${readiness} · config ${configPending ? 'pendiente' : 'sin pendientes declarados'}`;
       });
 
       return [
@@ -113,7 +112,7 @@ export function formatHarnessContracts(data: { harnesses?: HarnessContractLike[]
           : '  Configuración de capacidades implementadas: sin pendientes declarados.',
         `  Conectables (requieren asignación o conexión): ${capLabels('connectable') || 'ninguna'}.`,
         `  No desarrolladas (declaradas, sin implementación): ${capLabels('not_connected') || 'ninguna'}.`,
-        startable.length ? `  Ejecutables ahora: ${startable.join('; ')}.` : '  Sin actividades ejecutables ahora.',
+        startable.length ? `  Ejecutables ahora: ${startable.join('; ')}.` : '  Sin actividades recomendadas listas ahora; evalúa la actividad solicitada con get_harness_contract(activity). El trabajo interno autorizado sigue disponible.',
         activityLines.length ? `  Actividades: ${activityLines.join('; ')}.` : '',
         (harness.researchable ?? []).length
           ? `  Investigable: ${labelList(harness.researchable)}.`
