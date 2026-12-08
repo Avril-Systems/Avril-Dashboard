@@ -2,6 +2,8 @@
 import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/mcpClient.ts';
 import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
+import { AdapterBlockedError } from './harness-adapters.mjs';
+import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import { runDiscoverProspects } from './harness-prospects-adapter.mjs';
 import {
@@ -26,6 +28,12 @@ export const ACTIVITY_ADAPTERS = {
   // Actividad del sistema: invocación de una capacidad asignada (P3).
   extension_invoke: runExtensionInvocation,
   agent_delegate_turn: runAgentDelegation,
+  // Research (Avril-Research-Harness v0.2, cinco fases ordenadas)
+  research_plan: (input, ctx) => runResearchPhase(input, ctx, 'research_plan'),
+  research_evidence: (input, ctx) => runResearchPhase(input, ctx, 'research_evidence'),
+  research_analysis: (input, ctx) => runResearchPhase(input, ctx, 'research_analysis'),
+  research_review: (input, ctx) => runResearchPhase(input, ctx, 'research_review'),
+  research_recommendation: (input, ctx) => runResearchPhase(input, ctx, 'research_recommendation'),
 };
 
 const EXTENSION_MAX_ITEMS = 5;
@@ -216,4 +224,57 @@ async function runExtensionInvocation(input, ctx) {
     ...(text ? { text } : {}),
     ...(citations.length ? { citations } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Research — adapta el harness vendorizado al worker existente.
+// ---------------------------------------------------------------------------
+
+/**
+ * Carga el artefacto de una fase anterior SOLO si pertenece a la misma
+ * organización, sesión y misión, está completada y aporta un artefacto.
+ * No hace red y no confía en nada que venga del input del modelo.
+ */
+async function loadResearchArtifact(ctx, artifactActivityId, expected) {
+  const row = await ctx.convex
+    .query(ctx.anyApi.serverOrchestration.getHarnessActivity, {
+      serverSecret: ctx.serverSecret,
+      tenantId: ctx.tenantId,
+      activityId: artifactActivityId,
+    })
+    .catch(() => null);
+  if (!row) return undefined;
+  if (row.organizationId !== expected.organizationId) return undefined;
+  if (row.sessionId !== expected.sessionId) return undefined;
+  if (row.missionId !== expected.missionId) return undefined;
+  if (row.status !== 'completed') return undefined;
+  const artifact = row?.result?.artifact;
+  return artifact && typeof artifact === 'object' && !Array.isArray(artifact) ? artifact : undefined;
+}
+
+/**
+ * Ejecuta una fase de Research con el contexto de confianza del worker.
+ * `ResearchBlocked` se mapea a `AdapterBlockedError` para que el worker cierre
+ * la actividad como `blocked`, nunca como completada.
+ */
+async function runResearchPhase(input, ctx, activity) {
+  const trusted = {
+    organizationId: ctx.organizationId,
+    sessionId: ctx.sessionId,
+    missionId: ctx.missionId,
+    activityId: ctx.activityId,
+    signal: ctx.signal,
+    allowSynthetic: false,
+    loadArtifact: (activityId, expected) => loadResearchArtifact(ctx, activityId, expected),
+  };
+  try {
+    const result = await executeActivity(activity, input ?? {}, trusted);
+    ctx.log(`research ${activity} · ${result?.summary?.stage ?? 'sin etapa'} · ${result?.summary?.profile ?? 'sin perfil'}`);
+    return result;
+  } catch (error) {
+    if (error instanceof ResearchBlocked) {
+      throw new AdapterBlockedError(`research ${activity}: ${error.message}`);
+    }
+    throw error;
+  }
 }

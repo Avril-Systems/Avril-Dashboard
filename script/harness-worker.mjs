@@ -37,10 +37,10 @@ function argValue(name) {
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log(`Uso: node script/harness-worker.mjs [--once] [--mode=reactive|polling]
-       [--harness=support,b2b,prospecting,marketing] [--interval=2000]
+       [--harness=support,b2b,prospecting,marketing,research] [--interval=2000]
        [--heartbeat=45000] [--fallback=300000] [--lease=600000] [--worker-id=...]
 
-Sin --harness ejecuta los cuatro. --once procesa la cola actual y termina.
+Sin --harness ejecuta los cinco. --once procesa la cola actual y termina.
 Default: --mode=polling (rollback). Para el worker reactivo: --mode=reactive.
 Necesita en .env.local (o el entorno):
   CONVEX_URL | NEXT_PUBLIC_CONVEX_URL

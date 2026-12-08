@@ -58,7 +58,7 @@ export function buildTurnGenUi(input: {
   teamPicker?: {
     title: string;
     subtitle?: string;
-    options: Array<{ key: 'support' | 'b2b' | 'prospecting' | 'marketing'; name: string; reason?: string; recommended?: boolean }>;
+    options: Array<{ key: 'support' | 'b2b' | 'prospecting' | 'marketing' | 'research'; name: string; reason?: string; recommended?: boolean }>;
   } | null;
   rejected?: number;
 }): { doc: GenUiDocument | null; rejected: number } {

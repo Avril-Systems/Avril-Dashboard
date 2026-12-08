@@ -1,7 +1,7 @@
 /**
  * I04 — Harness Contracts: verificaciones específicas.
  *
- * Cubre integridad de los cuatro contratos, motor determinista (estados de
+ * Cubre integridad de los cinco contratos, motor determinista (estados de
  * conocimiento, defaults sintéticos, faltantes, extras del orquestador,
  * no-bloqueo por actividad) y la API/Team. No corre la suite completa.
  */
@@ -72,10 +72,10 @@ const webFetch = [{ key: 'web-fetch', enabled: true, type: 'tool' }];
 const noCapabilities = [];
 const noConfig = { nvidiaApiKey: false, githubToken: false };
 
-section('1. Integridad de los cuatro contratos');
+section('1. Integridad de los cinco contratos');
 
 try {
-  assert.equal(HARNESS_CONTRACT_LIST.length, 4);
+  assert.equal(HARNESS_CONTRACT_LIST.length, 5);
   for (const contract of HARNESS_CONTRACT_LIST) {
     assert.ok(contract.domains.length >= 4, `${contract.harnessType}: dominios`);
     assert.ok(contract.mission.length > 30);
@@ -292,12 +292,12 @@ try {
 
   const contracts = await api(`/api/orchestration/harness-contracts?sessionId=${sessionId}`, cookie);
   assert.equal(contracts.status, 200);
-  assert.equal(contracts.body.harnesses.length, 4);
+  assert.equal(contracts.body.harnesses.length, 5);
   const marketing = contracts.body.harnesses.find((h) => h.harnessType === 'marketing');
   assert.ok(['ready', 'partial', 'blocked', 'not_triggered'].includes(marketing.status));
   const prospecting = contracts.body.harnesses.find((h) => h.harnessType === 'prospecting');
   assert.equal(prospecting.status, 'not_triggered');
-  pass('API de Team devuelve los cuatro contratos y su preparación');
+  pass('API de Team devuelve los cinco contratos y su preparación');
 
   let response = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {

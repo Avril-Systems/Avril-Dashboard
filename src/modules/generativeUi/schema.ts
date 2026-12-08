@@ -193,7 +193,7 @@ export const stepsBlockSchema = z.object({
  * Selección de equipo: la tarjeta NO ejecuta nada por sí sola.
  * El usuario selecciona y confirma; el cliente llama al mismo endpoint de Team.
  */
-export const TEAM_HARNESS_KEYS = ['support', 'b2b', 'prospecting', 'marketing'] as const;
+export const TEAM_HARNESS_KEYS = ['support', 'b2b', 'prospecting', 'marketing', 'research'] as const;
 export const teamHarnessKeySchema = z.enum(TEAM_HARNESS_KEYS);
 
 export const teamPickerPropsSchema = z.object({

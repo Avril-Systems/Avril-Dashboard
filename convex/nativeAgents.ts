@@ -21,6 +21,7 @@ const NATIVE_KIND = v.union(
   v.literal('b2b'),
   v.literal('prospecting'),
   v.literal('marketing'),
+  v.literal('research'),
 );
 
 function requireServerSecret(serverSecret: string | undefined) {
@@ -35,6 +36,7 @@ const HARNESS_META: Record<string, { name: string; x: number; y: number }> = {
   b2b: { name: 'B2B', x: 320, y: 120 },
   prospecting: { name: 'Prospección', x: 520, y: 120 },
   marketing: { name: 'Marketing', x: 720, y: 120 },
+  research: { name: 'Investigación', x: 420, y: 220 },
 };
 
 export const addNativeAgentServer = mutation({

@@ -13,7 +13,7 @@ import type { BlueprintSectionKey } from './blueprint';
 
 export const CONTRACT_VERSION = 1;
 
-export type HarnessKey = 'marketing' | 'prospecting' | 'b2b' | 'support';
+export type HarnessKey = 'marketing' | 'prospecting' | 'b2b' | 'support' | 'research';
 
 export type CapabilityStatus = 'implemented' | 'connectable' | 'not_connected';
 
@@ -574,10 +574,124 @@ export const HARNESS_CONTRACTS: Record<HarnessKey, HarnessContract> = {
       },
     ],
   },
+
+  research: {
+    harnessType: 'research',
+    version: CONTRACT_VERSION,
+    label: 'Investigación',
+    mission: 'Reduce la incertidumbre con evidencia, comparación y revisión adversarial; no ejecuta la decisión.',
+    specialization: 'Investigación basada en evidencia, independiente del dominio.',
+    notResponsible: [
+      'Operar en vivo, firmar o enviar transacciones.',
+      'Emitir decisiones clínicas.',
+      'Desplegar cambios.',
+      'Comunicarse con terceros.',
+      'Ejecutar la recomendación de forma autónoma.',
+    ],
+    domains: [
+      { id: 'planning', label: 'Planificación', description: 'Objetivo, decisión, preguntas y criterios de evidencia.', implemented: 'full', activities: ['research_plan'], capabilities: ['research_plan'] },
+      { id: 'evidence', label: 'Evidencia', description: 'Fuentes autorizadas con extractos exactos y claims clasificados.', implemented: 'partial', activities: ['research_evidence'], capabilities: ['source_search', 'web-fetch', 'research_artifacts'] },
+      { id: 'analysis', label: 'Análisis comparado', description: 'Opciones comparadas contra los checks del perfil.', implemented: 'full', activities: ['research_analysis'], capabilities: ['research_analysis'] },
+      { id: 'review', label: 'Revisión adversarial', description: 'Cada opción atacada; riesgos y huecos registrados.', implemented: 'full', activities: ['research_review'], capabilities: ['research_review'] },
+      { id: 'recommendation', label: 'Recomendación', description: 'Decisión acotada pendiente de revisión humana.', implemented: 'full', activities: ['research_recommendation'], capabilities: ['research_recommendation'] },
+      { id: 'profiles', label: 'Perfiles de dominio', description: 'Nueve perfiles: ocho integrados y uno Custom por organización.', implemented: 'partial', activities: ['research_plan'], capabilities: ['research_profiles'] },
+    ],
+    knowledge: [
+      { key: 'identity', label: 'Identidad', purpose: 'Qué es Avril y qué no es.', minimum: 'researched' },
+      { key: 'resources_constraints', label: 'Recursos y restricciones', purpose: 'Límites reales del workspace.', minimum: 'confirmed' },
+    ],
+    capabilities: [
+      { key: 'research_plan', label: 'Plan de investigación', kind: 'activity', status: 'implemented', purpose: 'Definir objetivo, preguntas y criterios.', activities: ['research_plan'] },
+      { key: 'research_analysis', label: 'Análisis comparado', kind: 'activity', status: 'implemented', purpose: 'Comparar opciones y checks del perfil.', activities: ['research_analysis'] },
+      { key: 'research_review', label: 'Revisión adversarial', kind: 'activity', status: 'implemented', purpose: 'Atacar cada opción.', activities: ['research_review'] },
+      { key: 'research_recommendation', label: 'Recomendación', kind: 'activity', status: 'implemented', purpose: 'Decisión pendiente de revisión humana.', activities: ['research_recommendation'] },
+      { key: 'source_search', label: 'Búsqueda de fuentes', kind: 'extension', status: 'connectable', purpose: 'Búsqueda autorizada por el host.' },
+      { key: 'web-fetch', label: 'Lectura web', kind: 'extension', status: 'connectable', purpose: 'Recuperación de documentos autorizada.' },
+      { key: 'research_artifacts', label: 'Artefactos de investigación', kind: 'integration', status: 'connectable', purpose: 'Resolver de artefactos completados de la misma misión.' },
+      { key: 'research_profiles', label: 'Perfiles de investigación', kind: 'integration', status: 'connectable', purpose: 'Perfiles integrados y Custom por organización.' },
+      { key: 'paid_data_feeds', label: 'Datasets de pago', kind: 'integration', status: 'not_connected', purpose: 'Acceso a datasets de pago; no contratado ni habilitado.' },
+    ],
+    inputs: [
+      { key: 'plan', label: 'Plan', purpose: 'JSON del plan: profile, objective, decision, questions, criteria, constraints, searchQueries.', source: 'human' },
+      { key: 'evidence', label: 'Evidencia', purpose: 'JSON de evidencia: previousActivityId, sources y claims.', source: 'human' },
+      { key: 'analysis', label: 'Análisis', purpose: 'JSON de análisis: previousActivityId, options y domainChecks.', source: 'human' },
+      { key: 'review', label: 'Revisión', purpose: 'JSON de revisión: previousActivityId, findings y limitations.', source: 'human' },
+      { key: 'recommendation', label: 'Recomendación', purpose: 'JSON de recomendación: previousActivityId, decision y rationale.', source: 'human' },
+    ],
+    outputs: [
+      { key: 'summary', label: 'Resumen', description: 'Etapa, perfil, modo de evidencia, fuentes y claims.' },
+      { key: 'artifact', label: 'Artefacto', description: 'Cadena completa con digest y predecesor.' },
+      { key: 'recommendation', label: 'Recomendación', description: 'Decisión pendiente de revisión humana; nunca autoriza ejecución.' },
+    ],
+    constraints: [
+      'No fuentes inventadas ni resúmenes de LLM como evidencia primaria.',
+      'Solo resultados completados y autorizados de la misma organización, sesión y misión.',
+      'Las fases son ordenadas: cada una exige el artefacto de la anterior.',
+      'Un hallazgo o recomendación no autoriza ejecución.',
+    ],
+    activities: [
+      {
+        activity: 'research_plan',
+        label: 'Plan de investigación',
+        purpose: 'Definir objetivo, decisión, preguntas y criterios.',
+        knowledge: ['identity', 'resources_constraints'],
+        capabilities: ['research_plan'],
+        inputs: ['plan'],
+      },
+      {
+        activity: 'research_evidence',
+        label: 'Evidencia de investigación',
+        purpose: 'Enlazar extractos exactos a fuentes autorizadas.',
+        knowledge: ['resources_constraints'],
+        capabilities: ['source_search', 'web-fetch', 'research_artifacts'],
+        inputs: ['evidence'],
+      },
+      {
+        activity: 'research_analysis',
+        label: 'Análisis comparado',
+        purpose: 'Comparar opciones contra los checks del perfil.',
+        knowledge: ['identity'],
+        capabilities: ['research_analysis'],
+        inputs: ['analysis'],
+      },
+      {
+        activity: 'research_review',
+        label: 'Revisión adversarial',
+        purpose: 'Atacar cada opción y registrar riesgos.',
+        knowledge: ['identity'],
+        capabilities: ['research_review'],
+        inputs: ['review'],
+      },
+      {
+        activity: 'research_recommendation',
+        label: 'Recomendación',
+        purpose: 'Producir una decisión acotada para revisión humana.',
+        knowledge: ['identity'],
+        capabilities: ['research_recommendation'],
+        inputs: ['recommendation'],
+      },
+    ],
+    dynamicRules: [
+      {
+        id: 'research_investigation',
+        label: 'Investigación / comparación',
+        whenAny: ['investiga', 'investigar', 'investigación', 'research', 'comparar', 'comparación', 'evidencia', 'analizar', 'due diligence', 'validar'],
+        activities: ['research_plan', 'research_evidence', 'research_analysis', 'research_review', 'research_recommendation'],
+        addsInputs: ['plan'],
+      },
+      {
+        id: 'research_decision',
+        label: 'Decisión con evidencia',
+        whenAny: ['decidir', 'decisión', 'recomendación', 'go', 'no go', 'alternativa', 'alternativas', 'riesgo', 'riesgos'],
+        activities: ['research_analysis', 'research_review', 'research_recommendation'],
+        addsInputs: ['analysis', 'review', 'recommendation'],
+      },
+    ],
+  },
 };
 
 export function isHarnessKey(value: unknown): value is HarnessKey {
-  return value === 'marketing' || value === 'prospecting' || value === 'b2b' || value === 'support';
+  return value === 'marketing' || value === 'prospecting' || value === 'b2b' || value === 'support' || value === 'research';
 }
 
 export function getHarnessContract(harnessType: HarnessKey): HarnessContract {
@@ -589,4 +703,5 @@ export const HARNESS_CONTRACT_LIST: HarnessContract[] = [
   HARNESS_CONTRACTS.prospecting,
   HARNESS_CONTRACTS.b2b,
   HARNESS_CONTRACTS.support,
+  HARNESS_CONTRACTS.research,
 ];

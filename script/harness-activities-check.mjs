@@ -13,23 +13,33 @@ import { ACTIVITY_ADAPTERS } from './harness-activity-adapters.mjs';
 import { HarnessInputError, normalizeActivityInput } from '../src/lib/harnessInput.ts';
 import { extractHtmlSignals } from './harness-adapters.mjs';
 
-test('catálogo: 4 arneses, 9 actividades (original + adicional) y campos declarados', () => {
-  assert.equal(HARNESS_TYPES.length, 4);
+test('catálogo: 5 arneses, 14 actividades (original + adicional) y campos declarados', () => {
+  assert.equal(HARNESS_TYPES.length, 5);
   const all = HARNESS_TYPES.flatMap((h) => HARNESS_CATALOG[h].activities);
-  assert.equal(all.length, 9);
-  assert.equal(new Set(all.map((a) => a.key)).size, 9);
+  assert.equal(all.length, 14);
+  assert.equal(new Set(all.map((a) => a.key)).size, 14);
   for (const harness of HARNESS_TYPES) {
     const def = HARNESS_CATALOG[harness];
     assert.ok(def.label);
     assert.ok(def.activities.length >= 2);
-    assert.equal(def.activities.filter((a) => a.origin === 'original').length, 1);
-    const original = def.activities.find((a) => a.origin === 'original');
-    assert.ok(original.sourceUrl, `${harness} original debe declarar sourceUrl`);
+    const originals = def.activities.filter((a) => a.origin === 'original');
+    assert.ok(originals.length <= 1, `${harness}: máximo un original`);
+    if (harness === 'research') {
+      // Research es integración del host, no código de alumno.
+      assert.equal(originals.length, 0);
+      for (const activity of def.activities) {
+        assert.equal(activity.requiresMission, true, `${activity.key}: requiresMission`);
+        assert.ok(activity.sourceUrl, `${activity.key}: sourceUrl del pin`);
+      }
+    } else {
+      assert.equal(originals.length, 1);
+      assert.ok(originals[0].sourceUrl, `${harness} original debe declarar sourceUrl`);
+    }
     for (const activity of def.activities) {
       assert.ok(activity.description);
       assert.ok(activity.defaultTitle);
     }
-    assert.equal(getActivityDef(harness).key, original.key);
+    assert.equal(getActivityDef(harness).key, def.activities[0].key);
   }
 });
 
@@ -90,6 +100,33 @@ test('Soporte original: acepta objeto o arreglo de tickets', () => {
     () => normalizeActivityInput('support', 'support_ticket_triage', { ticket: '{bad' }),
     HarnessInputError
   );
+});
+
+test('Research: cada fase exige su objeto JSON y valida tamaño/forma', () => {
+  const plan = {
+    profile: 'general',
+    objective: 'Validar demanda del Lab',
+    decision: 'Piloto o no',
+    questions: ['¿Hay demanda?'],
+    criteria: ['Evidencia pública'],
+    constraints: ['Solo lectura'],
+    searchQueries: ['avril lab demanda'],
+  };
+  const normalized = normalizeActivityInput('research', 'research_plan', { plan: JSON.stringify(plan) });
+  assert.equal(normalized.input.profile, 'general');
+  assert.deepEqual(normalized.input.questions, ['¿Hay demanda?']);
+  assert.throws(() => normalizeActivityInput('research', 'research_plan', {}), HarnessInputError);
+  assert.throws(() => normalizeActivityInput('research', 'research_plan', { plan: '[]' }), HarnessInputError);
+  assert.throws(() => normalizeActivityInput('research', 'research_plan', { plan: '{bad' }), HarnessInputError);
+  const evidence = { previousActivityId: 'act_1', sources: [], claims: [] };
+  const normalizedEvidence = normalizeActivityInput('research', 'research_evidence', { evidence });
+  assert.equal(normalizedEvidence.input.previousActivityId, 'act_1');
+  for (const key of ['analysis', 'review', 'recommendation']) {
+    assert.throws(
+      () => normalizeActivityInput('research', `research_${key}`, { [key]: 'nope' }),
+      HarnessInputError
+    );
+  }
 });
 
 test('Marketing original: briefing opcional y límite de piezas', () => {

@@ -49,6 +49,7 @@ const NATIVE_OPTIONS = [
   { kind: 'b2b', key: 'b2b', label: 'B2B', hint: 'Cualificación de cuentas' },
   { kind: 'prospecting', key: 'prospecting', label: 'Prospección', hint: 'Descubrimiento de oportunidades' },
   { kind: 'marketing', key: 'marketing', label: 'Marketing', hint: 'Auditoría de sitio y campañas' },
+  { kind: 'research', key: 'research', label: 'Investigación', hint: 'Evidencia, comparación y recomendación' },
 ] as const;
 
 function authHeaders(): Record<string, string> {

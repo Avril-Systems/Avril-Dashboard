@@ -7,6 +7,7 @@ import {
   Layers,
   LifeBuoy,
   Megaphone,
+  Microscope,
   Plus,
   Radar,
   Settings2,
@@ -24,6 +25,7 @@ const HARNESS_ICONS: Record<HarnessType, LucideIcon> = {
   prospecting: Radar,
   b2b: Handshake,
   support: LifeBuoy,
+  research: Microscope,
 };
 
 function Badge({ children, tone }: { children: React.ReactNode; tone: 'brand' | 'muted' }) {

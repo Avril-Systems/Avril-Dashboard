@@ -39,7 +39,7 @@ After each slice: run focused tests and relevant existing checks (harness:check,
 ## Progress
 
 - [x] R0 — Baseline and coordination (2026-12-08)
-- [ ] R1 — Native registration
+- [x] R1 — Native registration (2026-12-08)
 - [ ] R2 — Execution and evidence
 - [ ] R3 — Profiles and Custom
 - [ ] R4 — Certification
@@ -67,3 +67,20 @@ Baseline checks:
 The two `agents:check` failures expected the wording `Alcance: solo tu arnés`, replaced in `0fe57d4` by read-only cross-harness scope. Only the test expectations were updated to the current product contract; no product behaviour changed in R0.
 
 Integration points inventoried for R1: `convex/lib/harnessActivities.ts` (`HARNESS_TYPES`, `ACTIVITY_KEYS`, `HARNESS_CATALOG`), `convex/lib/harnessContracts.ts` (`HarnessKey`, contract), `src/lib/harnessInput.ts`, `script/harness-activity-adapters.mjs`, worker, `agentPersonas.ts`, `toolSelection.ts`, `toolCatalog.ts`, `executeAgentTool.ts`, `readinessServer.ts`, `readiness.ts`, `generativeUi/schema.ts`, `/api/orchestration/agents/native`, `convexServer`, `TeamSetupCard`, `AddAgentDialog`, `harnessStatus`, `extensionAttribution`, `intentionArgs`.
+
+### R1 — Native registration · 2026-12-08
+
+Vendored `Avril-Research-Harness` v0.2.0 at commit `b38e8158e3a8fd7de6520e6c4cffa95ee59d911e` under `harness/research/` (see `NOTICE.md`).
+
+- **Catálogo**: `research` en `HARNESS_TYPES`; cinco actividades (`research_plan`, `research_evidence`, `research_analysis`, `research_review`, `research_recommendation`), todas `requiresMission: true`, con input JSON y `sourceUrl` del pin. Añadidas a `READ_ONLY_ACTIVITY_KEYS` (deterministas, sin efectos externos).
+- **Contrato**: contrato canónico derivado de `manifest.json` (misión, dominios, capacidades con estado real, inputs, outputs, restricciones, cinco actividades y reglas dinámicas).
+- **Input**: `normalizeActivityInput` parsea el JSON de la fase (objeto, ≤150 KB) y lo pasa al adaptador; la puerta estructural profunda la aplica el harness vendorizado.
+- **Worker**: los cinco adaptadores se registran en `script/harness-activity-adapters.mjs`; `ResearchBlocked` → `AdapterBlockedError` para cerrar `blocked`, nunca `completed`. `loadArtifact` solo resuelve artefactos completados de la misma organización, sesión y misión. `loadSource` queda ausente en R1 a propósito: la evidencia se bloquea en vez de inventar fuentes.
+- **Registro nativo**: `convex/nativeAgents.ts`, `/api/orchestration/agents/native`, `TEAM_HARNESS_KEYS`, `activateNativeAgents`, Team picker, Add Agent, `readinessServer` (`ALL_HARNESSES` desde `HARNESS_TYPES`), estados/etiquetas, atribución de extensiones, intenciones, claves de la tarjeta de equipo, enum MCP y ayuda del worker.
+- **Persona**: misión de investigación añadida.
+
+Checks (offline): `harness:check` 15/15, `agents:check` 58/58, `orchestrator:check` 12/12, `genui:check`, `extensions:check` 16/16, `harness:native:check`, `mcp:security:check`, `turn:closing:check`, `harness:budget:check`, `harness:delegation:check`, `tsc --noEmit` 0 errores. `contracts:check` 6/7: la sección de API falla con `fetch failed` por no haber servidor local (entorno).
+
+Smoke del adaptador: `research_plan` ejecutado por el registro real → `stage planned`, digest emitido, `executionAuthorized: false`; `research_evidence` se bloquea sin resolver de fuentes (esperado hasta R2).
+
+Limitaciones: verificación live de worker/Convex/UI BLOCKED en local (sin servidor ni Convex dev); las fases 2–5 no pueden completarse hasta que R2 aporte `loadSource` y se ejercite la cadena de artefactos. El push a `main` dispara el despliegue automático de Vercel a producción; es aditivo (nuevo arnés, sin cambios de comportamiento en los cuatro existentes).

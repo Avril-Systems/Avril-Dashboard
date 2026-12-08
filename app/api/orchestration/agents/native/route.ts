@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { addNativeAgent } from '@/src/lib/convexServer';
 import { forbiddenResponse, orgRequiredResponse, readActiveOrg, sessionBelongsToOrg } from '@/src/lib/orgSession';
 
-const KINDS = ['orchestrator', 'support', 'b2b', 'prospecting', 'marketing'] as const;
+const KINDS = ['orchestrator', 'support', 'b2b', 'prospecting', 'marketing', 'research'] as const;
 type Kind = (typeof KINDS)[number];
 
 /**

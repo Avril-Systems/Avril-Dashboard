@@ -20,6 +20,7 @@ const OPTIONS = [
   { key: 'prospecting', label: 'Prospección', hint: 'Descubrimiento de oportunidades' },
   { key: 'b2b', label: 'B2B', hint: 'Cualificación y relación con cuentas' },
   { key: 'support', label: 'Soporte', hint: 'Tickets, incidencias y handoff' },
+  { key: 'research', label: 'Investigación', hint: 'Evidencia, comparación y recomendación' },
 ] as const;
 
 const HARNESS_LABELS: Record<string, string> = {
@@ -27,6 +28,7 @@ const HARNESS_LABELS: Record<string, string> = {
   prospecting: 'Prospección',
   b2b: 'B2B',
   support: 'Soporte',
+  research: 'Investigación',
 };
 
 export default function TeamSetupCard({

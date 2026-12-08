@@ -21,6 +21,15 @@ function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
+/** Campo JSON de cada fase de Research; el objeto se pasa tal cual al harness. */
+const RESEARCH_INPUT_FIELD: Record<string, string> = {
+  research_plan: 'plan',
+  research_evidence: 'evidence',
+  research_analysis: 'analysis',
+  research_review: 'review',
+  research_recommendation: 'recommendation',
+};
+
 function text(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
 }
@@ -260,6 +269,24 @@ export function normalizeActivityInput(
       const lookbackHours = clampInt(raw.lookbackHours, 1, 168, 24);
       const severity = text(raw.severity).slice(0, 40);
       return { harnessType, input: { lookbackHours, ...(severity ? { severity } : {}) } };
+    }
+    /**
+     * Research: el agente envía el objeto de la fase. El límite de 150 KB y la
+     * validación estructural profunda viven en el harness vendorizado; aquí
+     * solo se garantiza JSON parseado, objeto y tamaño antes de encolar.
+     */
+    case 'research_plan':
+    case 'research_evidence':
+    case 'research_analysis':
+    case 'research_review':
+    case 'research_recommendation': {
+      const field = RESEARCH_INPUT_FIELD[activity as string];
+      const parsed = parseJsonValue(raw[field], field, 150_000);
+      if (parsed === undefined) throw new HarnessInputError(`Falta el objeto JSON '${field}'.`);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new HarnessInputError(`${field} debe ser un objeto JSON.`);
+      }
+      return { harnessType, input: parsed as Record<string, unknown> };
     }
     default: {
       throw new HarnessInputError('Actividad sin normalizador.');

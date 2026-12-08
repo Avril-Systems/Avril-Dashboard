@@ -20,6 +20,7 @@ import type { BlueprintSection, BlueprintSectionKey, WorkspaceBlueprint } from '
 import {
   getHarnessContract,
 } from '../../../convex/lib/harnessContracts.ts';
+import { HARNESS_TYPES } from '../../../convex/lib/harnessActivities.ts';
 import type {
   ContractCapability,
   ContractInput,
@@ -850,6 +851,6 @@ export function assessHarnessReadiness(input: ReadinessInput): HarnessReadiness 
 export function assessAllHarnessReadiness(
   input: Omit<ReadinessInput, 'harnessType'> & { harnessTypes?: HarnessKey[] }
 ): HarnessReadiness[] {
-  const types = input.harnessTypes ?? (['marketing', 'prospecting', 'b2b', 'support'] as HarnessKey[]);
+  const types = input.harnessTypes ?? (HARNESS_TYPES as readonly HarnessKey[]);
   return types.map((harnessType) => assessHarnessReadiness({ ...input, harnessType }));
 }

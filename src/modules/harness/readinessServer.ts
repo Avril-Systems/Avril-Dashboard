@@ -8,6 +8,7 @@ import { getWorkspaceBlueprint } from '@/src/lib/blueprintServer';
 import { getOrchestrationSession, getSessionIntentions, listOrchestrationAgents } from '@/src/lib/convexServer';
 import { harnessKeyOfAgent } from '@/src/modules/agents/activeTeam';
 import { listSessionExtensions } from '@/src/lib/swarmyServer';
+import { HARNESS_TYPES } from '@/convex/lib/harnessActivities';
 import { assessHarnessReadiness } from './readiness';
 import type {
   AssignedCapability,
@@ -17,7 +18,7 @@ import type {
 } from './readiness';
 import type { HarnessKey } from '@/convex/lib/harnessContracts';
 
-const ALL_HARNESSES: HarnessKey[] = ['marketing', 'prospecting', 'b2b', 'support'];
+const ALL_HARNESSES: HarnessKey[] = [...HARNESS_TYPES];
 
 function readinessConfig(): ReadinessConfig {
   return {

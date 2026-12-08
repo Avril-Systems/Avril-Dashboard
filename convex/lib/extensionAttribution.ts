@@ -8,7 +8,7 @@
  * La lista local evita acoplar este helper puro al bundle de actividades; los
  * valores son los mismos cuatro arneses de `HARNESS_TYPES`.
  */
-const HARNESS_ROLES = new Set(['support', 'b2b', 'prospecting', 'marketing']);
+const HARNESS_ROLES = new Set(['support', 'b2b', 'prospecting', 'marketing', 'research']);
 
 function isHarnessRole(value: unknown): value is string {
   return typeof value === 'string' && HARNESS_ROLES.has(value);

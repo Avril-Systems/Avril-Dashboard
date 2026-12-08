@@ -34,9 +34,9 @@ const MOTUSDAO_ERROR =
   'Uncaught Error: No hay agente para el arnés prospecting en esta sesión.\n' +
   '    at handler (../convex/serverIntentions.ts:167:82)\n';
 
-test('MotusDAO: solo el orquestador está activo; los 4 arneses son catálogo', () => {
+test('MotusDAO: solo el orquestador está activo; los 5 arneses son catálogo', () => {
   assert.deepEqual(activeHarnessKeysFromAgents(MOTUSDAO_AGENTS), []);
-  assert.deepEqual(inactiveHarnessKeys([]), ['support', 'b2b', 'prospecting', 'marketing']);
+  assert.deepEqual(inactiveHarnessKeys([]), ['support', 'b2b', 'prospecting', 'marketing', 'research']);
 });
 
 test('MotusDAO: las 3 intenciones se omiten sin tumbar la intención general', () => {

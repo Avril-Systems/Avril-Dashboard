@@ -184,7 +184,7 @@ const TOOLS = [
           type: 'string',
           enum: ['queued', 'running', 'completed', 'failed', 'blocked', 'cancelled'],
         },
-        harnessType: { type: 'string', enum: ['support', 'b2b', 'prospecting', 'marketing'] },
+        harnessType: { type: 'string', enum: ['support', 'b2b', 'prospecting', 'marketing', 'research'] },
         limit: { type: 'integer', minimum: 1, maximum: 20 },
       },
       additionalProperties: false,

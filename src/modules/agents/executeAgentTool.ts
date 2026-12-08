@@ -9,7 +9,7 @@
  * Si falta configuración o el backend falla, devuelve un error explícito
  * (la UI/modelo lo dice tal cual; no se inventan datos).
  */
-import { isActivityForHarness, isHarnessType } from '@/convex/lib/harnessActivities';
+import { HARNESS_TYPES, isActivityForHarness, isHarnessType } from '@/convex/lib/harnessActivities';
 import {
   BLUEPRINT_SECTIONS,
   getSectionDef,
@@ -356,7 +356,7 @@ async function listActivities(args: Record<string, unknown>, scope: ActivityRead
 
   const requestedHarness = asString(args.harnessType);
   if (requestedHarness !== undefined && !isHarnessType(requestedHarness)) {
-    throw new Error('harnessType inválido (support | b2b | prospecting | marketing).');
+    throw new Error(`harnessType inválido (${HARNESS_TYPES.join(' | ')}).`);
   }
   // Sin filtro explícito se conserva el arnés propio; con filtro se permite
   // leer otro arnés de la misma sesión, siempre en solo lectura.
@@ -889,16 +889,16 @@ export async function executeAgentTool(
 
         const requestedHarness = asString(call.args.harnessType, 40);
         if (requestedHarness && !isHarnessKey(requestedHarness)) {
-          throw new Error('harnessType inválido (marketing | prospecting | b2b | support).');
+          throw new Error(`harnessType inválido (${HARNESS_TYPES.join(' | ')}).`);
         }
         if (context.harnessType && requestedHarness && requestedHarness !== context.harnessType) {
           throw new Error('Solo puedes consultar el contrato de tu propio arnés.');
         }
         const harnessTypes = context.harnessType
-          ? [context.harnessType as 'marketing' | 'prospecting' | 'b2b' | 'support']
+          ? [context.harnessType as (typeof HARNESS_TYPES)[number]]
           : requestedHarness
-            ? [requestedHarness as 'marketing' | 'prospecting' | 'b2b' | 'support']
-            : (['marketing', 'prospecting', 'b2b', 'support'] as const);
+            ? [requestedHarness as (typeof HARNESS_TYPES)[number]]
+            : HARNESS_TYPES;
 
         const rawExtras = Array.isArray(call.args.additionalRequirements) ? call.args.additionalRequirements : [];
         const extras: OrchestratorRequirement[] = [];

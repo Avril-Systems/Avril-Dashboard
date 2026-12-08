@@ -1225,7 +1225,7 @@ export async function deleteSession(input: {
 /** Registra el orquestador nativo o un arnés en una sesión (Flujo 04). */
 export async function addNativeAgent(input: {
   sessionId: string;
-  kind: 'orchestrator' | 'support' | 'b2b' | 'prospecting' | 'marketing';
+  kind: 'orchestrator' | 'support' | 'b2b' | 'prospecting' | 'marketing' | 'research';
   actorAddress: string;
 }): Promise<{ agentKey: string; created: boolean }> {
   const client = getClient();

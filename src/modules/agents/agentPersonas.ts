@@ -50,6 +50,8 @@ const HARNESS_MISSIONS: Record<HarnessType, string> = {
     'Prospección: descubres y verificas candidatos, los priorizas con evidencia y propones el siguiente paso comercial.',
   marketing:
     'Marketing: conviertes un briefing en piezas de contenido con investigación y fact-check, sin publicar nada.',
+  research:
+    'Investigación: reduces incertidumbre con evidencia autorizada, comparación de alternativas y revisión adversarial; entregas una recomendación para revisión humana sin ejecutarla.',
 };
 
 const ORCHESTRATOR_PERSONA: AgentPersona = {

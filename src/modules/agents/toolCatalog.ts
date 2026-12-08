@@ -97,7 +97,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       'Actividades de los arneses (cola durable de Convex) con su estado real: queued, running, completed, failed, blocked o cancelled.',
     args: [
       { name: 'runId', type: 'string', description: 'Filtra por runId.' },
-      { name: 'harnessType', type: 'string', description: 'support | b2b | prospecting | marketing.' },
+      { name: 'harnessType', type: 'string', description: 'support | b2b | prospecting | marketing | research.' },
       { name: 'status', type: 'string', description: 'queued | running | completed | failed | blocked | cancelled.' },
       { name: 'limit', type: 'number', description: '1–50 (default 20).' },
     ],
@@ -268,9 +268,9 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Inicia un run independiente de un especialista activo (marketing, prospecting, b2b, support). El hijo usa su propia memoria, intención, tools, presupuesto y checkpoint. Devuelve delegationId; usa get_delegation_result para recuperar el resultado. No es recursivo: el hijo no puede delegar.',
+      'Inicia un run independiente de un especialista activo (marketing, prospecting, b2b, support, research). El hijo usa su propia memoria, intención, tools, presupuesto y checkpoint. Devuelve delegationId; usa get_delegation_result para recuperar el resultado. No es recursivo: el hijo no puede delegar.',
     args: [
-      { name: 'agentKey', type: 'string', required: true, description: 'Especialista activo: marketing | prospecting | b2b | support.' },
+      { name: 'agentKey', type: 'string', required: true, description: 'Especialista activo: marketing | prospecting | b2b | support | research.' },
       { name: 'objective', type: 'string', required: true, description: 'Objetivo concreto y medible del run hijo.' },
       {
         name: 'context',
@@ -629,7 +629,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     description:
       'Evalúa el contrato y la preparación de un arnés (o de los cuatro) contra el Company Blueprint, las capacidades asignadas y la intención vigente. Devuelve qué tenemos, qué falta, qué es investigable, qué necesita el humano, qué actividades pueden comenzar, qué capacidades son implementadas/conectables/no desarrolladas, si el arnés tiene agente activo y el estado de cada requisito. Si pasas `activity`, evalúa explícitamente esa actividad aunque la intención no la dispare. Úsalo antes de recomendar, delegar o prometer trabajo. Solo lectura.',
     args: [
-      { name: 'harnessType', type: 'string', description: 'marketing | prospecting | b2b | support. Si se omite, evalúa los cuatro.' },
+      { name: 'harnessType', type: 'string', description: 'marketing | prospecting | b2b | support | research. Si se omite, evalúa todos.' },
       { name: 'activity', type: 'string', description: 'Enfoca una actividad concreta del contrato.' },
       {
         name: 'additionalRequirements',
@@ -672,7 +672,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         type: 'string',
         required: true,
         description:
-          'Clave exacta del catálogo: support_ticket_triage | incident_triage | b2b_intake_original | account_qualification | github_discovery_original | github_discovery | discover_prospects | marketing_campaign | site_audit.',
+          'Clave exacta del catálogo: support_ticket_triage | incident_triage | b2b_intake_original | account_qualification | github_discovery_original | github_discovery | discover_prospects | marketing_campaign | site_audit | research_plan | research_evidence | research_analysis | research_review | research_recommendation.',
       },
       { name: 'input', type: 'object', description: 'Input de la actividad según su definición (sin secretos). support_ticket_triage exige { ticket: { ticketId, message, scope?, email?, category?, createdAt?, clientIp? } }: ticket puede ser un arreglo (máx. 20), message y ticketId son obligatorios, y el texto va en message (no en body).' },
       { name: 'title', type: 'string', description: 'Título corto opcional para el run.' },
@@ -735,7 +735,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       'Debe existir una decisión o petición de cambio del usuario para ese arnés.',
     ],
     args: [
-      { name: 'harnessType', type: 'string', required: true, description: 'support | b2b | prospecting | marketing.' },
+      { name: 'harnessType', type: 'string', required: true, description: 'support | b2b | prospecting | marketing | research.' },
       { name: 'body', type: 'string', required: true, description: 'Intención breve del arnés.' },
     ],
   },

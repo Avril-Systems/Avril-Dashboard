@@ -13,7 +13,7 @@
  * `script/harness-activity-adapters.mjs`. Nada de actividades decorativas.
  */
 
-export const HARNESS_TYPES = ['support', 'b2b', 'prospecting', 'marketing'] as const;
+export const HARNESS_TYPES = ['support', 'b2b', 'prospecting', 'marketing', 'research'] as const;
 export type HarnessType = (typeof HARNESS_TYPES)[number];
 
 export const ACTIVITY_KEYS = [
@@ -28,6 +28,12 @@ export const ACTIVITY_KEYS = [
   'github_discovery',
   'discover_prospects',
   'site_audit',
+  // Research (Avril-Research-Harness v0.2, cinco fases ordenadas)
+  'research_plan',
+  'research_evidence',
+  'research_analysis',
+  'research_review',
+  'research_recommendation',
 ] as const;
 export type ActivityKey = (typeof ACTIVITY_KEYS)[number];
 
@@ -68,6 +74,11 @@ export const READ_ONLY_ACTIVITY_KEYS = [
   'account_qualification',
   'github_discovery',
   'site_audit',
+  'research_plan',
+  'research_evidence',
+  'research_analysis',
+  'research_review',
+  'research_recommendation',
 ] as const;
 
 const READ_ONLY_ACTIVITY_SET = new Set<string>(READ_ONLY_ACTIVITY_KEYS);
@@ -456,6 +467,119 @@ export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
             type: 'text',
             placeholder: 'high',
             help: 'Filtra por el campo severity del payload cuando exista.',
+          },
+        ],
+      },
+    ],
+  },
+  research: {
+    key: 'research',
+    label: 'Investigación',
+    description:
+      'Reduce incertidumbre con evidencia: planifica, enlaza fuentes autorizadas, compara alternativas, ataca cada opción y deja una recomendación para revisión humana.',
+    activities: [
+      {
+        key: 'research_plan',
+        label: 'Plan de investigación',
+        description: 'Define objetivo, decisión, preguntas, criterios, restricciones y consultas de búsqueda.',
+        defaultTitle: 'Plan de investigación',
+        origin: 'additional',
+        sourceUrl: 'https://github.com/Avril-Systems/Avril-Research-Harness/tree/b38e8158e3a8fd7de6520e6c4cffa95ee59d911e',
+        requiresMission: true,
+        inputFields: [
+          {
+            key: 'plan',
+            label: 'Plan (JSON)',
+            type: 'textarea',
+            required: true,
+            rows: 12,
+            placeholder:
+              '{"profile":"general","objective":"...","decision":"...","questions":["..."],"criteria":["..."],"constraints":["..."],"unknowns":[],"searchQueries":["..."]}',
+            help: 'Objeto JSON: profile (general|defi|quantitative|scientific|market|competitive|business|technology|custom), objective, decision, questions[], criteria[], constraints[], searchQueries[]; unknowns[] opcional.',
+          },
+        ],
+      },
+      {
+        key: 'research_evidence',
+        label: 'Evidencia de investigación',
+        description: 'Enlaza extractos exactos y afirmaciones clasificadas a fuentes autorizadas ya recuperadas.',
+        defaultTitle: 'Evidencia de investigación',
+        origin: 'additional',
+        sourceUrl: 'https://github.com/Avril-Systems/Avril-Research-Harness/tree/b38e8158e3a8fd7de6520e6c4cffa95ee59d911e',
+        requiresMission: true,
+        inputFields: [
+          {
+            key: 'evidence',
+            label: 'Evidencia (JSON)',
+            type: 'textarea',
+            required: true,
+            rows: 12,
+            placeholder:
+              '{"previousActivityId":"act_...","sources":[{"sourceRef":"act_...","excerpt":"...","sourceType":"official_documentation","classification":"primary","limitations":["..."],"lineage":"..."}],"claims":[{"statement":"...","type":"fact","sourceIds":["SRC-1"],"confidence":"high","limitations":["..."]}],"contradictions":[],"gaps":[]}',
+            help: 'previousActivityId del plan completado y sources[] con sourceRef de una actividad autorizada completada; claims[] y contradictions[]/gaps[] opcionales.',
+          },
+        ],
+      },
+      {
+        key: 'research_analysis',
+        label: 'Análisis comparado',
+        description: 'Compara al menos dos opciones contra los checks del perfil y las afirmaciones citadas.',
+        defaultTitle: 'Análisis comparado',
+        origin: 'additional',
+        sourceUrl: 'https://github.com/Avril-Systems/Avril-Research-Harness/tree/b38e8158e3a8fd7de6520e6c4cffa95ee59d911e',
+        requiresMission: true,
+        inputFields: [
+          {
+            key: 'analysis',
+            label: 'Análisis (JSON)',
+            type: 'textarea',
+            required: true,
+            rows: 12,
+            placeholder:
+              '{"previousActivityId":"act_...","options":[{"label":"...","claimIds":["CLM-1"],"tradeoffs":["..."],"risks":["..."],"migration":"...","criteria":["..."]}],"domainChecks":{"alternatives":{"assessment":"...","claimIds":["CLM-1"],"status":"supported"}},"unknowns":[]}',
+            help: 'previousActivityId de la evidencia completada; 2–10 options; domainChecks con los checks del perfil; unknowns[] opcional.',
+          },
+        ],
+      },
+      {
+        key: 'research_review',
+        label: 'Revisión adversarial',
+        description: 'Ataca cada opción y registra riesgos y hallazgos sin resolver.',
+        defaultTitle: 'Revisión adversarial',
+        origin: 'additional',
+        sourceUrl: 'https://github.com/Avril-Systems/Avril-Research-Harness/tree/b38e8158e3a8fd7de6520e6c4cffa95ee59d911e',
+        requiresMission: true,
+        inputFields: [
+          {
+            key: 'review',
+            label: 'Revisión (JSON)',
+            type: 'textarea',
+            required: true,
+            rows: 12,
+            placeholder:
+              '{"previousActivityId":"act_...","findings":[{"optionId":"OPT-1","challenge":"...","claimIds":["CLM-1"],"severity":"high","status":"open","response":"..."}],"limitations":["..."]}',
+            help: 'previousActivityId del análisis completado; findings debe cubrir todas las opciones; limitations[] obligatorio.',
+          },
+        ],
+      },
+      {
+        key: 'research_recommendation',
+        label: 'Recomendación',
+        description: 'Produce una decisión acotada que requiere revisión humana; no autoriza ejecución.',
+        defaultTitle: 'Recomendación de investigación',
+        origin: 'additional',
+        sourceUrl: 'https://github.com/Avril-Systems/Avril-Research-Harness/tree/b38e8158e3a8fd7de6520e6c4cffa95ee59d911e',
+        requiresMission: true,
+        inputFields: [
+          {
+            key: 'recommendation',
+            label: 'Recomendación (JSON)',
+            type: 'textarea',
+            required: true,
+            rows: 12,
+            placeholder:
+              '{"previousActivityId":"act_...","decision":"insufficient_evidence","optionId":null,"claimIds":[],"rationale":"...","whyNot":"...","conditions":["..."],"nextExperiment":"...","unknowns":["..."]}',
+            help: 'previousActivityId de la revisión completada; decision conditional_pilot|no_go|insufficient_evidence; conditions[] y nextExperiment obligatorios.',
           },
         ],
       },
