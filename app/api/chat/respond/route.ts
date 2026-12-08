@@ -745,6 +745,21 @@ function toolCallDetail(tool: string, args: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Referencias compactas de las actividades listadas, para que la traza
+ * persistida conserve los `activityId` reales entre turnos.
+ */
+function activityRefsPreview(tool: string, data: unknown): string | undefined {
+  if (tool !== 'list_activities' && tool !== 'run_overview') return undefined;
+  const rows = Array.isArray((data as any)?.activities) ? ((data as any).activities as any[]) : [];
+  const refs = rows
+    .filter((row) => typeof row?.activityId === 'string' && row.activityId)
+    .slice(0, 5)
+    .map((row) => `${row.activityId} (${row.harnessType}/${row.activity} · ${row.status})`)
+    .join(', ');
+  return refs ? refs.slice(0, 600) : undefined;
+}
+
 export async function POST(req: Request): Promise<NextResponse> {
   try {
     /** Wallet verificada por cookie firmada; null si no hay sesión. */
@@ -1464,7 +1479,14 @@ export async function POST(req: Request): Promise<NextResponse> {
           .reverse()
           .map((call: any) => {
             const tool = String(call.tool ?? '');
-            const detail = toolCallDetail(tool, call.args);
+            // Las tools de listado guardan sus referencias en `resultPreview`:
+            // así el siguiente turno conserva los activityId sin repetir la búsqueda.
+            const persistedRefs =
+              (tool === 'list_activities' || tool === 'run_overview') &&
+              typeof call.resultPreview === 'string'
+                ? call.resultPreview.trim()
+                : '';
+            const detail = persistedRefs || toolCallDetail(tool, call.args);
             return {
               tool,
               ok: call.ok === true,
@@ -3335,6 +3357,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           turnObservations.push(lastObservation);
 
           let callId: string | null = null;
+          const activityRefs = artifact ? undefined : activityRefsPreview(outcome.tool, readData);
           try {
             callId = await recordAgentToolCall({
               chatId,
@@ -3346,6 +3369,7 @@ export async function POST(req: Request): Promise<NextResponse> {
               error: outcome.ok ? undefined : outcome.error,
               runId: typeof readData?.runId === 'string' ? readData.runId : undefined,
               activityId: typeof readData?.activityId === 'string' ? readData.activityId : undefined,
+              ...(activityRefs ? { resultPreview: activityRefs } : {}),
               ...(artifact
                 ? {
                     resultStorageId: artifact.storageId,

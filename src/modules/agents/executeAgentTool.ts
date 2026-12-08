@@ -1164,10 +1164,18 @@ export function summarizeToolOutcome(
         .slice(0, 5)
         .map(([type, n]) => `${type}×${n}`)
         .join(', ');
+      const activityRefs = acts
+        .slice(0, 5)
+        .map(
+          (row: any) =>
+            `- ${row.harnessType}/${row.activity} · ${activityStatusLabel(row.status)}${row.activityId ? ` · activityId ${row.activityId}` : ''}`,
+        )
+        .join('\n');
       return [
         `Run ${data.runId}: ${data.eventCount} evento(s) (${data.firstAt ?? '—'} → ${data.lastAt ?? '—'}).`,
         types ? `Tipos de evento: ${types}.` : '',
         `Actividades: ${acts.length}${acts.length ? ` (${statusBreakdown(acts)})` : ''}.`,
+        activityRefs ? `Referencias:\n${activityRefs}` : '',
         `Errores recientes: ${Array.isArray(data.recentErrors) ? data.recentErrors.length : 0}.`,
       ]
         .filter(Boolean)
@@ -1337,7 +1345,7 @@ export function summarizeToolOutcome(
         .slice(0, 5)
         .map(
           (row: any) =>
-            `- ${row.harnessType}/${row.activity} · ${activityStatusLabel(row.status)}${row.error ? ` (${sanitizeToolError(row.error)})` : ''} · run ${row.runId}`,
+            `- ${row.harnessType}/${row.activity} · ${activityStatusLabel(row.status)}${row.error ? ` (${sanitizeToolError(row.error)})` : ''}${row.activityId ? ` · activityId ${row.activityId}` : ''} · run ${row.runId}`,
         )
         .join('\n');
       return [
