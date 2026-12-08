@@ -42,6 +42,13 @@ This README summarizes what we shipped for the hackathon and lists **verifiable 
 - [`docs/FULL_DEMO_CHECKLIST.md`](docs/FULL_DEMO_CHECKLIST.md) — end-to-end demo story.
 - [`docs/STARTUP_AGENT_GENERATOR.md`](docs/STARTUP_AGENT_GENERATOR.md) — startup swarm generation flow, policies, and safety model.
 - [`docs/ENS_SUBDOMAIN_AUTOMATION.md`](docs/ENS_SUBDOMAIN_AUTOMATION.md) — ENS subdomain payload/execution path under `prism-protocol.eth`.
+- [`docs/B2B_ACTION_GATEWAY_CLOSEOUT.md`](docs/B2B_ACTION_GATEWAY_CLOSEOUT.md) — contract, reproducible checks, evidence matrix, and concrete blockers for B2B Runs / Action Gateway.
+
+## Arnés B2B y Runs
+
+The original B2B harness is registered as `b2b_intake_original` and runs through the existing worker adapter in `script/harness-original-adapters.mjs`; its logic remains in `harness/original/b2b/`. The fixture and sector catalog are synthetic (`data/solicitudes.json`, `config/sector.json`). Inputs are an optional JSON array of up to 20 requests (`id`, `mensaje`, optional `remitente`), optional sector JSON, and `modo: reglas|modelo`. The rules mode has no model dependency; model mode requires an authorized `ANTHROPIC_API_KEY` and may incur external API usage.
+
+The harness classifies category/service and lead status, identifies missing fields and follow-up questions, detects simple duplicates/urgency/price requests, and produces a response draft. Drafts are never sent. The adapter returns summary + full JSON items + CSV content; the original runner also writes `leads.json`/`leads.csv` in its output folder. The Dashboard worker persists the result in the activity and exposes its actual status/result in Runs. `account_qualification` is an additional activity: it performs read-only HTTP GETs to explicitly authorized public URLs, extracts technical/business signals and explains a 0–10 fit score. It rejects private/local destinations before fetching. See the closeout report for exact reproduction steps and verified vs blocked criteria.
 
 ---
 
