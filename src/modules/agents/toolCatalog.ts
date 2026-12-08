@@ -674,7 +674,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         description:
           'Clave exacta del catálogo: support_ticket_triage | incident_triage | b2b_intake_original | account_qualification | github_discovery_original | github_discovery | discover_prospects | marketing_campaign | site_audit.',
       },
-      { name: 'input', type: 'object', description: 'Input de la actividad según su definición (sin secretos).' },
+      { name: 'input', type: 'object', description: 'Input de la actividad según su definición (sin secretos). support_ticket_triage exige { ticket: { ticketId, message, scope?, email?, category?, createdAt?, clientIp? } }: ticket puede ser un arreglo (máx. 20), message y ticketId son obligatorios, y el texto va en message (no en body).' },
       { name: 'title', type: 'string', description: 'Título corto opcional para el run.' },
       { name: 'taskId', type: 'string', description: 'Tarea del tablero a la que se vincula esta ejecución.' },
       { name: 'missionId', type: 'string', description: 'Misión activa autorizada por el operador. Obligatoria para discover_prospects; el servidor no la sustituye por la última activa.' },
