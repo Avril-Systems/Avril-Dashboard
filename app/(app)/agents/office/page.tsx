@@ -9,6 +9,7 @@ import RunsOverview from '@/src/components/office/RunsOverview';
 import TasksBoard from '@/src/components/office/TasksBoard';
 import AgentExtensionsPanel from '@/src/components/office/AgentExtensionsPanel';
 import AgentMissionsPanel from '@/src/components/office/AgentMissionsPanel';
+import ResearchProfilesPanel from '@/src/components/office/ResearchProfilesPanel';
 import CompanyBlueprintCard from '@/src/components/office/CompanyBlueprintCard';
 import { displayAgentKeyName, displayAgentName } from '@/src/lib/agentDisplay';
 import TeamSetupCard from '@/src/components/office/TeamSetupCard';
@@ -981,6 +982,7 @@ No actives el equipo ni ejecutes actividades sin mi confirmación.`;
               <div className="space-y-4 border-t border-border/50 p-3">
                 <BlueprintWorkspace sessionId={sessionId} />
                 <AgentMissionsPanel sessionId={sessionId} />
+                <ResearchProfilesPanel />
                 <GlassPanel className="space-y-3 p-4">
                   <h4 className={cn(avrilTypography.card, 'text-sm')}>Quién coordina la sesión</h4>
                   <p className="text-xs text-muted-foreground">

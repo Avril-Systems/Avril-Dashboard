@@ -41,7 +41,7 @@ After each slice: run focused tests and relevant existing checks (harness:check,
 - [x] R0 — Baseline and coordination (2026-12-08)
 - [x] R1 — Native registration (2026-12-08)
 - [x] R2 — Execution and evidence (2026-12-08)
-- [ ] R3 — Profiles and Custom
+- [x] R3 — Profiles and Custom (2026-12-08)
 - [ ] R4 — Certification
 
 ## Execution log
@@ -97,3 +97,16 @@ Pruebas nuevas: `npm run research:check` 5/5 PASS con el adaptador real y el har
 Regresión: `harness:check` 15/15, `agents:check` 58/58, `orchestrator:check` 12/12, `tsc --noEmit` 0.
 
 Limitación: la ejecución live por worker/UI sigue BLOCKED en local (sin servidor, Convex ni capacidad de búsqueda autorizada). La prueba offline ejercita el adaptador y el harness reales, no fixtures del harness.
+
+### R3 — Profiles and Custom · 2026-12-08
+
+- **Nueve perfiles**: los ocho integrados salen del manifest vendorizado; un test compara claves y orden con `harness/research/manifest.json` para evitar deriva. `custom` requiere snapshot de servidor.
+- **Selector**: `research_plan` expone `profile` (select) y `customProfileId` (texto) en las superficies existentes (wizard y preflight de Team). El selector solo sobrescribe el perfil si el operador elige uno; el JSON del plan sigue siendo la fuente por defecto.
+- **Custom autorizado**: el input del modelo solo lleva `profileId`; el adaptador lo quita antes del harness y resuelve la última versión desde Convex con la organización, sesión y misión del worker. Configuración inline, de otra organización o inexistente → `blocked`.
+- **Versionado**: tabla `researchProfiles` + `saveResearchProfileServer` (rol operator+, versión = máximo + 1, nunca del cliente), `listResearchProfilesServer` y `getResearchProfileServer`. API `GET/POST /api/orchestration/research/profiles`. La versión de la organización sale de la cookie; el rol se revalida en Convex.
+- **Snapshot**: el artefacto de plan guarda `customProfile` con sus checks; las fases posteriores usan el snapshot aunque el perfil cambie.
+- **UI mínima**: `ResearchProfilesPanel` en la configuración avanzada de Office (listado de integrados, custom de la organización y formulario de nueva versión). Sin rediseño.
+
+Pruebas: `research:check` 8/8 PASS (borrador Custom con límites, claves reservadas y duplicados; resolución de servidor por organización y bloqueo si falta/es ajena; snapshot con checks y preguntas; alineación con el manifest).
+
+Limitación operativa: las funciones y la tabla nuevas requieren `npx convex deploy` en el deployment de destino. Sin ese paso, la API de perfiles responde error de función inexistente; no es un fallo del código. No se ejecutó ningún despliegue de Convex.

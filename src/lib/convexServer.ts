@@ -1402,3 +1402,51 @@ export async function listInferenceUsage(args: {
   })) as InferenceUsageRow[];
   return Array.isArray(rows) ? rows : [];
 }
+
+// ---------------------------------------------------------------------------
+// R3 — Perfiles Custom de Research (organización autenticada; versión servidor)
+// ---------------------------------------------------------------------------
+
+export type ResearchProfileRow = {
+  _id?: string;
+  id?: string;
+  organizationId: string;
+  profileId: string;
+  version: number;
+  label: string;
+  checks: Array<{ key: string; description: string }>;
+  questions: string[];
+  preferredSources: string[];
+  criteria: string[];
+  restrictions: string[];
+  deliverables: string[];
+  createdBy: string;
+  createdAt: string;
+};
+
+export async function listResearchProfiles(organizationId: string): Promise<ResearchProfileRow[]> {
+  const client = getClient();
+  return (await (client as any).query('researchProfiles:listResearchProfilesServer', {
+    serverSecret: requireServerSecret(),
+    organizationId,
+  })) as ResearchProfileRow[];
+}
+
+export async function saveResearchProfile(args: {
+  organizationId: string;
+  actorAddress: string;
+  profileId: string;
+  label: string;
+  checks: Array<{ key: string; description: string }>;
+  questions: string[];
+  preferredSources: string[];
+  criteria: string[];
+  restrictions: string[];
+  deliverables: string[];
+}): Promise<ResearchProfileRow> {
+  const client = getClient();
+  return (await (client as any).mutation('researchProfiles:saveResearchProfileServer', {
+    serverSecret: requireServerSecret(),
+    ...args,
+  })) as ResearchProfileRow;
+}

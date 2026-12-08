@@ -8,6 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTIVITY_ADAPTERS } from './harness-activity-adapters.mjs';
+import { readFileSync } from 'node:fs';
+import { BUILT_IN_RESEARCH_PROFILES, normalizeProfileDraft } from '../convex/lib/researchProfiles.ts';
 
 const SCOPE = { organizationId: 'org_r2', sessionId: 'sess_r2', missionId: 'mission_r2' };
 const SOURCE_TEXT =
@@ -16,8 +18,10 @@ const SOURCE_TEXT =
 
 function makeHost() {
   const rows = new Map();
+  const profiles = new Map();
   const host = {
     rows,
+    profiles,
     ctx(activityId) {
       return {
         ...SCOPE,
@@ -26,8 +30,17 @@ function makeHost() {
         serverSecret: 'server_secret_r2',
         log: () => {},
         signal: undefined,
-        convex: { query: async (_fn, args) => rows.get(args.activityId) ?? null },
-        anyApi: { serverOrchestration: { getHarnessActivity: 'getHarnessActivity' } },
+        convex: {
+          query: async (fn, args) => {
+            if (fn === 'getHarnessActivity') return rows.get(args.activityId) ?? null;
+            if (fn === 'getResearchProfileServer') return profiles.get(args.profileId) ?? null;
+            return null;
+          },
+        },
+        anyApi: {
+          serverOrchestration: { getHarnessActivity: 'getHarnessActivity' },
+          researchProfiles: { getResearchProfileServer: 'getResearchProfileServer' },
+        },
       };
     },
     async run(key, activityId, input) {
@@ -70,6 +83,24 @@ function makeHost() {
     },
   };
   return host;
+}
+
+function profile(profileId, overrides = {}) {
+  return {
+    organizationId: SCOPE.organizationId,
+    profileId,
+    version: 2,
+    label: 'Growth research',
+    checks: [{ key: 'qualified_demand', description: 'Assess demonstrated demand.' }],
+    questions: ['Which segments show credible demand?'],
+    preferredSources: [],
+    criteria: ['Evidence of qualified interest'],
+    restrictions: ['No outreach'],
+    deliverables: ['Evidence-linked comparison'],
+    createdBy: '0x0000000000000000000000000000000000000001',
+    createdAt: '2026-12-08T10:00:00.000Z',
+    ...overrides,
+  };
 }
 
 const PLAN = {
@@ -296,4 +327,94 @@ test('el recomendador no autoriza ejecución y bloquea un piloto con hallazgos a
     () => host.run('research_recommendation', 'act_reco', pilot),
     /unresolved high\/critical review finding|pilot requires|domain checks|unresolved contradictory/
   );
+});
+
+
+test('borrador de perfil custom: límites, claves reservadas y duplicados', () => {
+  const draft = normalizeProfileDraft(profile('growth-research'));
+  assert.equal(draft.profileId, 'growth-research');
+  assert.equal(draft.checks[0].key, 'qualified_demand');
+
+  assert.throws(() => normalizeProfileDraft({ ...profile('x'), checks: [] }), /mínimo 1 check/);
+  assert.throws(
+    () => normalizeProfileDraft({ ...profile('x'), checks: [{ key: 'alternatives', description: 'x' }] }),
+    /reservada/
+  );
+  assert.throws(
+    () => normalizeProfileDraft({ ...profile('x'), checks: [{ key: 'Bad-Key', description: 'x' }] }),
+    /minúsculas/
+  );
+  assert.throws(
+    () =>
+      normalizeProfileDraft({
+        ...profile('x'),
+        checks: [
+          { key: 'one', description: 'a' },
+          { key: 'one', description: 'b' },
+        ],
+      }),
+    /duplicadas/
+  );
+  assert.throws(() => normalizeProfileDraft({ ...profile('x'), questions: [] }), /mínimo 1/);
+  assert.throws(() => normalizeProfileDraft({ ...profile('x'), criteria: [] }), /mínimo 1/);
+  assert.throws(() => normalizeProfileDraft({ ...profile('x'), deliverables: [] }), /mínimo 1/);
+  assert.throws(
+    () => normalizeProfileDraft({ ...profile('x'), questions: ['a'.repeat(501)] }),
+    /máximo 500/
+  );
+});
+
+test('perfil custom: el servidor resuelve la configuración y bloquea si falta o es ajena', async () => {
+  const host = makeHost();
+  host.profiles.set('growth-research', profile('growth-research'));
+  const plan = await host.run('research_plan', 'act_plan_custom', {
+    ...PLAN,
+    profile: 'custom',
+    profileId: 'growth-research',
+  });
+  assert.equal(plan.summary.stage, 'planned');
+  assert.equal(plan.summary.profile, 'custom');
+  const snapshot = plan.artifact.state.plan.customProfile;
+  assert.equal(snapshot.profileId, 'growth-research');
+  assert.equal(snapshot.version, 2);
+  assert.equal(snapshot.checks[0].key, 'qualified_demand');
+  // El snapshot añade los checks base de custom y las preguntas del perfil.
+  assert.deepEqual(
+    plan.artifact.state.plan.questions.slice(0, 1),
+    ['Which segments show credible demand?']
+  );
+  assert.deepEqual(plan.artifact.state.plan.constraints.slice(0, 1), ['No outreach']);
+
+  // Sin profileId: bloqueado.
+  await assert.rejects(
+    () => host.run('research_plan', 'act_plan_no_id', { ...PLAN, profile: 'custom' }),
+    /perfil custom requiere profileId/
+  );
+  // Perfil inexistente: bloqueado.
+  await assert.rejects(
+    () => host.run('research_plan', 'act_plan_missing', { ...PLAN, profile: 'custom', profileId: 'nope' }),
+    /perfil custom no autorizado o inexistente/
+  );
+  // Perfil de otra organización: el resolver lo rechaza.
+  host.profiles.set('foreign', profile('foreign', { organizationId: 'org_other' }));
+  await assert.rejects(
+    () => host.run('research_plan', 'act_plan_foreign', { ...PLAN, profile: 'custom', profileId: 'foreign' }),
+    /perfil custom no autorizado o inexistente/
+  );
+});
+
+
+test('los perfiles integrados coinciden con el manifest vendorizado', () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL('../harness/research/manifest.json', import.meta.url), 'utf8')
+  );
+  assert.deepEqual(
+    BUILT_IN_RESEARCH_PROFILES.map((profile) => profile.key),
+    Object.keys(manifest.profiles)
+  );
+  assert.deepEqual(
+    manifest.activities.map((activity) => activity.activity),
+    ['research_plan', 'research_evidence', 'research_analysis', 'research_review', 'research_recommendation']
+  );
+  assert.equal(manifest.activities.every((activity) => activity.requiresMission), true);
 });

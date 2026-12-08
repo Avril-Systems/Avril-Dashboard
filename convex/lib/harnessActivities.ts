@@ -488,6 +488,31 @@ export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
         requiresMission: true,
         inputFields: [
           {
+            key: 'profile',
+            label: 'Perfil (opcional)',
+            type: 'select',
+            options: [
+              { value: '', label: 'Usar el perfil del plan JSON' },
+              { value: 'general', label: 'General' },
+              { value: 'defi', label: 'DeFi' },
+              { value: 'quantitative', label: 'Cuantitativa' },
+              { value: 'scientific', label: 'Científica' },
+              { value: 'market', label: 'Mercado' },
+              { value: 'competitive', label: 'Competencia' },
+              { value: 'business', label: 'Negocio' },
+              { value: 'technology', label: 'Tecnología' },
+              { value: 'custom', label: 'Custom (perfil de la organización)' },
+            ],
+            help: 'Si eliges un perfil, sobrescribe el del JSON. custom requiere un perfil versionado de la organización.',
+          },
+          {
+            key: 'customProfileId',
+            label: 'Perfil custom (opcional)',
+            type: 'text',
+            placeholder: 'growth-research',
+            help: 'ID del perfil custom de la organización; obligatorio si el perfil es custom. La configuración la resuelve el servidor.',
+          },
+          {
             key: 'plan',
             label: 'Plan (JSON)',
             type: 'textarea',

@@ -312,12 +312,63 @@ async function loadResearchSource(ctx, sourceRef, expected) {
   }
 }
 
+
+/**
+ * Resuelve el perfil Custom autorizado de la organización. La configuración
+ * nunca viaja en el input del modelo: solo el `profileId`, y el servidor lee la
+ * última versión de la organización autenticada.
+ */
+async function loadResearchProfile(ctx, profileId) {
+  try {
+    const row = await ctx.convex.query(ctx.anyApi.researchProfiles.getResearchProfileServer, {
+      serverSecret: ctx.serverSecret,
+      organizationId: ctx.organizationId,
+      profileId,
+    });
+    if (!row) return undefined;
+    if (row.organizationId !== ctx.organizationId) return undefined;
+    return {
+      organizationId: ctx.organizationId,
+      profileId: row.profileId,
+      version: row.version,
+      label: row.label,
+      checks: row.checks,
+      questions: row.questions,
+      preferredSources: row.preferredSources,
+      criteria: row.criteria,
+      restrictions: row.restrictions,
+      deliverables: row.deliverables,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Ejecuta una fase de Research con el contexto de confianza del worker.
  * `ResearchBlocked` se mapea a `AdapterBlockedError` para que el worker cierre
  * la actividad como `blocked`, nunca como completada.
  */
 async function runResearchPhase(input, ctx, activity) {
+  const phaseInput =
+    input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : {};
+  const requestedProfile = typeof phaseInput.profile === 'string' ? phaseInput.profile.trim() : '';
+  const requestedProfileId =
+    typeof phaseInput.profileId === 'string' ? phaseInput.profileId.trim() : '';
+  // El id del perfil es una referencia de servidor, no parte del input del harness.
+  delete phaseInput.profileId;
+
+  let customProfile;
+  if (activity === 'research_plan' && requestedProfile === 'custom') {
+    if (!requestedProfileId) {
+      throw new AdapterBlockedError('research plan: el perfil custom requiere profileId.');
+    }
+    customProfile = await loadResearchProfile(ctx, requestedProfileId);
+    if (!customProfile) {
+      throw new AdapterBlockedError('research plan: perfil custom no autorizado o inexistente.');
+    }
+  }
+
   const trusted = {
     organizationId: ctx.organizationId,
     sessionId: ctx.sessionId,
@@ -327,9 +378,10 @@ async function runResearchPhase(input, ctx, activity) {
     allowSynthetic: false,
     loadArtifact: (activityId, expected) => loadResearchArtifact(ctx, activityId, expected),
     loadSource: (sourceRef, expected) => loadResearchSource(ctx, sourceRef, expected),
+    ...(customProfile ? { customProfile } : {}),
   };
   try {
-    const result = await executeActivity(activity, input ?? {}, trusted);
+    const result = await executeActivity(activity, phaseInput, trusted);
     ctx.log(`research ${activity} · ${result?.summary?.stage ?? 'sin etapa'} · ${result?.summary?.profile ?? 'sin perfil'}`);
     return result;
   } catch (error) {

@@ -1301,4 +1301,25 @@ export default defineSchema({
     .index('by_org_key', ['organizationId', 'key'])
     .index('by_collection', ['collectionId'])
     .index('by_objective', ['objectiveId']),
+
+  /**
+   * R3 — Perfiles Custom de Research, versionados por organización.
+   * La versión la asigna el servidor; una edición crea una fila nueva.
+   */
+  researchProfiles: defineTable({
+    organizationId: v.id('organizations'),
+    profileId: v.string(),
+    version: v.number(),
+    label: v.string(),
+    checks: v.array(v.object({ key: v.string(), description: v.string() })),
+    questions: v.array(v.string()),
+    preferredSources: v.array(v.string()),
+    criteria: v.array(v.string()),
+    restrictions: v.array(v.string()),
+    deliverables: v.array(v.string()),
+    createdBy: v.string(),
+    createdAt: v.string(),
+  })
+    .index('by_org_profile_version', ['organizationId', 'profileId', 'version'])
+    .index('by_org', ['organizationId']),
 });

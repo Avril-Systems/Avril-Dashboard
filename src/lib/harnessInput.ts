@@ -8,6 +8,7 @@
  * queremos convertirlo en un proxy hacia la red interna.
  */
 import { clampInt, getActivityDef, isActivityForHarness, isHarnessType } from '../../convex/lib/harnessActivities.ts';
+import { BUILT_IN_RESEARCH_PROFILES } from '../../convex/lib/researchProfiles.ts';
 import type { HarnessType } from '../../convex/lib/harnessActivities.ts';
 
 export class HarnessInputError extends Error {
@@ -286,7 +287,21 @@ export function normalizeActivityInput(
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new HarnessInputError(`${field} debe ser un objeto JSON.`);
       }
-      return { harnessType, input: parsed as Record<string, unknown> };
+      const input = { ...(parsed as Record<string, unknown>) };
+      // Selector de perfil de la UI: solo sobrescribe si el operador eligió uno.
+      const profileOverride = text(raw.profile);
+      if (profileOverride) {
+        if (!BUILT_IN_RESEARCH_PROFILES.some((profile) => profile.key === profileOverride)) {
+          throw new HarnessInputError('Perfil de investigación desconocido.');
+        }
+        input.profile = profileOverride;
+      }
+      const customProfileId = text(raw.customProfileId);
+      if (customProfileId) input.profileId = customProfileId;
+      if (input.profile === 'custom' && !text(input.profileId)) {
+        throw new HarnessInputError('El perfil custom requiere indicar el perfil de la organización.');
+      }
+      return { harnessType, input };
     }
     default: {
       throw new HarnessInputError('Actividad sin normalizador.');
