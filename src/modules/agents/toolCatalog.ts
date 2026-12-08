@@ -66,7 +66,7 @@ export type AgentToolKind = 'read' | 'write';
 
 export type AgentToolArg = {
   name: string;
-  type: 'string' | 'number' | 'object';
+  type: 'string' | 'number' | 'object' | 'array';
   required?: boolean;
   description: string;
 };
@@ -383,16 +383,16 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'assigneeAddress', type: 'string', description: 'Wallet de un miembro humano.' },
       { name: 'objectiveId', type: 'string', description: 'Objetivo opcional.' },
       { name: 'planId', type: 'string', description: 'Plan opcional.' },
-      { name: 'labels', type: 'object', description: 'Etiquetas.' },
-      { name: 'acceptanceCriteria', type: 'object', description: 'Criterios de aceptación.' },
-      { name: 'acceptedCriteria', type: 'object', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
-      { name: 'dependencies', type: 'object', description: 'Ids de tareas de las que depende.' },
-      { name: 'collaborators', type: 'object', description: 'Colaboradores reales.' },
-      { name: 'requirements', type: 'object', description: 'Requisitos I04.' },
-      { name: 'blockers', type: 'object', description: 'Bloqueos explícitos.' },
-      { name: 'dependencies', type: 'object', description: 'Ids de tareas de las que depende.' },
-      { name: 'collaborators', type: 'object', description: 'Colaboradores reales: [{kind, agentKey|address, name?}].' },
-      { name: 'communicationRefs', type: 'object', description: 'Ids de mensajes internos relacionados.' },
+      { name: 'labels', type: 'array', description: 'Etiquetas.' },
+      { name: 'acceptanceCriteria', type: 'array', description: 'Criterios de aceptación.' },
+      { name: 'acceptedCriteria', type: 'array', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
+      { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'array', description: 'Colaboradores reales.' },
+      { name: 'requirements', type: 'array', description: 'Requisitos I04.' },
+      { name: 'blockers', type: 'array', description: 'Bloqueos explícitos.' },
+      { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'array', description: 'Colaboradores reales: [{kind, agentKey|address, name?}].' },
+      { name: 'communicationRefs', type: 'array', description: 'Ids de mensajes internos relacionados.' },
     ],
   },
   {
@@ -407,13 +407,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'description', type: 'string', description: 'Nueva descripción.' },
       { name: 'columnId', type: 'string', description: 'Columna destino.' },
       { name: 'priority', type: 'string', description: 'low | medium | high | urgent' },
-      { name: 'labels', type: 'object', description: 'Etiquetas.' },
-      { name: 'blockers', type: 'object', description: 'Lista de bloqueos.' },
-      { name: 'acceptanceCriteria', type: 'object', description: 'Criterios de aceptación.' },
-      { name: 'acceptedCriteria', type: 'object', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
-      { name: 'dependencies', type: 'object', description: 'Ids de tareas de las que depende.' },
-      { name: 'collaborators', type: 'object', description: 'Colaboradores reales.' },
-      { name: 'requirements', type: 'object', description: 'Requisitos I04.' },
+      { name: 'labels', type: 'array', description: 'Etiquetas.' },
+      { name: 'blockers', type: 'array', description: 'Lista de bloqueos.' },
+      { name: 'acceptanceCriteria', type: 'array', description: 'Criterios de aceptación.' },
+      { name: 'acceptedCriteria', type: 'array', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
+      { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'array', description: 'Colaboradores reales.' },
+      { name: 'requirements', type: 'array', description: 'Requisitos I04.' },
     ],
   },
   {

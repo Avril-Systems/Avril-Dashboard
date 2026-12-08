@@ -177,7 +177,9 @@ export function toolInputSchema(def: AgentToolDef): JsonSchema {
     properties[arg.name] =
       arg.type === 'object'
         ? { type: 'object', additionalProperties: true, ...(arg.description ? { description: arg.description } : {}) }
-        : { type: arg.type, ...(arg.description ? { description: arg.description } : {}) };
+        : arg.type === 'array'
+          ? { type: 'array', ...(arg.description ? { description: arg.description } : {}) }
+          : { type: arg.type, ...(arg.description ? { description: arg.description } : {}) };
     if (arg.required) required.push(arg.name);
   }
   return {
