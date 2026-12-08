@@ -78,6 +78,7 @@ import { normalizeHarnessIntentions } from './intentionArgs';
 import { activeAgentKeysFromAgents, activeHarnessKeysFromAgents, partitionHarnessIntentions } from './activeTeam.ts';
 import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } from './toolErrors.ts';
 import { summarizeStrategyChange } from './intentionResults.ts';
+import { canEditSpecialistTask, isUnassignedTask } from './taskAccess';
 import { formatHarnessContracts } from './harnessContractSummary.ts';
 import { getAgentTool, toolsForAgent } from './toolCatalog';
 import { baseToolNamesForRole, MAX_LOADED_TOOLS, selectAgentTools } from './toolSelection.ts';
@@ -827,8 +828,8 @@ export async function executeAgentTool(
         if (context.harnessType) {
           tasks = tasks.filter(
             (task) =>
-              task.assigneeAgentKey === context.harnessType ||
-              (!task.assigneeKind && (task.columnCategory === 'backlog' || task.columnCategory === 'ready'))
+              canEditSpecialistTask(task, context.agentKey ?? context.harnessType!) ||
+              (isUnassignedTask(task) && (task.columnCategory === 'backlog' || task.columnCategory === 'ready'))
           );
         }
         if (!includeDone) tasks = tasks.filter((task) => !task.isTerminal);
@@ -1456,11 +1457,11 @@ export async function executeConfirmedAgentTool(
   if (def.kind !== 'write') {
     return { tool: call.tool, ok: false, error: `La herramienta ${call.tool} es de lectura y no requiere confirmación.` };
   }
-  if (call.tool.startsWith('data_') && context.actorRole === 'viewer') {
+  if (context.actorRole === 'viewer') {
     return {
       tool: call.tool,
       ok: false,
-      error: 'La sesión que dirige este turno es de solo lectura; no puede escribir datos.',
+      error: 'Tu rol es de solo lectura; no puedes ejecutar escrituras.',
     };
   }
 
@@ -1805,8 +1806,8 @@ export async function executeConfirmedAgentTool(
           }
         }
         if (context.harnessType) {
-          if ((requestedAgent && requestedAgent !== context.harnessType) || requestedHuman) {
-            throw new Error('Un especialista solo puede crear tareas para sí mismo.');
+          if ((requestedAgent && requestedAgent !== (context.agentKey ?? context.harnessType)) || requestedHuman) {
+            throw new Error('Crea la tarea sin responsable o para ti; el orquestador puede asignarla a otros.');
           }
         }
         const task = await createTask({
@@ -1820,13 +1821,11 @@ export async function executeConfirmedAgentTool(
             call.args.priority === 'low' || call.args.priority === 'medium' || call.args.priority === 'high' || call.args.priority === 'urgent'
               ? call.args.priority
               : 'medium',
-          ...(context.harnessType
-            ? { assigneeKind: 'agent' as const, assigneeAgentKey: context.harnessType }
-            : requestedAgent
-              ? { assigneeKind: 'agent' as const, assigneeAgentKey: requestedAgent }
-              : requestedHuman
-                ? { assigneeKind: 'human' as const, assigneeAddress: requestedHuman }
-                : {}),
+          ...(requestedAgent
+            ? { assigneeKind: 'agent' as const, assigneeAgentKey: requestedAgent }
+            : requestedHuman
+              ? { assigneeKind: 'human' as const, assigneeAddress: requestedHuman }
+              : {}),
           ...(asString(call.args.objectiveId, 80) ? { objectiveId: asString(call.args.objectiveId, 80) } : {}),
           ...(asString(call.args.planId, 80) ? { planId: asString(call.args.planId, 80) } : {}),
           labels: asStringArrayValue(call.args.labels),
@@ -1849,8 +1848,8 @@ export async function executeConfirmedAgentTool(
         });
         const task = board.tasks.find((row) => row._id === taskId);
         if (!task) throw new Error('La tarea no pertenece a esta sesión.');
-        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
-          throw new Error('Solo puedes actualizar tus propias tareas.');
+        if (context.harnessType && !canEditSpecialistTask(task, context.agentKey ?? context.harnessType)) {
+          throw new Error('Actualiza tus tareas asignadas o las que creaste sin responsable.');
         }
         const updated = await updateTask({
           taskId,
@@ -1895,7 +1894,7 @@ export async function executeConfirmedAgentTool(
         });
         const task = board.tasks.find((row) => row._id === taskId);
         if (!task) throw new Error('La tarea no pertenece a esta sesión.');
-        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+        if (context.harnessType && !canEditSpecialistTask(task, context.agentKey ?? context.harnessType)) {
           throw new Error('Solo puedes mover tus propias tareas.');
         }
         return {
@@ -1976,11 +1975,24 @@ export async function executeConfirmedAgentTool(
         };
       }
       case 'assign_task': {
-        if (context.harnessType) throw new Error('Solo el orquestador puede reasignar tareas.');
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         const taskId = asString(call.args.taskId, 80);
         if (!taskId) throw new Error('Falta taskId.');
         const agentKey = asString(call.args.assigneeAgentKey, 80)?.toLowerCase();
         const address = asString(call.args.assigneeAddress, 80)?.toLowerCase();
+        const clear = String(call.args.clear ?? 'false') === 'true';
+        if (context.harnessType) {
+          if (!clear || agentKey || address) throw new Error('Solo puedes dejar sin responsable una tarea propia; el orquestador reasigna.');
+          const board = await getOperatingStateForAgent({
+            organizationId: context.organizationId,
+            sessionId: context.sessionId,
+          });
+          const task = board.tasks.find((row) => row._id === taskId);
+          if (!task || !canEditSpecialistTask(task, context.agentKey ?? context.harnessType)) {
+            throw new Error('La tarea no es propia de esta sesión.');
+          }
+          if (isUnassignedTask(task)) return { tool: call.tool, ok: true, data: { task } };
+        }
         if (agentKey) {
           const activeAgents = await getActiveAgentKeySet(context.sessionId);
           if (!activeAgents.has(agentKey)) {
@@ -1991,7 +2003,6 @@ export async function executeConfirmedAgentTool(
             };
           }
         }
-        const clear = String(call.args.clear ?? 'false') === 'true';
         const updated = await updateTask({
           taskId,
           actor: `agent:${context.agentKey ?? 'orchestrator'}`,
@@ -2016,7 +2027,7 @@ export async function executeConfirmedAgentTool(
         });
         const task = board.tasks.find((row) => row._id === taskId);
         if (!task) throw new Error('La tarea no pertenece a esta sesión.');
-        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+        if (context.harnessType && !canEditSpecialistTask(task, context.agentKey ?? context.harnessType)) {
           throw new Error('Solo puedes comentar tus propias tareas.');
         }
         await addTaskComment({
@@ -2041,7 +2052,7 @@ export async function executeConfirmedAgentTool(
         });
         const task = board.tasks.find((row) => row._id === taskId);
         if (!task) throw new Error('La tarea no pertenece a esta sesión.');
-        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+        if (context.harnessType && !canEditSpecialistTask(task, context.agentKey ?? context.harnessType)) {
           throw new Error('Solo puedes registrar evidencia en tus tareas.');
         }
         await addTaskEvidence({
@@ -2068,7 +2079,7 @@ export async function executeConfirmedAgentTool(
         });
         const task = board.tasks.find((row) => row._id === taskId);
         if (!task) throw new Error('La tarea no pertenece a esta sesión.');
-        if (context.harnessType && task.assigneeAgentKey !== context.harnessType) {
+        if (context.harnessType && !canEditSpecialistTask(task, context.agentKey ?? context.harnessType)) {
           throw new Error('Solo puedes solicitar revisión de tus tareas.');
         }
         const moved = await moveTask({
@@ -2593,11 +2604,11 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
     }
     case 'create_task': {
       const task = data.task ?? {};
-      return `Tarea ${task._id ?? '?'} creada en ${task.columnId ?? 'backlog'}: ${task.title ?? '?'}.`;
+      return `Tarea ${task._id ?? '?'} creada en ${task.columnId ?? 'backlog'}: ${task.title ?? '?'} · ${task.assigneeAgentKey ?? task.assigneeAddress ?? 'sin responsable'}.`;
     }
     case 'update_task': {
       const task = data.task ?? {};
-      return `Tarea ${task._id ?? '?'} actualizada (${task.columnId ?? '?'}): ${task.title ?? '?'}.`;
+      return `Tarea ${task._id ?? '?'} actualizada (${task.columnId ?? '?'}): ${task.title ?? '?'} · ${task.assigneeAgentKey ?? task.assigneeAddress ?? 'sin responsable'}.`;
     }
     case 'move_task': {
       const task = data.task ?? {};

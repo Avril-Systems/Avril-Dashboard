@@ -304,7 +304,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'get_operating_state',
     kind: 'read',
     description:
-      'Lee el estado operativo de la sesión: plan vigente, objetivos medibles, columnas y tareas. Un especialista solo ve sus tareas y las tareas sin responsable en Backlog/Ready. Usa esto antes de organizar o ejecutar.',
+      'Lee el estado operativo de la sesión: plan vigente, objetivos medibles, columnas y tareas. Un especialista ve sus tareas asignadas, las que creó sin responsable y las tareas sin responsable en Backlog/Ready. Usa esto antes de organizar o ejecutar.',
     args: [
       { name: 'includeDone', type: 'string', description: 'Incluir tareas Done (default true).' },
       { name: 'objectiveId', type: 'string', description: 'Filtrar por objetivo.' },
@@ -374,7 +374,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Crea una tarea independiente (sin plan u objetivo obligatorio). El orquestador puede asignarla a un agente o humano real de la organización; un especialista solo puede crear en Backlog y para sí mismo.',
+      'Crea una tarea independiente (sin plan u objetivo obligatorio). El orquestador puede asignarla a un agente o humano real de la organización; un especialista crea en Backlog, sin responsable por defecto o para sí mismo si lo pide el operador.',
     args: [
       { name: 'title', type: 'string', required: true, description: 'Título.' },
       { name: 'description', type: 'string', description: 'Descripción.' },
@@ -398,7 +398,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Actualiza una tarea: descripción, prioridad, columna, etiquetas, bloqueos, criterios, evidencia textual. Un especialista solo puede actualizar sus tareas y no puede reasignarlas.',
+      'Actualiza una tarea: descripción, prioridad, columna, etiquetas, bloqueos, criterios, evidencia textual. Un especialista actualiza sus tareas asignadas o las que creó sin responsable; no reasigna a otros.',
     args: [
       { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
       { name: 'title', type: 'string', description: 'Nuevo título.' },
@@ -430,7 +430,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Asigna una tarea a un agente o humano real de la organización. Solo el orquestador. No ejecuta nada.',
+      'Asigna una tarea a un agente o humano real de la organización. Solo el orquestador reasigna a otros; un especialista puede quitar su propia asignación con clear=true. No ejecuta nada.',
     args: [
       { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
       { name: 'assigneeAgentKey', type: 'string', description: 'Agente real de la sesión.' },
