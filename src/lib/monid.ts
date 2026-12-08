@@ -50,20 +50,34 @@ export function assertMonidPlan(plan: MonidPlan, toolId: string): MonidTool {
   return toolId as MonidTool;
 }
 
+/**
+ * La API real devuelve `amount` como número (docs) o como `{value, currency}`
+ * (discover/inspect en vivo). Se aceptan ambas formas, siempre exigiendo 0 USD.
+ */
+function moneyOf(raw: unknown): { amount: number; currency: string } {
+  if (typeof raw === 'number') return { amount: raw, currency: '' };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    return {
+      amount: typeof record.value === 'number' ? record.value : Number.NaN,
+      currency: typeof record.currency === 'string' ? record.currency : '',
+    };
+  }
+  return { amount: Number.NaN, currency: '' };
+}
+
 /** Precio debe ser cero demostrable, en USD, sin tarifa plana oculta. */
 export function assertFreePrice(price: unknown): { type: string; amount: number; currency: string } {
   if (!price || typeof price !== 'object' || Array.isArray(price)) {
     throw new MonidBlocked('monid: precio desconocido; no se ejecuta.');
   }
   const record = price as Record<string, unknown>;
-  const amount = typeof record.amount === 'number' ? record.amount : Number.NaN;
+  const amountField = moneyOf(record.amount);
+  const amount = amountField.amount;
+  const currency =
+    amountField.currency || (typeof record.currency === 'string' ? record.currency : '');
   const flatFee =
-    record.flatFee === null || record.flatFee === undefined
-      ? 0
-      : typeof record.flatFee === 'number'
-        ? record.flatFee
-        : Number.NaN;
-  const currency = typeof record.currency === 'string' ? record.currency : '';
+    record.flatFee === null || record.flatFee === undefined ? 0 : moneyOf(record.flatFee).amount;
   const type = typeof record.type === 'string' ? record.type : '';
   if (!Number.isFinite(amount) || amount !== 0) throw new MonidBlocked('monid: endpoint de pago; solo free.');
   if (!Number.isFinite(flatFee) || flatFee !== 0) throw new MonidBlocked('monid: tarifa plana no free.');
@@ -274,6 +288,10 @@ export async function runMonidTool(input: {
       endpointProvider: provider,
       endpoint,
       status,
+      httpStatus:
+        run.providerResponse && typeof run.providerResponse === 'object'
+          ? (run.providerResponse as Record<string, unknown>).httpStatus ?? null
+          : null,
       resultCount: typeof run.resultCount === 'number' ? run.resultCount : resultItems(run.output).length,
       price: run.price ?? null,
       billing: run.billing ?? null,

@@ -37,7 +37,7 @@ After each slice: focused tests + extensions:check, mcp:client:check, harness:ch
 - [x] M1 — Assigned capability (2026-12-08)
 - [x] M2 — Cost-bounded execution (2026-12-08, offline)
 - [x] M3 — Agent and evidence integration (2026-12-08)
-- [~] M4 — Certification · parcial live (rutas de denegación) · free run **BLOCKED** (sin clave)
+- [x] M4 — Certification (2026-12-08) · free run real verificado
 
 ## Execution log
 
@@ -104,3 +104,28 @@ MONID_API_KEY=... npm run monid:live
 ```
 
 Con clave: registro → asignación → `discover` real → selección de un endpoint con precio 0 USD → `inspect` con precio confirmado → `run` con `maxItems <= 5` y `runId`/coste/HTTP del proveedor; rechazo de endpoint de pago y revocación de la asignación. Se ejecutó la variante sin clave y devolvió el BLOCKED esperado; **el `run` free real sigue pendiente**.
+
+### M4 — Free run real · 2026-12-08 · PASS
+
+Con `MONID_API_KEY` configurada solo en `.env.local`, la API viva reveló dos detalles que el código ahora maneja:
+
+- `price.amount` llega como objeto `{ value, currency }` (no como número); `assertFreePrice` acepta ambas formas y sigue exigiendo 0 USD sin tarifa plana.
+- Los endpoints `sft/free/*` no publican `inputSchema`; el error de validación del proveedor indicó el campo real (`handle`).
+
+Evidencia del `run` free real (directo a la API, después certificado por el worker):
+
+| Campo | Valor |
+|---|---|
+| proveedor / endpoint | `sft` / `/free/tiktok/videos` |
+| input | `{"handle":"nasa"}` |
+| HTTP | 200 · `status COMPLETED` · `providerResponse.httpStatus 200` |
+| runId | `01M9BKN209SW37S2D1E9QFSJH9` |
+| precio | `{"type":"PER_CALL","amount":{"value":0,"currency":"USD"}}` |
+| resultado | 1 vídeo público real (NASA), sin error de proveedor |
+
+Certificación final por el worker (`npm run monid:live`, **6/6**): sesión
+`m97dkavrpn811wyr91srmp89958kpj58`, extensión `pn78ybzjvfd4r98wewdz621c7n8kpxvh`,
+`runId 01M9BKQ7HN18B3Z0R2FWNNTQB6`, `HTTP 200`, precio 0 USD, revocación denegada.
+`discover` usa consultas sociales hasta encontrar un endpoint con precio 0.
+
+Sin claves ni datos privados: solo metadatos públicos y precio 0 verificado.

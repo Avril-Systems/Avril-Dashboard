@@ -140,19 +140,31 @@ async function main() {
   assert.equal(toggle.status, 200, JSON.stringify(toggle.body));
   pass('Monid registrado y asignado', extensionId);
 
-  const discovered = await enqueue(ctx, extensionId, 'discover', { query: 'ai agents tooling', limit: 5 });
-  const discovery = await waitTerminal(discovered.activityId);
-  assert.equal(discovery?.status, 'completed', `discover: ${discovery?.status} ${discovery?.error ?? ''}`);
-  const candidates = Array.isArray(discovery.result?.items) ? discovery.result.items : [];
-  pass('discover real', `${candidates.length} endpoints`);
+  const queries = ['tiktok videos about ai agents', 'reddit posts about ai agents', 'ai agents tooling'];
+  let candidates = [];
+  for (const query of queries) {
+    const discovered = await enqueue(ctx, extensionId, 'discover', { query, limit: 5 });
+    const discovery = await waitTerminal(discovered.activityId);
+    assert.equal(discovery?.status, 'completed', `discover: ${discovery?.status} ${discovery?.error ?? ''}`);
+    candidates = Array.isArray(discovery.result?.items) ? discovery.result.items : [];
+    pass('discover real', `${query} → ${candidates.length} endpoints`);
+    const amountOf = (price) =>
+      typeof price?.amount === 'number'
+        ? price.amount
+        : typeof price?.amount?.value === 'number'
+          ? price.amount.value
+          : Number.NaN;
+    if (candidates.some((row) => amountOf(row?.price) === 0)) break;
+  }
 
-  const free = candidates.find(
-    (row) =>
-      row?.price &&
-      typeof row.price.amount === 'number' &&
-      row.price.amount === 0 &&
-      (row.price.currency ?? '') === 'USD'
-  );
+  const amountOf = (price) =>
+    typeof price?.amount === 'number'
+      ? price.amount
+      : typeof price?.amount?.value === 'number'
+        ? price.amount.value
+        : Number.NaN;
+  const currencyOf = (price) => price?.amount?.currency ?? price?.currency ?? '';
+  const free = candidates.find((row) => amountOf(row?.price) === 0 && currencyOf(row?.price) === 'USD');
   if (!free) {
     blocked('M4 sin endpoint free verificable', 'La búsqueda no devolvió un endpoint con precio 0 USD.');
     process.exit(2);
@@ -162,11 +174,16 @@ async function main() {
   const inspection = await waitTerminal(inspected.activityId);
   assert.equal(inspection?.status, 'completed', `inspect: ${inspection?.status} ${inspection?.error ?? ''}`);
   const price = inspection.result?.summary?.price;
-  assert.equal(price?.amount, 0);
-  assert.equal(price?.currency, 'USD');
+  assert.equal(amountOf(price), 0);
+  assert.equal(currencyOf(price), 'USD');
   pass('inspect con precio free confirmado', `${free.provider}${free.endpoint}`);
 
-  const runInput = JSON.parse(process.env.MONID_RUN_INPUT || '{"searchTerms":["ai agents"],"maxItems":5}');
+  const defaultInput = String(free.endpoint).includes('tiktok/videos')
+    ? { handle: process.env.MONID_HANDLE || 'nasa' }
+    : { searchTerms: ['ai agents'], maxItems: 5 };
+  const runInput = process.env.MONID_RUN_INPUT
+    ? JSON.parse(process.env.MONID_RUN_INPUT)
+    : defaultInput;
   const run = await enqueue(ctx, extensionId, 'run', {
     provider: free.provider,
     endpoint: free.endpoint,

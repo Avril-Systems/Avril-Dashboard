@@ -4,9 +4,7 @@ Reporte consolidado de la ejecución de:
 [SDD_RESEARCH_HARNESS_INTEGRATION.md](SDD_RESEARCH_HARNESS_INTEGRATION.md) (R0–R4) y
 [SDD_MONID_INTEGRATION.md](SDD_MONID_INTEGRATION.md) (M0–M4).
 
-**Resultado:** R0–R4 completos y certificados en dev; M0–M3 completos y M4 certificado en sus
-rutas de denegación. Única pieza pendiente: el `run` free real de Monid, bloqueado por ausencia
-de `MONID_API_KEY`.
+**Resultado:** R0–R4 completos y certificados en dev; M4 completo y certificado con `run` free real.
 
 ## 1. Commits
 
@@ -64,7 +62,7 @@ Todo en `main`, sin force push y sin modificar ramas de alumnos.
 | `native:team:check` (live dev) | 13/13 |
 | `node script/research-live-check.mjs` (live dev) | 11/11 |
 | `node script/profiles-monid-live-check.mjs` (live dev) | 12/12 |
-| `npm run monid:live` | BLOCKED (exit 2): falta `MONID_API_KEY` |
+| `npm run monid:live` (live dev) | 6/6 PASS con `run` free real |
 | `tsc --noEmit` | 0 errores |
 | `npm run build` | PASS, 105 páginas |
 
@@ -79,20 +77,17 @@ Todo en `main`, sin force push y sin modificar ramas de alumnos.
   lectura HTTP entre organizaciones → 403.
 - **R3**: perfil `growth-live` v1→v2→v3; plan con snapshot v2 y v3 sin alterar el anterior;
   perfil de otra organización `blocked`.
-- **M4 (parcial)**: extensión `pn725f0c849kk577amq37qh96x8kpxeq`; sin clave → `blocked` sin
-  llamada; asignación deshabilitada → `extension_denied`; otra organización no la ve.
+- **M4**: extensión `pn78ybzjvfd4r98wewdz621c7n8kpxvh`; `discover` real → `inspect` con precio 0
+  → `run` `sft/free/tiktok/videos` con `runId 01M9BKQ7HN18B3Z0R2FWNNTQB6`, HTTP 200 y coste 0;
+  sin clave → `blocked`; asignación deshabilitada → `extension_denied`; otra organización no la ve.
 - **Regresión**: sesión `m97ar2y1d0nb5hkj3chyj8gn598kqy65`, `site_audit`
   `act_mxf3wpic_ti4olt` completada con los cuatro arneses originales.
 
 ## 5. Limitaciones
 
-1. **M4 `run` free real pendiente.** No hay `MONID_API_KEY` ni endpoint free confirmado. Cierre
-   exacto:
-   ```sh
-   MONID_API_KEY=... npm run monid:live
-   ```
-   El script verifica discover → inspect (precio 0) → run (`maxItems ≤ 5`), rechazo de pago y
-   revocación.
+1. **M4 cerrado.** Con `MONID_API_KEY` solo en el entorno del worker, `npm run monid:live`
+   completó discover → inspect (precio 0) → run free real, rechazo de pago y revocación.
+   La API viva devuelve `price.amount` como `{ value, currency }`; el guard acepta ambas formas.
 2. **UI no pulsada con navegador.** Se ejercitaron los mismos endpoints que usa (activación
    nativa, misiones, asignación de actividades y perfiles). Las fases se alimentaron con JSON
    estructurado; no se usó inferencia.

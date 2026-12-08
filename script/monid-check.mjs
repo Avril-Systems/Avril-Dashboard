@@ -91,6 +91,20 @@ test('precio: solo cero demostrable en USD y sin tarifa plana', () => {
     amount: 0,
     currency: 'USD',
   });
+  // Forma real de la API viva: amount = { value, currency }.
+  assert.deepEqual(assertFreePrice({ type: 'PER_CALL', amount: { value: 0, currency: 'USD' } }), {
+    type: 'PER_CALL',
+    amount: 0,
+    currency: 'USD',
+  });
+  assert.throws(
+    () => assertFreePrice({ type: 'PER_CALL', amount: { value: 0.01, currency: 'USD' } }),
+    /de pago/
+  );
+  assert.throws(
+    () => assertFreePrice({ type: 'PER_CALL', amount: { value: 0, currency: 'EUR' } }),
+    /moneda/
+  );
   assert.throws(() => assertFreePrice({ type: 'PER_CALL', amount: 0.003, currency: 'USD' }), /de pago/);
   assert.throws(() => assertFreePrice({ type: 'PER_RESULT', amount: 0, flatFee: 0.01, currency: 'USD' }), /tarifa plana/);
   assert.throws(() => assertFreePrice({ type: 'PER_CALL', amount: 0, currency: 'EUR' }), /moneda/);
