@@ -357,13 +357,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'measurementPlan', type: 'object', description: 'Cómo se medirá el resultado.' },
       {
         name: 'objectives',
-        type: 'object',
+        type: 'array',
         description:
           'Objetivos medibles: [{title, description?, metric:{name,unit,baseline?,target,sourceKind,sourceRef?,measurementStatus}}]. Si no hay fuente, usa sourceKind none y measurementStatus unavailable.',
       },
       {
         name: 'tasks',
-        type: 'object',
+        type: 'array',
         description:
           'Tareas iniciales en Backlog: [{title, description?, priority?, objectiveIndex?, assigneeAgentKey?, assigneeAddress?, labels?, acceptanceCriteria?, requirements?, blockers?}]. No se ejecutan.',
       },
@@ -386,8 +386,6 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'labels', type: 'array', description: 'Etiquetas.' },
       { name: 'acceptanceCriteria', type: 'array', description: 'Criterios de aceptación.' },
       { name: 'acceptedCriteria', type: 'array', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
-      { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
-      { name: 'collaborators', type: 'array', description: 'Colaboradores reales.' },
       { name: 'requirements', type: 'array', description: 'Requisitos I04.' },
       { name: 'blockers', type: 'array', description: 'Bloqueos explícitos.' },
       { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
@@ -484,9 +482,9 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       {
         name: 'tools',
-        type: 'object',
+        type: 'array',
         required: true,
-        description: 'Array de nombres exactos del catálogo que necesitas cargar (máx. 12).',
+        description: 'Nombres exactos del catálogo; se cargan hasta 6 por llamada.',
       },
       { name: 'reason', type: 'string', description: 'Por qué la necesitas.' },
     ],

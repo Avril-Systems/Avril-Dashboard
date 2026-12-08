@@ -48,10 +48,12 @@ const ORCHESTRATOR_ESSENTIAL = new Set([
 
 const HARNESS_BASE = [
   'get_my_intention',
-  'set_my_intention',
   'invoke_extension',
   'get_activity_result',
   'assign_activity',
+  'list_activities',
+  'create_task',
+  'update_task',
   'get_operating_state',
   'get_company_blueprint',
   'get_mission_state',
@@ -65,9 +67,11 @@ const HARNESS_ESSENTIAL = new Set([
   'invoke_extension',
   'get_activity_result',
   'assign_activity',
+  'list_activities',
+  'create_task',
+  'update_task',
   'data_query_records',
   'data_upsert_record',
-  'data_create_collection',
   'load_tools',
 ]);
 
