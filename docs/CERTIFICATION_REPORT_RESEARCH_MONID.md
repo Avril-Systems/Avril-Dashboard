@@ -92,8 +92,9 @@ Todo en `main`, sin force push y sin modificar ramas de alumnos.
    nativa, misiones, asignación de actividades y perfiles). Las fases se alimentaron con JSON
    estructurado; no se usó inferencia.
 3. **`contracts:check` 6/7** en local sin servidor; con `npm run dev` activo pasa completa.
-4. **Producción:** los pushes a `main` disparan el despliegue automático de Vercel. El deploy de
-   Convex se hizo **solo a dev** (`academic-chinchilla-476`); no se desplegó Convex a producción.
+4. **Producción:** conciliada el 2026-12-08 (ver §7). Los pushes a `main` disparan el despliegue
+   automático de Vercel; Convex producción y el worker se actualizaron manualmente en la ventana
+   de conciliación, con backup previo.
 
 ## 6. Probar en local
 
@@ -114,3 +115,34 @@ Flujo Research en la UI: Office → Team → activar **Investigación** → crea
 Flujo Monid: definir `MONID_API_KEY` en `.env.local` (solo servidor/worker), registrar la
 capacidad con `POST /api/orchestration/extensions/monid`, asignarla a Research y ejecutar
 `npm run monid:live`.
+
+## 7. Conciliación de producción · 2026-12-08
+
+Estado encontrado: Vercel servía `main`, Convex producción **no** tenía las funciones nuevas y el
+worker del VPS estaba en `b82f73f` (sin Research ni Monid).
+
+Ejecutado, en orden:
+
+1. **Backup Convex producción**: snapshot `1796760826112933475`, export descargado en
+   `/tmp/convex-prod-20261208_141344.zip` (232 KB) y disponible en
+   `https://dashboard.convex.dev/d/outstanding-swordfish-684/settings/snapshot-export`.
+2. **Convex producción**: `npx convex deploy --yes` contra `outstanding-swordfish-684`. Añadidos
+   `researchProfiles.by_org` y `researchProfiles.by_org_profile_version`; ningún índice borrado.
+3. **Worker VPS**: `git pull --ff-only` de `b82f73f` a `b4a10ff`; `MONID_API_KEY` ya en
+   `/home/gerry/apps/Avril-Dashboard/.env.local` (permisos `600`, backup del archivo previo);
+   `pm2 restart avril-harness-worker --update-env` y `pm2 save`. Node 22.23.0.
+
+Verificación:
+
+| Comprobación | Resultado |
+|---|---|
+| `researchProfiles:listResearchProfilesServer` en producción | `success`, `[]` |
+| Worker recién arrancado | `arneses: support, b2b, prospecting, marketing, research` · tenant `AVRIL_PROD_TENANT` · online |
+| `https://app.avril.life` | 200 |
+| `/api/orchestration/research/profiles` (sin sesión) | 409 `ORGANIZATION_REQUIRED` (ruta nueva desplegada) |
+| `/api/orchestration/extensions/monid` (sin sesión) | 401 `UNAUTHORIZED` (ruta nueva desplegada) |
+
+Limitaciones de esta conciliación: no se creó ninguna actividad ni workspace de prueba en
+producción para no ensuciar datos reales; la certificación funcional con worker real está hecha en
+dev con el mismo código (`b4a10ff`). El `409 ORGANIZATION_REQUIRED` de metacognición del worker es
+preexistente y no afecta al claim de actividades.
