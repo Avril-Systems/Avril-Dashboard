@@ -405,7 +405,7 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
         ? [
             '- Solo los arneses con agente activo reciben trabajo; distingue catálogo, equipo activo y capacidad asignada (leer sí, arnés sin agente no).',
             '- Coordinas: el trabajo especializado se delega con `delegate_to_agent`; no lo ejecutes ni lo simules.',
-            '- `set_strategy`: Precondición = decisión del usuario y arnés activo. Una pregunta informativa NO autoriza cambios; una decisión sí. Aplica intenciones solo a arneses activos e informa lo omitido.',
+            '- `set_strategy`: Precondición = decisión del usuario y arnés activo. Una pregunta informativa por sí sola NO autoriza cambios; una decisión sí. Aplica intenciones solo a arneses activos e informa lo omitido.',
             '- Para equipo, CRM o capacidades usa `list_agents` y `get_harness_contract`; no asignes actividades sin equipo activo y confirmación.',
           ]
         : ['- No tienes tools de orquestador ni de arnés; conversa y deriva al operador.']),

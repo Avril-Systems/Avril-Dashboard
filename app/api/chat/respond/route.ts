@@ -92,7 +92,7 @@ import {
   resolveMissionLookup,
 } from '@/src/lib/missionGuard';
 import { resolveCheckpointArtifactRef } from '@/src/lib/checkpointArtifacts';
-import { isDuplicateToolSignature, toolCallSignature } from '@/src/lib/toolCallGuard';
+import { checkpointSeenSignatures, isDuplicateToolSignature, toolCallSignature } from '@/src/lib/toolCallGuard';
 import {
   createAgentCheckpoint,
   getLatestAgentCheckpoint,
@@ -2399,10 +2399,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     // O2 — receta conocida: la propuesta de descubrimiento se construye antes de
     // la inferencia. Evita que el modelo gaste el presupuesto en lecturas y no
     // emita la tarjeta. Sigue siendo una propuesta: requiere aprobación humana.
-    const wantsDiscovery = /prospect|psic[oó]log|allowlist|\bleads?\b|founders list/i.test(
-      `${message} ${sessionIntentions?.strategic ?? ''}`,
-    );
-    const discoveryActionRequested = /asigna|ejecuta|busca|encuentra|lanza|prop[oó]n|quiero que/i.test(message);
+    const explicitDiscovery = /^(?:por favor,?\s+)?(?:busca|encuentra|descubre|discover)\b[^.?!\n]{0,100}\b(?:prospectos?|leads?|psic[oó]logos?|founders?)\b/i.test(message.trim());
     const discoveryWritable = availableCollections.filter((collection) => collection.agentAccess === 'read_write');
     const discoveryCollection =
       discoveryWritable.find((collection) => /psic|prospect|lead|allowlist/i.test(`${collection.key} ${collection.name}`)) ??
@@ -2416,8 +2413,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       !body.delegationId &&
       !postApprovalContinuation &&
       !message.includes('Acción confirmada:') &&
-      wantsDiscovery &&
-      discoveryActionRequested &&
+      explicitDiscovery &&
       mission &&
       discoveryCollection &&
       discoveryProspectingActive
@@ -2538,19 +2534,18 @@ export async function POST(req: Request): Promise<NextResponse> {
         ? '\n\n[Instrucción de la cápsula] Si la cápsula pide escribir registros/resultados y todavía no lo hiciste, ejecutá la escritura AHORA en este mismo turno con la tool correspondiente. No anuncies pasos futuros ni cierres el turno sin completar la cápsula.'
         : '';
       const seenCalls = new Set<string>(
-        checkpointRuntime.completedToolCalls.map((entry) => entry.signature),
+        checkpointSeenSignatures(checkpointRuntime.completedToolCalls),
       );
       let readCount = 0;
       let directWriteCount = 0;
       let toolErrorCount = 0;
+      let duplicateRecoveryAttempted = false;
       let currentResult = result;
       let step = 0;
       /** P3.3 — escrituras exitosas y guard de cierre para runs delegados. */
       let successfulWrites = 0;
       let completionGuardAttempts = 0;
       /** C3 — evita que la continuación cierre sin presentar la siguiente acción. */
-      let postApprovalGuardAttempts = 0;
-      let initialMissionGuardAttempts = 0;
       let nextActionGuardAttempts = 0;
       const rawExpectedWrites = delegationCapsule?.escrituras_minimas;
       const capsuleWrites = Array.isArray(delegationCapsule?.escrituras)
@@ -2624,16 +2619,18 @@ export async function POST(req: Request): Promise<NextResponse> {
         return budgetClosingText(fallback, reason);
       };
 
-      const resolveNextRequiredTool = async (): Promise<string | null> => {
-        if (!mission) return 'propose_mission';
+      const requireNextAction = agentIdentity?.persona.kind === 'orchestrator' &&
+        !body.delegationId && (wantsMissionProposal || explicitDiscovery);
+      const resolveNextRequiredTool = (): string | null => {
+        if (!requireNextAction) return null;
+        if (!mission) return pendingProposal ? null : 'propose_mission';
+        if (!explicitDiscovery) return null;
         if (!availableCollections.length) return 'data_create_collection';
         const prospectingActive = (activeSessionAgents ?? []).some(
           (agent) => agent.agentKey === 'prospecting' || agent.role === 'prospecting',
         );
         const writable = availableCollections.filter((collection) => collection.agentAccess === 'read_write');
-        if (wantsDiscovery && prospectingActive && writable.length) return 'assign_activity';
-        const delegations = await listAgentDelegations({ sessionId: agentSessionId, limit: 1 }).catch(() => []);
-        if (!delegations.length) return 'delegate_to_agent';
+        if (explicitDiscovery && prospectingActive && writable.length) return 'assign_activity';
         return null;
       };
 
@@ -2665,7 +2662,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         };
       };
 
-      const forceAction = async (tool: string, reason: string): Promise<'ok' | 'stop'> => {
+      const forceAction = async (tool: string | undefined, reason: string): Promise<'ok' | 'stop'> => {
         loopMessages.push({
           role: 'assistant',
           content: currentResult.text.trim() || '[sin tool]',
@@ -2689,6 +2686,9 @@ export async function POST(req: Request): Promise<NextResponse> {
         return 'stop';
       };
 
+      const canRecoverTool = () => loopEnabled && step < maxSteps &&
+        Date.now() - loopStartedAt < AGENT_LOOP_MAX_MS && toolErrorCount <= AGENT_LOOP_MAX_TOOL_ERRORS;
+
       while (true) {
         step += 1;
         const nativeCalls = Array.isArray((currentResult as { toolCalls?: unknown }).toolCalls)
@@ -2703,7 +2703,9 @@ export async function POST(req: Request): Promise<NextResponse> {
           nativeCalls.every((candidate) => {
             const def = getAgentTool(candidate.name);
             return Boolean(
-              def && def.kind === 'read' && isToolAllowedForAgent(def.name, harnessScope, toolScope),
+              def && def.kind === 'read' &&
+              !['get_activity_result', 'invoke_extension', 'read_artifact'].includes(def.name) &&
+              isToolAllowedForAgent(def.name, harnessScope, toolScope),
             );
           });
         if (nativeReadOnly) {
@@ -2726,7 +2728,8 @@ export async function POST(req: Request): Promise<NextResponse> {
             }
             const signature = toolCallSignature(def.name, nativeArgs);
             if (isDuplicateToolSignature(seenCalls, signature)) {
-              observations.push(`[${def.name}] Ya se ejecutó con los mismos argumentos; se omite.`);
+              const previous = checkpointRuntime.completedToolCalls.slice().reverse().find((entry) => entry.signature === signature);
+              observations.push(`[${def.name}] Ya se ejecutó con los mismos argumentos; se omite. ${previous?.summary ?? ''}`);
               continue;
             }
             seenCalls.add(signature);
@@ -2784,6 +2787,7 @@ export async function POST(req: Request): Promise<NextResponse> {
                 error: outcome.ok ? undefined : outcome.error,
                 runId: typeof readData?.runId === 'string' ? readData.runId : undefined,
                 activityId: typeof readData?.activityId === 'string' ? readData.activityId : undefined,
+                resultPreview: activityRefsPreview(outcome.tool, readData),
               })) as string;
             } catch {
               // La traza no debe romper la respuesta.
@@ -2873,10 +2877,14 @@ export async function POST(req: Request): Promise<NextResponse> {
               received: validation.received,
               ...(validation.hint ? { hint: validation.hint } : {}),
             };
-            agentFinalText = [
-              toolValidationMessage(nativeDef, validation),
-              'No se ejecutó nada. Corrige los argumentos y vuelve a intentarlo.',
-            ].join('\n');
+            toolErrorCount += 1;
+            const message = toolValidationMessage(nativeDef, validation);
+            if (canRecoverTool()) {
+              if ((await forceAction(undefined, `${message} Esta llamada no se ejecutó. Corrige los argumentos y completa los pasos autorizados pendientes sin repetir las escrituras realizadas.`)) === 'ok') continue;
+              break;
+            }
+            agentFinalText = [turnObservations.join('\n\n').slice(-6000), message, 'Esta llamada no se ejecutó; las acciones previas conservan su estado.']
+              .filter(Boolean).join('\n');
             turnStopReason = 'error';
             turnBudget.stop('error');
             break;
@@ -2899,7 +2907,7 @@ export async function POST(req: Request): Promise<NextResponse> {
            * se le exige continuar (máx. 2 intentos) en el mismo turno.
            */
           if (
-            loopEnabled &&
+            canRecoverTool() &&
             body.delegationId &&
             expectedDelegatedWrites > 0 &&
             successfulWrites < expectedDelegatedWrites &&
@@ -2943,12 +2951,12 @@ export async function POST(req: Request): Promise<NextResponse> {
            * misión → colección → delegación.
            */
           if (
-            loopEnabled &&
-            (wantsMissionProposal || postApprovalContinuation || teamContinuation || wantsDiscovery) &&
+            canRecoverTool() &&
+            requireNextAction &&
             nextActionGuardAttempts < 3
           ) {
             nextActionGuardAttempts += 1;
-            const requiredTool = await resolveNextRequiredTool();
+            const requiredTool = resolveNextRequiredTool();
             if (requiredTool === 'assign_activity' && !pendingProposal) {
               const proposalArgs = buildDiscoveryAssignment();
               if (proposalArgs) {
@@ -2989,103 +2997,25 @@ export async function POST(req: Request): Promise<NextResponse> {
                   ? '[Siguiente acción obligatoria] No hay misión activa. Ejecutá AHORA `propose_mission` con objetivo, criterios, autorizaciones, restricciones y tope concretos. No lo describas: emite la tool.'
                   : requiredTool === 'data_create_collection'
                     ? '[Siguiente acción obligatoria] La misión está activa pero no hay ninguna colección de datos. Ejecutá AHORA `data_create_collection` con key, nombre y campos para persistir los resultados. No lo describas: emite la tool.'
-                    : requiredTool === 'assign_activity'
-                      ? '[Siguiente acción obligatoria] La misión y una colección con agente:read_write están listas. Para esta receta de descubrimiento, emití AHORA `assign_activity` con harnessType "prospecting", activity "discover_prospects" e input con objective, entityType, icp, quantity, collectionKey de la lista de recursos y maxSearches/maxCandidates. No uses `delegate_to_agent` para esta receta ni pidas “continúa”.'
-                      : '[Siguiente acción obligatoria] La misión y la colección están listas y no hay delegación. Ejecutá AHORA `delegate_to_agent` al especialista activo con objetivo y cápsula verificable. No pidas “continúa” ni lo describas: emite la tool.';
+                    : '[Siguiente acción obligatoria] La misión y una colección con agente:read_write están listas. Emite `assign_activity` para discover_prospects con los datos reales del contexto.';
               if ((await forceAction(requiredTool, reason)) === 'ok') continue;
               break;
             }
           }
 
-          /**
-           * C4 — el usuario pidió misión/presupuesto y el turno cerró con texto
-           * sin propuesta. Se fuerza `propose_mission` para que la tarjeta real
-           * exista; el modelo no crea nada por sí solo.
-           */
-          if (
-            loopEnabled &&
-            !mission &&
-            wantsMissionProposal &&
-            !pendingProposal &&
-            initialMissionGuardAttempts < 2
-          ) {
-            initialMissionGuardAttempts += 1;
-            loopMessages.push({
-              role: 'assistant',
-              content: currentResult.text.trim() || '[sin tool]',
-            });
-            loopMessages.push({
-              role: 'user',
-              content: [
-                '[Cierre bloqueado] El usuario pidió una misión/presupuesto y no hay misión activa.',
-                'Ejecutá AHORA `propose_mission` con objetivo, criterios, autorizaciones, restricciones y tope concretos.',
-                'No describas la propuesta ni pidas confirmación por texto: emite la tool para que el servidor cree la tarjeta.',
-              ].join(' '),
-            });
-            const next = await callModel(
-              { ...input, loopMessages: [...loopMessages] },
-              { kind: 'tool_followup', step, forceTool: 'propose_mission' },
-            );
-            if (next.ok) {
-              currentResult = next;
-              continue;
-            }
-            if ('budgetStop' in next && next.budgetStop) {
-              turnStopReason = next.budgetStop;
-              turnBudget.stop(next.budgetStop);
-              agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
-              break;
-            }
-            agentFinalText = `${lastObservation ?? ''}\n\nNo pude presentar la misión: ${next.message}`.trim();
-            break;
-          }
-
-          /**
-           * C3 — si la continuación de una aprobación cierra con texto y no
-           * hay misión activa, se fuerza la propuesta de misión. No se añade
-           * un prompt nuevo al flujo normal: es un guard de estado.
-           */
-          if (
-            loopEnabled &&
-            postApprovalContinuation &&
-            !mission &&
-            postApprovalGuardAttempts < 2
-          ) {
-            postApprovalGuardAttempts += 1;
-            loopMessages.push({
-              role: 'assistant',
-              content: currentResult.text.trim() || '[sin tool]',
-            });
-            loopMessages.push({
-              role: 'user',
-              content: [
-                '[Cierre bloqueado] No hay misión activa y el objetivo autorizado aún no empezó.',
-                'Ejecutá AHORA `propose_mission` con título, objetivo, criterios de éxito, autorizaciones, restricciones y tope de tokens concretos.',
-                'No describas la propuesta ni pidas confirmación por texto: emite la tool para que el servidor cree la tarjeta real.',
-              ].join(' '),
-            });
-            const next = await callModel(
-              { ...input, loopMessages: [...loopMessages] },
-              { kind: 'tool_followup', step, forceTool: 'propose_mission' },
-            );
-            if (next.ok) {
-              currentResult = next;
-              continue;
-            }
-            if ('budgetStop' in next && next.budgetStop) {
-              turnStopReason = next.budgetStop;
-              turnBudget.stop(next.budgetStop);
-              agentFinalText = await attemptSynthesis(lastObservation ?? '', next.budgetStop, step);
-              break;
-            }
-            agentFinalText = `${lastObservation ?? ''}\n\nNo pude presentar la misión: ${next.message}`.trim();
-            break;
-          }
           agentFinalText = stripToolBlocks(currentResult.text);
           break;
         }
         if (parsedCall.kind === 'invalid') {
-          agentFinalText = stripToolBlocks(currentResult.text) || `No pude ejecutar la herramienta: ${parsedCall.error}`;
+          toolErrorCount += 1;
+          const message = `No pude ejecutar la herramienta: ${parsedCall.error}`;
+          if (canRecoverTool()) {
+            if ((await forceAction(undefined, `${message}. Corrige la llamada y continúa los pasos autorizados pendientes.`)) === 'ok') continue;
+            break;
+          }
+          agentFinalText = [turnObservations.join('\n\n').slice(-6000), message].filter(Boolean).join('\n');
+          turnStopReason = 'error';
+          turnBudget.stop('error');
           break;
         }
 
@@ -3097,12 +3027,12 @@ export async function POST(req: Request): Promise<NextResponse> {
            * turno si el estado real aún exige misión/colección/delegación.
            */
           if (
-            loopEnabled &&
-            (wantsMissionProposal || postApprovalContinuation || teamContinuation || wantsDiscovery) &&
+            canRecoverTool() &&
+            requireNextAction &&
             nextActionGuardAttempts < 3
           ) {
             nextActionGuardAttempts += 1;
-            const requiredTool = await resolveNextRequiredTool();
+            const requiredTool = resolveNextRequiredTool();
             if (requiredTool) {
               const reason = `[Cierre bloqueado] Repetiste ${call.tool} con los mismos argumentos. Ejecutá AHORA ${requiredTool} con argumentos concretos; no repitas la consulta ni pidas “continúa”.`;
               if ((await forceAction(requiredTool, reason)) === 'ok') continue;
@@ -3115,7 +3045,7 @@ export async function POST(req: Request): Promise<NextResponse> {
            * de cerrar el turno sin cumplir el objetivo.
            */
           if (
-            loopEnabled &&
+            canRecoverTool() &&
             body.delegationId &&
             expectedDelegatedWrites > 0 &&
             successfulWrites < expectedDelegatedWrites &&
@@ -3152,9 +3082,16 @@ export async function POST(req: Request): Promise<NextResponse> {
             agentFinalText = `${lastObservation ?? ''}\n\nNo pude continuar el run: ${next.message}`.trim();
             break;
           }
+          const previous = checkpointRuntime.completedToolCalls.slice().reverse().find((entry) => entry.signature === signature);
+          const previousResult = previous?.summary;
+          if (!duplicateRecoveryAttempted && canRecoverTool() && getAgentTool(call.tool)?.kind === 'read') {
+            duplicateRecoveryAttempted = true;
+            if ((await forceAction(undefined, `Ya consultaste ${call.tool} con esos argumentos. No se repitió. ${previousResult ?? ''} Usa lo obtenido para completar el encargo autorizado o explica el bloqueo real.`)) === 'ok') continue;
+            break;
+          }
           agentFinalText = [
             `Detuve el loop porque \`${call.tool}\` se repitió con los mismos argumentos para evitar un bucle.`,
-            lastObservation ? `Último resultado real: ${lastObservation}` : '',
+            previousResult ? `Resultado anterior de esa llamada: ${previousResult}` : '',
             'No volví a ejecutar la herramienta. Revisa la referencia o el estado del recurso antes de reintentar.',
           ]
             .filter(Boolean)
@@ -3606,7 +3543,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             // explicar/decidir otra cosa. No se repite la misma llamada porque
             // `seenCalls` ya la bloqueó.
             const canRecover =
-              loopEnabled && step < maxSteps && toolErrorCount <= AGENT_LOOP_MAX_TOOL_ERRORS;
+              canRecoverTool();
             if (canRecover) {
               loopMessages.push({
             role: 'assistant',

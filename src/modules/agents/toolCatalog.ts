@@ -68,6 +68,7 @@ export type AgentToolArg = {
   name: string;
   type: 'string' | 'number' | 'object' | 'array';
   required?: boolean;
+  itemType?: 'string' | 'object';
   description: string;
 };
 
@@ -332,9 +333,9 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       { name: 'title', type: 'string', required: true, description: 'Título corto de la misión.' },
       { name: 'objective', type: 'string', required: true, description: 'Objetivo verificable y acotado.' },
-      { name: 'successCriteria', type: 'array', required: true, description: 'Lista de criterios de éxito medibles.' },
-      { name: 'authorizations', type: 'array', required: true, description: 'Lista de acciones autorizadas (p. ej. leer y escribir en una colección).' },
-      { name: 'restrictions', type: 'array', required: true, description: 'Lista de restricciones (p. ej. no contactar, no publicar).' },
+      { name: 'successCriteria', type: 'array', itemType: 'string', required: true, description: 'Lista de criterios de éxito medibles.' },
+      { name: 'authorizations', type: 'array', itemType: 'string', required: true, description: 'Lista de acciones autorizadas (p. ej. leer y escribir en una colección).' },
+      { name: 'restrictions', type: 'array', itemType: 'string', required: true, description: 'Lista de restricciones (p. ej. no contactar, no publicar).' },
       { name: 'authorizedBudgetTokens', type: 'number', required: true, description: 'Tope de tokens a autorizar (el operador puede ajustarlo antes de aprobar).' },
       { name: 'planId', type: 'string', description: 'Plan relacionado, si existe. Opcional: una misión no requiere plan.' },
       { name: 'objectiveId', type: 'string', description: 'Objetivo del plan relacionado, si existe. Opcional.' },
@@ -357,13 +358,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'measurementPlan', type: 'object', description: 'Cómo se medirá el resultado.' },
       {
         name: 'objectives',
-        type: 'array',
+        type: 'array', itemType: 'object',
         description:
           'Objetivos medibles: [{title, description?, metric:{name,unit,baseline?,target,sourceKind,sourceRef?,measurementStatus}}]. Si no hay fuente, usa sourceKind none y measurementStatus unavailable.',
       },
       {
         name: 'tasks',
-        type: 'array',
+        type: 'array', itemType: 'object',
         description:
           'Tareas iniciales en Backlog: [{title, description?, priority?, objectiveIndex?, assigneeAgentKey?, assigneeAddress?, labels?, acceptanceCriteria?, requirements?, blockers?}]. No se ejecutan.',
       },
@@ -383,14 +384,14 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'assigneeAddress', type: 'string', description: 'Wallet de un miembro humano.' },
       { name: 'objectiveId', type: 'string', description: 'Objetivo opcional.' },
       { name: 'planId', type: 'string', description: 'Plan opcional.' },
-      { name: 'labels', type: 'array', description: 'Etiquetas.' },
-      { name: 'acceptanceCriteria', type: 'array', description: 'Criterios de aceptación.' },
-      { name: 'acceptedCriteria', type: 'array', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
+      { name: 'labels', type: 'array', itemType: 'string', description: 'Etiquetas.' },
+      { name: 'acceptanceCriteria', type: 'array', itemType: 'string', description: 'Criterios de aceptación.' },
+      { name: 'acceptedCriteria', type: 'array', itemType: 'string', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
       { name: 'requirements', type: 'array', description: 'Requisitos I04.' },
       { name: 'blockers', type: 'array', description: 'Bloqueos explícitos.' },
-      { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
-      { name: 'collaborators', type: 'array', description: 'Colaboradores reales: [{kind, agentKey|address, name?}].' },
-      { name: 'communicationRefs', type: 'array', description: 'Ids de mensajes internos relacionados.' },
+      { name: 'dependencies', type: 'array', itemType: 'string', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'array', itemType: 'object', description: 'Colaboradores reales: [{kind, agentKey|address, name?}].' },
+      { name: 'communicationRefs', type: 'array', itemType: 'string', description: 'Ids de mensajes internos relacionados.' },
     ],
   },
   {
@@ -405,12 +406,12 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'description', type: 'string', description: 'Nueva descripción.' },
       { name: 'columnId', type: 'string', description: 'Columna destino.' },
       { name: 'priority', type: 'string', description: 'low | medium | high | urgent' },
-      { name: 'labels', type: 'array', description: 'Etiquetas.' },
+      { name: 'labels', type: 'array', itemType: 'string', description: 'Etiquetas.' },
       { name: 'blockers', type: 'array', description: 'Lista de bloqueos.' },
-      { name: 'acceptanceCriteria', type: 'array', description: 'Criterios de aceptación.' },
-      { name: 'acceptedCriteria', type: 'array', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
-      { name: 'dependencies', type: 'array', description: 'Ids de tareas de las que depende.' },
-      { name: 'collaborators', type: 'array', description: 'Colaboradores reales.' },
+      { name: 'acceptanceCriteria', type: 'array', itemType: 'string', description: 'Criterios de aceptación.' },
+      { name: 'acceptedCriteria', type: 'array', itemType: 'string', description: 'Criterios ya cumplidos; no marcar Done con pendientes.' },
+      { name: 'dependencies', type: 'array', itemType: 'string', description: 'Ids de tareas de las que depende.' },
+      { name: 'collaborators', type: 'array', itemType: 'object', description: 'Colaboradores reales.' },
       { name: 'requirements', type: 'array', description: 'Requisitos I04.' },
     ],
   },
@@ -482,7 +483,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       {
         name: 'tools',
-        type: 'array',
+        type: 'array', itemType: 'string',
         required: true,
         description: 'Nombres exactos del catálogo; se cargan hasta 6 por llamada.',
       },
@@ -512,7 +513,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
       {
         name: 'filters',
-        type: 'array',
+        type: 'array', itemType: 'object',
         description: 'Array [{field, op, value}] con op eq|in|prefix|gte|lte. Máx. 4.',
       },
       { name: 'limit', type: 'number', description: '1–25 (default 10).' },
@@ -529,7 +530,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'collection', type: 'string', required: true, description: 'key de la colección.' },
       { name: 'op', type: 'string', required: true, description: 'count | sum | avg | min | max' },
       { name: 'fieldKey', type: 'string', description: 'Campo numérico para sum/avg/min/max.' },
-      { name: 'filters', type: 'array', description: 'Array [{field, op, value}].' },
+      { name: 'filters', type: 'array', itemType: 'object', description: 'Array [{field, op, value}].' },
       { name: 'groupBy', type: 'string', description: 'Campo indexado para agrupar.' },
     ],
   },
@@ -570,12 +571,12 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'description', type: 'string', description: 'Para qué sirve la colección.' },
       {
         name: 'fields',
-        type: 'array',
+        type: 'array', itemType: 'object',
         required: true,
         description:
           'Array de campos [{key,label,type,required,indexed,options?,relation?}]. Tipos: text,longtext,number,currency,boolean,date,datetime,email,phone,url,select,multiselect,relation,user.',
       },
-      { name: 'dedupFields', type: 'array', description: 'Keys de campos para dedup (máx. 2).' },
+      { name: 'dedupFields', type: 'array', itemType: 'string', description: 'Keys de campos para dedup (máx. 2).' },
       { name: 'dedupMode', type: 'string', description: 'block | warn | merge' },
       { name: 'retentionDays', type: 'number', description: '1–3650; opcional.' },
       { name: 'rationale', type: 'string', description: 'Por qué hace falta y qué problema resuelve.' },
@@ -631,7 +632,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'activity', type: 'string', description: 'Enfoca una actividad concreta del contrato.' },
       {
         name: 'additionalRequirements',
-        type: 'array',
+        type: 'array', itemType: 'object',
         description:
           'Requisitos adicionales que identifiques por contexto: [{kind:"knowledge"|"capability"|"input", key, label?, reason?, activity?, required?}]. El motor verifica su disponibilidad real; por defecto son advisory y no bloquean. Marca required:true solo si de verdad bloquea la actividad.',
       },
@@ -646,7 +647,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     args: [
       {
         name: 'sections',
-        type: 'array',
+        type: 'array', itemType: 'object',
         required: true,
         description:
           'Array de { key, values: string[], status: "researched" | "hypothesis", sources: [{kind: "user"|"url"|"tool"|"activity"|"inference", label, url?, tool?, activityId?, runId?}], notes? }. Keys: identity, website, products_services, value_proposition, ideal_customer, business_model, channels, resources_constraints.',

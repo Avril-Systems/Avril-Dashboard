@@ -277,7 +277,7 @@ export function buildToolInstructions(
     '- `assign_activity` y `request_control` no se ejecutan hasta que el operador confirma: nunca digas que ya se ejecutaron. `queued` = en cola (no iniciada); `running` = en curso; `completed` = completada; una propuesta no está ejecutada. Si una escritura aplica cambios parciales, di qué guardó y qué omitió.',
     '- Si `invoke_extension`/`get_activity_result` devuelve queued/running, informa el activityId y no lo presentes como completado. Si una tool falla, no repitas la misma llamada: explica el error saneado y continúa.',
     '- Carga lo que falte: `list_extensions` y `list_extension_tools` antes de `invoke_extension` (la capacidad debe estar asignada) y `load_tools` para tools no cargadas.',
-    '- Completa los pasos autorizados pendientes antes de responder. Reporta resultados verificados y bloqueos reales. Operaciones y Kanban: Mover o actualizar una tarjeta NO ejecuta la actividad. Comunicación interna: `request_delegation` NO encola ni ejecuta. Contratos: `not_connected` no se ejecuta y una hipótesis no está confirmada.',
+    '- Completa los pasos autorizados pendientes antes de responder. Reporta resultados verificados y bloqueos reales. Operaciones y Kanban: Mover o actualizar una tarjeta NO ejecuta la actividad. Comunicación interna: `request_delegation` NO encola ni ejecuta. Contratos de arnés: `not_connected` no se ejecuta y una hipótesis no está confirmada.',
     ...(names.has('save_company_blueprint')
       ? ['- Blueprint: `No sobrescribas una sección confirmada`; guarda solo researched/hypothesis.']
       : []),
