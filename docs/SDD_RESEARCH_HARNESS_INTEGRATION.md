@@ -161,3 +161,13 @@ La UI no se pulsó con navegador: se ejercitaron los mismos endpoints que usa (a
 - Plan Custom resuelto por el servidor con snapshot v2 (check `retention`).
 - Nueva edición v3: el plan nuevo usa v3 y el artefacto anterior conserva v2 (snapshot inmutable).
 - Otra organización no ve el perfil; un plan Custom con perfil ajeno queda `blocked` en el worker.
+
+### Regresión live de los cuatro arneses originales · 2026-12-08 · PASS
+
+`node script/native-team-check.mjs` → **13/13** con el worker real, después de integrar Research:
+
+- workspace y sesión nuevos, orquestador + `support`, `b2b`, `prospecting`, `marketing` (idempotente);
+- `site_audit` encolada (`act_mxf3wpic_ti4olt`) y **completada por el worker**;
+- viewer rechazado.
+
+Sesión de evidencia: `m97ar2y1d0nb5hkj3chyj8gn598kqy65`. Research no alteró el comportamiento de los cuatro arneses existentes.

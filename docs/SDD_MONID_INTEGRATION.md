@@ -93,3 +93,14 @@ Ejecutado con worker y servidor reales (`script/profiles-monid-live-check.mjs`, 
 **Sigue BLOCKED el free run real** (discover → inspect → run con coste 0 verificado) porque no hay clave de Monid ni endpoint free confirmado en este entorno. No se hizo ninguna llamada real ni se inventó coste.
 
 Para cerrar M4: configurar `MONID_API_KEY` solo en el servidor/worker, asignar la capacidad y ejecutar `discover` → `inspect` (precio 0 USD) → `run` con `maxItems <= 5`; registrar `runId`, coste real y `providerResponse.httpStatus`.
+
+### M4 — Comando de cierre · 2026-12-08
+
+`script/monid-live-check.mjs` recorre el camino real del worker y se bloquea sin clave (exit 2):
+
+```
+BLOCKED  M4 sin MONID_API_KEY — Configura la clave solo en el servidor/worker y repite:
+MONID_API_KEY=... npm run monid:live
+```
+
+Con clave: registro → asignación → `discover` real → selección de un endpoint con precio 0 USD → `inspect` con precio confirmado → `run` con `maxItems <= 5` y `runId`/coste/HTTP del proveedor; rechazo de endpoint de pago y revocación de la asignación. Se ejecutó la variante sin clave y devolvió el BLOCKED esperado; **el `run` free real sigue pendiente**.
