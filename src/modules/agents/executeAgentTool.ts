@@ -292,11 +292,20 @@ function compactActivity(row: HarnessActivityRow) {
   };
 }
 
-async function runOverview(runId: string) {
-  const [events, activities] = await Promise.all([
-    getRunEvents(runId),
-    listTenantActivities({ runId, includeResult: false, limit: MAX_ITEMS }),
-  ]);
+async function runOverview(runId: string, scope: ActivityReadScope) {
+  const { organizationId, sessionId } = requireActivityReadScope(scope);
+  const activities = await listTenantActivities({
+    organizationId,
+    sessionId,
+    runId,
+    includeResult: false,
+    limit: MAX_ITEMS,
+  });
+  // El run debe pertenecer a esta organización y sesión; si no tiene ninguna
+  // actividad aquí, no se consultan ni se devuelven sus eventos.
+  if (!activities.length) throw new Error('Run fuera de tu organización o sesión.');
+
+  const events = await getRunEvents(runId);
 
   const eventsByType: Record<string, number> = {};
   for (const event of events) {
@@ -320,7 +329,26 @@ async function runOverview(runId: string) {
   };
 }
 
-async function listActivities(args: Record<string, unknown>, scopeHarness: string | null = null) {
+type ActivityReadScope = {
+  organizationId?: string | null;
+  sessionId: string;
+  harnessType?: string | null;
+};
+
+/**
+ * Scope obligatorio de lectura: organización y sesión autenticadas. Dentro de
+ * la sesión se permite leer otros arneses (solo lectura); nunca otra sesión.
+ */
+function requireActivityReadScope(scope: ActivityReadScope) {
+  const organizationId = String(scope.organizationId ?? '').trim();
+  const sessionId = String(scope.sessionId ?? '').trim();
+  if (!organizationId) throw new Error('Falta la organización autenticada de la sesión.');
+  if (!sessionId) throw new Error('Falta la sesión autenticada.');
+  return { organizationId, sessionId };
+}
+
+async function listActivities(args: Record<string, unknown>, scope: ActivityReadScope) {
+  const { organizationId, sessionId } = requireActivityReadScope(scope);
   const runId = asString(args.runId);
   if (runId !== undefined && !isSafeId(runId)) {
     throw new Error('runId inválido.');
@@ -330,10 +358,9 @@ async function listActivities(args: Record<string, unknown>, scopeHarness: strin
   if (requestedHarness !== undefined && !isHarnessType(requestedHarness)) {
     throw new Error('harnessType inválido (support | b2b | prospecting | marketing).');
   }
-  if (scopeHarness && requestedHarness && requestedHarness !== scopeHarness) {
-    throw new Error('Solo puedes consultar actividades de tu propio arnés.');
-  }
-  const harnessType = scopeHarness ?? requestedHarness;
+  // Sin filtro explícito se conserva el arnés propio; con filtro se permite
+  // leer otro arnés de la misma sesión, siempre en solo lectura.
+  const harnessType = requestedHarness ?? scope.harnessType ?? undefined;
 
   const statusRaw = asString(args.status);
   if (statusRaw !== undefined && !ACTIVITY_STATUSES.includes(statusRaw as ActivityStatus)) {
@@ -341,6 +368,8 @@ async function listActivities(args: Record<string, unknown>, scopeHarness: strin
   }
 
   const rows = await listTenantActivities({
+    organizationId,
+    sessionId,
     ...(runId ? { runId } : {}),
     ...(harnessType ? { harnessType } : {}),
     ...(statusRaw ? { status: statusRaw as ActivityStatus } : {}),
@@ -424,16 +453,21 @@ async function getActiveAgentKeySet(sessionId: string): Promise<Set<string>> {
   return new Set(activeAgentKeysFromAgents(await getSessionAgentsLite(sessionId)));
 }
 
-async function getActivityResult(args: Record<string, unknown>, scopeHarness: string | null) {
+async function getActivityResult(args: Record<string, unknown>, scope: ActivityReadScope) {
+  const { organizationId, sessionId } = requireActivityReadScope(scope);
   const activityId = asString(args.activityId);
   if (!isSafeId(activityId)) throw new Error('activityId inválido o ausente.');
 
   const waitMs = asWaitMs(args.waitMs, 0);
   const { row, waitedMs } = await waitForActivity(activityId, waitMs);
   if (!row) throw new Error('Actividad no encontrada.');
-
-  if (scopeHarness && row.harnessType !== scopeHarness) {
-    throw new Error('Solo puedes consultar resultados de tu propio arnés.');
+  // Solo lectura dentro de la misma organización y sesión: el arnés puede ser
+  // distinto, la organización y la sesión nunca.
+  if (
+    String(row.organizationId ?? '') !== organizationId ||
+    String(row.sessionId ?? '') !== sessionId
+  ) {
+    throw new Error('Actividad fuera de tu organización o sesión.');
   }
 
   return {
@@ -579,7 +613,14 @@ export async function executeAgentTool(
       case 'run_overview': {
         const runId = asString(call.args.runId);
         if (!isSafeId(runId)) throw new Error('runId inválido o ausente.');
-        return { tool: call.tool, ok: true, data: await runOverview(runId) };
+        return {
+          tool: call.tool,
+          ok: true,
+          data: await runOverview(runId, {
+            organizationId: context.organizationId,
+            sessionId: context.sessionId,
+          }),
+        };
       }
       case 'get_intentions':
         return {
@@ -603,7 +644,11 @@ export async function executeAgentTool(
         return {
           tool: call.tool,
           ok: true,
-          data: await getActivityResult(call.args, context.harnessType ?? null),
+          data: await getActivityResult(call.args, {
+            organizationId: context.organizationId,
+            sessionId: context.sessionId,
+            harnessType: context.harnessType,
+          }),
         };
       case 'get_delegation_result': {
         const delegationId = asString(call.args.delegationId, 80);
@@ -638,7 +683,11 @@ export async function executeAgentTool(
         return {
           tool: call.tool,
           ok: true,
-          data: await listActivities(call.args, context.harnessType ?? null),
+          data: await listActivities(call.args, {
+            organizationId: context.organizationId,
+            sessionId: context.sessionId,
+            harnessType: context.harnessType,
+          }),
         };
       case 'harness_health':
         return { tool: call.tool, ok: true, data: await harnessHealth() };

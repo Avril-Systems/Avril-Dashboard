@@ -236,7 +236,7 @@ export function buildToolInstructions(
   if (options.harnessType) {
     sections.push(
       '',
-      `Alcance: solo tu arnés \`${options.harnessType}\`. No puedes consultar ni asignar actividades de otros arneses.`
+      `Alcance: tu arnés \`${options.harnessType}\`. Puedes leer actividades y resultados de otros arneses de esta misma sesión (solo lectura); asignar actividades sigue limitado a tu propio arnés.`
     );
   }
 
