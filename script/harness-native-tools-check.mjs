@@ -124,3 +124,20 @@ test('labels y criterios se validan como strings, no como objetos ni números', 
   assert.equal(validateToolArgs(def, { title: 'CTA', labels: [{ key: 'marketing' }] }).ok, false);
   assert.equal(validateToolArgs(def, { title: 'CTA', acceptanceCriteria: [3] }).ok, false);
 });
+
+test('update_task permite actualizar y desasignar las cuatro tareas en un lote', () => {
+  const def = toolsForAgent('support').find((tool) => tool.name === 'update_task');
+  assert.ok(def);
+  const updates = Array.from({ length: 4 }, (_, i) => ({
+    taskId: 'task_' + i, description: 'Origen act_audit', acceptanceCriteria: ['Verificar el hallazgo'], clearAssignee: true,
+  }));
+  assert.equal(validateToolArgs(def, { updates }).ok, true);
+  assert.equal(validateToolArgs(def, updates[0]).ok, true);
+  for (const args of [
+    {}, { updates: [] }, { updates: Array(9).fill(updates[0]) },
+    { updates, taskId: 'other' }, { updates: [{ clearAssignee: true }] },
+    { updates: [{ taskId: 'task_1', clearAssignee: 'true' }] },
+    { updates: [{ taskId: 'task_1', assigneeAgentKey: 'other' }] },
+    { taskId: 'task_1', clearAssignee: 'true' },
+  ]) assert.equal(validateToolArgs(def, args).ok, false, JSON.stringify(args));
+});

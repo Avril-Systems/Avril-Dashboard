@@ -182,6 +182,10 @@ export function toolInputSchema(def: AgentToolDef): JsonSchema {
           : { type: arg.type, ...(arg.description ? { description: arg.description } : {}) };
     if (arg.required) required.push(arg.name);
   }
+  if (def.name === 'update_task') {
+    const { updates: _, ...single } = properties;
+    properties.updates = { type: 'array', minItems: 1, maxItems: 8, description: 'Actualizaciones independientes de tareas existentes.', items: strictObject(single, ['taskId']) };
+  }
   return {
     type: 'object',
     properties,
@@ -304,7 +308,14 @@ export function validateJsonSchema(
 }
 
 export function validateToolArgs(def: AgentToolDef, args: unknown): ToolArgValidation {
-  return validateJsonSchema(args, toolInputSchema(def), 'arguments');
+  const validation = validateJsonSchema(args, toolInputSchema(def), 'arguments');
+  if (!validation.ok || def.name !== 'update_task') return validation;
+  const input = args as Record<string, unknown>;
+  const batch = Array.isArray(input.updates);
+  if (batch ? Object.keys(input).some((key) => key !== 'updates') : typeof input.taskId !== 'string' || !input.taskId.trim()) {
+    return { ok: false, path: 'arguments', expected: 'taskId o updates (sin mezclar)', received: 'forma inválida' };
+  }
+  return validation;
 }
 
 export function toolValidationMessage(def: AgentToolDef, result: Exclude<ToolArgValidation, { ok: true }>): string {

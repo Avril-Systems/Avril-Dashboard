@@ -47,9 +47,8 @@ export function pendingCapabilityClosingText(tool: string, data: PendingCapabili
 }
 
 /** Cierre humano cuando el turno se corta por presupuesto, tiempo o pasos. */
-export function budgetClosingText(observation: string, reason: TurnStopReason): string {
-  const why =
-    reason === 'turn_budget'
+export function turnStopReasonText(reason: TurnStopReason): string {
+  return reason === 'turn_budget'
       ? 'se agotó el presupuesto de contexto del turno'
       : reason === 'inference_limit'
         ? 'la siguiente inferencia no cabía en el contexto permitido'
@@ -58,6 +57,10 @@ export function budgetClosingText(observation: string, reason: TurnStopReason): 
           : reason === 'max_steps'
             ? 'se alcanzó el límite de pasos'
             : 'el turno no pudo continuar';
+}
+
+export function budgetClosingText(observation: string, reason: TurnStopReason): string {
+  const why = turnStopReasonText(reason);
   const last = observation.trim();
   return [
     last,

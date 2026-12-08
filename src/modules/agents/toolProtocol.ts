@@ -14,6 +14,7 @@
  */
 import { AGENT_TOOLS, getAgentTool, toolsForAgent } from './toolCatalog.ts';
 import type { AgentToolDef, AgentToolName } from './toolCatalog.ts';
+import { validateToolArgs, toolValidationMessage } from './toolSchema.ts';
 
 export type ToolCall = { tool: AgentToolName; args: Record<string, unknown> };
 
@@ -77,6 +78,10 @@ export function parseToolCall(rawText: string): ParseToolResult {
     if (arg.required && empty) return invalid(`Falta el argumento obligatorio "${arg.name}".`);
   }
 
+  if (def.name === 'update_task') {
+    const validation = validateToolArgs(def, args);
+    if (!validation.ok) return invalid(toolValidationMessage(def, validation));
+  }
   return { kind: 'call', call: { tool: def.name, args } };
 }
 

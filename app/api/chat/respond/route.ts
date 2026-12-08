@@ -74,7 +74,7 @@ import {
   summarizeToolOutcome,
 } from '@/src/modules/agents/executeAgentTool';
 import type { ToolCall } from '@/src/modules/agents/toolProtocol';
-import { budgetClosingText, isPendingCapabilityOutcome, pendingCapabilityClosingText } from '@/src/modules/agents/turnClosing';
+import { budgetClosingText, turnStopReasonText, isPendingCapabilityOutcome, pendingCapabilityClosingText } from '@/src/modules/agents/turnClosing';
 import {
   getActiveAgentMission,
   getAgentMission,
@@ -2601,7 +2601,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             'Resultados reales ya obtenidos en este turno:',
             observation.slice(0, 6_000),
             '',
-            'No ejecutes herramientas. Sintetiza la respuesta final para el usuario con lo verificado; si algo falló o quedó pendiente, dilo y propone el siguiente paso.',
+            `Cierre por límite del turno: ${turnStopReasonText(reason)}. Sintetiza lo verificado y lo pendiente. Esta síntesis no ejecuta herramientas; no atribuyas el cierre a falta de permisos ni solicites otra autorización para el mismo encargo.`,
           ].join('\n'),
         };
         const synthesis = await callModel(synthesisInput, {
@@ -2611,9 +2611,9 @@ export async function POST(req: Request): Promise<NextResponse> {
         if (synthesis.ok) {
           const text = stripToolBlocks(synthesis.text).trim();
           if (text) {
-            turnStopReason = 'final';
-            turnBudget.stop('final');
-            return text;
+            turnStopReason = reason;
+            turnBudget.stop(reason);
+            return `${text}\n\nLímite del turno: ${turnStopReasonText(reason)}.`;
           }
         }
         return budgetClosingText(fallback, reason);
@@ -3432,7 +3432,8 @@ export async function POST(req: Request): Promise<NextResponse> {
         }
 
         if (callDef.direct) {
-          if (directWriteCount >= AGENT_LOOP_MAX_DIRECT_WRITES) {
+          const writesRequested = call.tool === 'update_task' && Array.isArray(call.args.updates) ? call.args.updates.length : 1;
+          if (directWriteCount + writesRequested > AGENT_LOOP_MAX_DIRECT_WRITES) {
             agentFinalText = 'Detuve el loop: se alcanzó el máximo de escrituras directas para este turno.';
             turnStopReason = 'max_steps';
             turnBudget.stop('max_steps');
@@ -3446,9 +3447,9 @@ export async function POST(req: Request): Promise<NextResponse> {
             actorRole: org.role,
             ...(actorAddress ? { actorAddress } : {}),
           });
-          directWriteCount += 1;
-          if (outcome.ok) successfulWrites += 1;
+          directWriteCount += writesRequested;
           const writeData = outcome.ok ? (outcome.data as any) : undefined;
+          if (outcome.ok) successfulWrites += Array.isArray(writeData?.updates) ? writeData.updates.filter((item: { ok: boolean }) => item.ok).length : 1;
           toolCalls.push({
             tool: outcome.tool,
             args: call.args,

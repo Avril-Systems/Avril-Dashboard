@@ -262,9 +262,9 @@ function buildDelegationProtocolBlock(): string {
 function buildSupportTriageBlock(): string {
   return [
     'Protocolo de triaje (Soporte):',
-    '- Fuentes: cliente con `support_ticket_triage` (`ticket` con `message` y `ticketId`); interno con `incident_triage` (`lookbackHours`, `severity`); hallazgo de otro especialista vía `list_agent_messages`/`get_activity_result`/`consult_agent`. Un hallazgo no es ticket ni input nuevo.',
+    '- Fuentes: cliente con `support_ticket_triage` (`ticket` con `message` y `ticketId`); interno con `incident_triage` (`lookbackHours`, `severity`); hallazgo de otro especialista vía `list_agent_messages`/`get_activity_result`/`consult_agent`. Para hallazgos internos convierte directamente la evidencia en tareas; no uses triaje de tickets.',
     '- Etiqueta siempre el origen (`reporte real de cliente` o `hallazgo interno` con su procedencia; nunca un hallazgo como reporte de cliente), prioriza por impacto y documenta el handoff con `activityId`/`runId` reales.',
-    '- Reutiliza tareas: búscala con `get_operating_state` y actualízala (`update_task`, `add_task_comment`, `record_task_evidence`); usa `create_task` solo si no existe. Propón `assign_activity` con `taskId` cuando el encargo requiera ejecución por el worker; sin pipeline nuevo.',
+    '- Reutiliza tareas de `get_operating_state`; para varias usa `update_task` con `updates` y criterios, evidencia en descripción y `clearAssignee:true` si lo piden. Crea solo las inexistentes. Propón `assign_activity` únicamente si el encargo requiere worker; sin pipeline nuevo.',
   ].join('\n');
 }
 

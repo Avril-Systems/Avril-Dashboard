@@ -66,7 +66,7 @@ export type AgentToolKind = 'read' | 'write';
 
 export type AgentToolArg = {
   name: string;
-  type: 'string' | 'number' | 'object' | 'array';
+  type: 'string' | 'number' | 'object' | 'array' | 'boolean';
   required?: boolean;
   itemType?: 'string' | 'object';
   description: string;
@@ -399,9 +399,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     kind: 'write',
     direct: true,
     description:
-      'Actualiza una tarea: descripción, prioridad, columna, etiquetas, bloqueos, criterios, evidencia textual. Un especialista actualiza sus tareas asignadas o las que creó sin responsable; no reasigna a otros.',
+      'Actualiza una o varias tareas existentes en una llamada (updates). Usa clearAssignee:true en cada tarea para dejarla sin responsable junto con sus criterios y evidencia textual. Solo tareas propias si eres especialista.',
     args: [
-      { name: 'taskId', type: 'string', required: true, description: 'Id de la tarea.' },
+      { name: 'taskId', type: 'string', description: 'Id de la tarea para actualización individual.' },
+      { name: 'updates', type: 'array', itemType: 'object', description: 'Lote de 1–8 actualizaciones: [{taskId, description?, acceptanceCriteria?, clearAssignee?, ...}]. No combinar con argumentos individuales.' },
+      { name: 'clearAssignee', type: 'boolean', description: 'Quita responsable en la misma escritura; conserva los demás campos.' },
       { name: 'title', type: 'string', description: 'Nuevo título.' },
       { name: 'description', type: 'string', description: 'Nueva descripción.' },
       { name: 'columnId', type: 'string', description: 'Columna destino.' },

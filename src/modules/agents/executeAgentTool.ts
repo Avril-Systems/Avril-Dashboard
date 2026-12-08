@@ -79,6 +79,7 @@ import { activeAgentKeysFromAgents, activeHarnessKeysFromAgents, partitionHarnes
 import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } from './toolErrors.ts';
 import { summarizeStrategyChange } from './intentionResults.ts';
 import { canEditSpecialistTask, isUnassignedTask } from './taskAccess';
+import { validateToolArgs, toolValidationMessage } from './toolSchema';
 import { formatHarnessContracts } from './harnessContractSummary.ts';
 import { getAgentTool, toolsForAgent } from './toolCatalog';
 import { baseToolNamesForRole, MAX_LOADED_TOOLS, selectAgentTools } from './toolSelection.ts';
@@ -1244,7 +1245,7 @@ export function summarizeToolOutcome(
         ...tasks.slice(0, 25).map((task: any) => {
           const assignee = task.assigneeAgentKey ?? (task.assigneeAddress ? task.assigneeAddress.slice(0, 8) : 'sin responsable');
           const blockers = (task.blockers ?? []).filter((blocker: any) => !blocker.resolved).length;
-          return `- ${task._id} · ${task.columnId} · ${task.title} · ${assignee}${blockers ? ` · ${blockers} bloqueo(s)` : ''}`;
+          return `- ${task._id} · ${task.columnId} · ${task.title} · ${assignee} · ${task.acceptanceCriteria?.length ?? 0} criterios${String(task.description ?? '').match(/\bact_[\w-]+/g)?.length ? ` · origen ${String(task.description).match(/\bact_[\w-]+/g)?.[0]}` : ''}${blockers ? ` · ${blockers} bloqueo(s)` : ''}`;
         }),
       ].join('\n');
     }
@@ -1840,6 +1841,21 @@ export async function executeConfirmedAgentTool(
       }
       case 'update_task': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        const validation = validateToolArgs(def, call.args);
+        if (!validation.ok) throw new Error(toolValidationMessage(def, validation));
+        if (Array.isArray(call.args.updates)) {
+          const results = [];
+          const ids = new Set<string>();
+          for (const item of call.args.updates as Record<string, unknown>[]) {
+            const taskId = String(item.taskId);
+            if (ids.has(taskId)) { results.push({ taskId, ok: false, error: 'Id repetido en el lote.' }); continue; }
+            ids.add(taskId);
+            const outcome = await executeConfirmedAgentTool({ tool: 'update_task', args: item }, context);
+            results.push(outcome.ok ? { taskId, ok: true, data: outcome.data } : { taskId, ok: false, error: outcome.error });
+          }
+          if (!results.some((item) => item.ok)) return { tool: call.tool, ok: false, error: results.map((item) => `${item.taskId}: ${item.error}`).join(' · ') };
+          return { tool: call.tool, ok: true, data: { updates: results } };
+        }
         const taskId = asString(call.args.taskId, 80);
         if (!taskId) throw new Error('Falta taskId.');
         const board = await getOperatingStateForAgent({
@@ -1860,6 +1876,7 @@ export async function executeConfirmedAgentTool(
           ...(call.args.description !== undefined ? { description: asString(call.args.description, 4_000) ?? '' } : {}),
           ...(asString(call.args.columnId, 80) ? { columnId: asString(call.args.columnId, 80) } : {}),
           ...(call.args.priority ? { priority: call.args.priority } : {}),
+          ...(call.args.clearAssignee === true ? { clearAssignee: true } : {}),
           ...(Array.isArray(call.args.labels) ? { labels: asStringArrayValue(call.args.labels) } : {}),
           ...(Array.isArray(call.args.blockers) ? { blockers: call.args.blockers.slice(0, 12) } : {}),
           ...(Array.isArray(call.args.acceptanceCriteria)
@@ -2607,8 +2624,13 @@ export function summarizeConfirmedToolOutcome(outcome: AgentToolOutcome): string
       return `Tarea ${task._id ?? '?'} creada en ${task.columnId ?? 'backlog'}: ${task.title ?? '?'} · ${task.assigneeAgentKey ?? task.assigneeAddress ?? 'sin responsable'}.`;
     }
     case 'update_task': {
+      if (Array.isArray(data.updates)) {
+        return data.updates.map((item: any) => item.ok
+          ? summarizeConfirmedToolOutcome({ tool: 'update_task', ok: true, data: item.data })
+          : `Tarea ${item.taskId}: no actualizada · ${item.error}`).join('\n');
+      }
       const task = data.task ?? {};
-      return `Tarea ${task._id ?? '?'} actualizada (${task.columnId ?? '?'}): ${task.title ?? '?'} · ${task.assigneeAgentKey ?? task.assigneeAddress ?? 'sin responsable'}.`;
+      return `Tarea ${task._id ?? '?'} actualizada (${task.columnId ?? '?'}): ${task.title ?? '?'} · ${task.assigneeAgentKey ?? task.assigneeAddress ?? 'sin responsable'} · ${task.acceptanceCriteria?.length ?? 0} criterios. Origen en descripción: ${String(task.description ?? '').match(/\b(?:act|run)_[\w-]+/g)?.join(', ') || 'sin referencia detectada'}.`;
     }
     case 'move_task': {
       const task = data.task ?? {};
