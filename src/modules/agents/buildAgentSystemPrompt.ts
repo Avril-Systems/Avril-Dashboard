@@ -270,6 +270,21 @@ function buildSupportTriageBlock(): string {
   ].join('\n');
 }
 
+
+/**
+ * Protocolo de Research: cinco fases ordenadas y evidencia recuperada de verdad.
+ */
+function buildResearchProtocolBlock(): string {
+  return [
+    'Protocolo de investigación (Research):',
+    '- Primero reúne fuentes reales con las capacidades asignadas (`invoke_extension` → `fetch_url`); un snippet de búsqueda NO es una fuente. Después envía cada fase como `assign_activity` con su objeto JSON (requiere misión).',
+    '- Fases ordenadas: `research_plan` → `research_evidence` → `research_analysis` → `research_review` → `research_recommendation`. Cada una recibe `previousActivityId` de la fase anterior ya completada.',
+    '- En `research_evidence`, `sources[].sourceRef` es el activityId de una lectura completada de esta misma organización, sesión y misión; el adaptador lee su texto real. No pegues texto de fuente como evidencia inventada.',
+    '- Usa el perfil de la misión (general, defi, quantitative, scientific, market, competitive, business, technology o custom) y cubre sus checks en `domainChecks`.',
+    '- Termina en recomendación para revisión humana: no ejecutes la decisión ni la presentes como aprobada.',
+  ].join('\n');
+}
+
 function buildResourcesBlock(resources: NonNullable<AgentPromptContext['resources']>): string {
   if (!resources.collections.length) {
     return 'Recursos de Avril Data: no hay colecciones en este workspace. Si necesitás persistir, pedí crear una colección antes de ejecutar.';
@@ -422,6 +437,9 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     buildActivityIndexBlock(persona, activeHarnessKeys),
     ...(persona.harnessType === 'support' && (context.tools?.length ?? 0) > 0
       ? [buildSupportTriageBlock()]
+      : []),
+    ...(persona.harnessType === 'research' && (context.tools?.length ?? 0) > 0
+      ? [buildResearchProtocolBlock()]
       : []),
     ...(context.internalMessages?.length
       ? [

@@ -252,6 +252,66 @@ async function loadResearchArtifact(ctx, artifactActivityId, expected) {
   return artifact && typeof artifact === 'object' && !Array.isArray(artifact) ? artifact : undefined;
 }
 
+
+/**
+ * Resuelve una fuente autorizada a partir de una actividad de lectura ya
+ * completada. Solo acepta `extension_invoke` con una descarga real de
+ * documento (`finalUrl`/`requestedUrl` + texto), de la misma organización,
+ * sesión y misión. Un snippet de búsqueda no es evidencia primaria.
+ */
+async function loadResearchSource(ctx, sourceRef, expected) {
+  try {
+    const row = await ctx.convex.query(ctx.anyApi.serverOrchestration.getHarnessActivity, {
+      serverSecret: ctx.serverSecret,
+      tenantId: ctx.tenantId,
+      activityId: sourceRef,
+    });
+    if (!row) return undefined;
+    if (row.organizationId !== expected.organizationId) return undefined;
+    if (row.sessionId !== expected.sessionId) return undefined;
+    if (row.missionId !== expected.missionId) return undefined;
+    if (row.status !== 'completed') return undefined;
+    if (row.activity !== 'extension_invoke') return undefined;
+    const result = row.result && typeof row.result === 'object' ? row.result : {};
+    const summary = result.summary && typeof result.summary === 'object' ? result.summary : {};
+    const text = typeof result.text === 'string' ? result.text : '';
+    const url =
+      typeof summary.finalUrl === 'string'
+        ? summary.finalUrl
+        : typeof summary.requestedUrl === 'string'
+          ? summary.requestedUrl
+          : '';
+    if (!text.trim() || !url) return undefined;
+    let organization = '';
+    try {
+      organization = new URL(url).hostname;
+    } catch {
+      return undefined;
+    }
+    const item = Array.isArray(result.items) ? result.items[0] : null;
+    return {
+      scope: {
+        organizationId: expected.organizationId,
+        sessionId: expected.sessionId,
+        missionId: expected.missionId,
+      },
+      sourceRef,
+      status: 'completed',
+      origin: 'retrieved',
+      url,
+      title:
+        typeof item?.title === 'string' && item.title.trim()
+          ? item.title.trim().slice(0, 400)
+          : organization,
+      organization: organization.slice(0, 400),
+      accessedAt: row.finishedAt ?? row.updatedAt ?? row.createdAt,
+      text: text.slice(0, 200_000),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Ejecuta una fase de Research con el contexto de confianza del worker.
  * `ResearchBlocked` se mapea a `AdapterBlockedError` para que el worker cierre
@@ -266,6 +326,7 @@ async function runResearchPhase(input, ctx, activity) {
     signal: ctx.signal,
     allowSynthetic: false,
     loadArtifact: (activityId, expected) => loadResearchArtifact(ctx, activityId, expected),
+    loadSource: (sourceRef, expected) => loadResearchSource(ctx, sourceRef, expected),
   };
   try {
     const result = await executeActivity(activity, input ?? {}, trusted);

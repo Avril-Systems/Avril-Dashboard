@@ -40,7 +40,7 @@ After each slice: run focused tests and relevant existing checks (harness:check,
 
 - [x] R0 — Baseline and coordination (2026-12-08)
 - [x] R1 — Native registration (2026-12-08)
-- [ ] R2 — Execution and evidence
+- [x] R2 — Execution and evidence (2026-12-08)
 - [ ] R3 — Profiles and Custom
 - [ ] R4 — Certification
 
@@ -84,3 +84,16 @@ Checks (offline): `harness:check` 15/15, `agents:check` 58/58, `orchestrator:che
 Smoke del adaptador: `research_plan` ejecutado por el registro real → `stage planned`, digest emitido, `executionAuthorized: false`; `research_evidence` se bloquea sin resolver de fuentes (esperado hasta R2).
 
 Limitaciones: verificación live de worker/Convex/UI BLOCKED en local (sin servidor ni Convex dev); las fases 2–5 no pueden completarse hasta que R2 aporte `loadSource` y se ejercite la cadena de artefactos. El push a `main` dispara el despliegue automático de Vercel a producción; es aditivo (nuevo arnés, sin cambios de comportamiento en los cuatro existentes).
+
+### R2 — Execution and evidence · 2026-12-08
+
+- **Resolver de fuentes**: `loadResearchSource` en el adaptador del worker solo acepta un `extension_invoke` completado, de la misma organización, sesión y misión, con descarga real de documento (`finalUrl`/`requestedUrl` y texto). Un resultado de búsqueda sin documento se rechaza. `loadArtifact` mantiene los gates de alcance, etapa, versión y digest.
+- **Cadena**: cada fase recibe `previousActivityId`; el harness verifica etapa/versión/digest del artefacto anterior. El adaptador no encola trabajo (sin espera cola-sobre-cola) ni reintenta.
+- **Bloqueos**: fuente ajena/inexistente/incompleta, extracto que no aparece literalmente, origen sintético (`allowSynthetic: false`), hallazgo alto/crítico abierto para un piloto y checks de dominio en `unknown`.
+- **Instrucciones**: bloque de protocolo Research en el prompt del especialista (fases ordenadas, fuentes reales, no evidencia inline).
+
+Pruebas nuevas: `npm run research:check` 5/5 PASS con el adaptador real y el harness vendorizado sobre un host simulado: cadena completa hasta `awaiting_human_review`; rechazo de fuente de otra misión/sesión/organización, no completada o sin documento; extracto inexistente; fase con `previousActivityId` de otra etapa; piloto bloqueado con hallazgo abierto.
+
+Regresión: `harness:check` 15/15, `agents:check` 58/58, `orchestrator:check` 12/12, `tsc --noEmit` 0.
+
+Limitación: la ejecución live por worker/UI sigue BLOCKED en local (sin servidor, Convex ni capacidad de búsqueda autorizada). La prueba offline ejercita el adaptador y el harness reales, no fixtures del harness.
