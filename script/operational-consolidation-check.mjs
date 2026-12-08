@@ -491,3 +491,26 @@ test('Release: un presupuesto autorizado pequeño deja espacio a la primera infe
   const tinyBudget = new TurnBudget(tiny);
   assert.equal(tinyBudget.reserve(3_267, { kind: 'chat', useSynthesisReserve: true }).ok, true);
 });
+
+test('C: especialista edita y conserva sus tareas sin apropiarse de las ajenas', async () => {
+  const { canEditSpecialistTask, isUnassignedTask } = await import('../src/modules/agents/taskAccess.ts');
+  const own = { createdBy: 'agent:support' };
+  assert.equal(isUnassignedTask(own), true);
+  assert.equal(canEditSpecialistTask(own, 'support'), true);
+  assert.equal(canEditSpecialistTask(own, 'support-2'), false);
+  assert.equal(canEditSpecialistTask({ ...own, assigneeKind: 'agent', assigneeAgentKey: 'marketing' }, 'support'), false);
+  assert.equal(canEditSpecialistTask({ ...own, assigneeKind: 'human', assigneeAddress: '0x123' }, 'support'), false);
+  assert.equal(canEditSpecialistTask({ createdBy: 'human', assigneeKind: 'agent', assigneeAgentKey: 'support-2' }, 'support-2'), true);
+});
+
+test('E: continuar permite refrescar lecturas sin repetir operaciones con efectos', async () => {
+  const { checkpointSeenSignatures } = await import('../src/lib/toolCallGuard.ts');
+  const entries = ['list_activities', 'get_activity_result', 'get_operating_state', 'load_tools', 'read_artifact', 'create_task', 'assign_activity', 'invoke_extension'].map((tool) => ({
+    tool, signature: toolCallSignature(tool, {}),
+  }));
+  const seen = new Set(checkpointSeenSignatures(entries));
+  for (const entry of entries.slice(0, 5)) assert.equal(seen.has(entry.signature), false);
+  for (const entry of entries.slice(5)) assert.equal(seen.has(entry.signature), true);
+  seen.add(entries[0].signature);
+  assert.equal(isDuplicateToolSignature(seen, entries[0].signature), true);
+});

@@ -107,7 +107,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'harness_health',
     kind: 'read',
     description:
-      'Estado de los cuatro arneses según sus heartbeats reales: conectado, ejecutando, último latido y si está stale (>60 s).',
+      'Estado de los arneses según sus heartbeats reales: conectado, ejecutando, último latido y si está stale (>60 s).',
     args: [],
   },
   {

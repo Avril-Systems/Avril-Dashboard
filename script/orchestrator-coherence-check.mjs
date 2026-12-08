@@ -200,3 +200,16 @@ test('P3.3 — el orquestador conoce el protocolo de delegación y la misión au
   assert.match(prompt, /disponible 67000\/80000/);
   assert.match(prompt, /no amplíes el presupuesto/i);
 });
+
+test('D: not_triggered no se presenta como un permiso denegado', () => {
+  const text = formatHarnessContracts({
+    harnesses: [{
+      harnessType: 'support', label: 'Soporte', active: true,
+      status: 'partial', startable: [],
+      activities: [{ activity: 'support_ticket_triage', status: 'not_triggered', requirements: [] }],
+    }],
+  });
+  assert.match(text, /no recomendada/);
+  assert.match(text, /trabajo interno autorizado sigue disponible/);
+  assert.doesNotMatch(text, /no ejecutable|config ok/);
+});

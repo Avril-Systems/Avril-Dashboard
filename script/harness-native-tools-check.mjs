@@ -85,3 +85,42 @@ test('nativeToolDefinition conserva el schema exacto', () => {
   assert.equal(native.function.name, 'save_company_blueprint');
   assert.ok(native.function.parameters.properties.sections);
 });
+
+test('especialistas tienen sus herramientas operativas y pueden cargar las restantes', () => {
+  for (const harnessType of ['support', 'marketing', 'prospecting', 'b2b', 'research']) {
+    const allTools = toolsForAgent(harnessType);
+    const selected = selectAgentTools({ allTools, harnessType, orchestrator: false });
+    assert.equal(selected.length, 14);
+    for (const name of ['list_activities', 'get_activity_result', 'create_task', 'update_task', 'assign_activity', 'load_tools']) {
+      assert.ok(selected.some((tool) => tool.name === name), `${harnessType}: ${name}`);
+    }
+    const loaded = selectAgentTools({ allTools, harnessType, orchestrator: false, loaded: ['assign_task'] });
+    assert.ok(loaded.some((tool) => tool.name === 'assign_task'));
+    assert.ok(loaded.some((tool) => tool.name === 'create_task'));
+    assert.ok(!loaded.some((tool) => tool.name === 'propose_mission'));
+  }
+});
+
+test('listas del catálogo son arrays y no hay argumentos duplicados', () => {
+  for (const def of all) {
+    assert.equal(new Set(def.args.map((arg) => arg.name)).size, def.args.length, def.name);
+  }
+  for (const [name, fields] of [
+    ['propose_plan', ['objectives', 'tasks']],
+    ['create_task', ['labels', 'acceptanceCriteria', 'dependencies', 'collaborators']],
+    ['load_tools', ['tools']],
+  ]) {
+    const def = all.find((tool) => tool.name === name);
+    assert.ok(def);
+    for (const field of fields) {
+      assert.equal(toolInputSchema(def).properties[field].type, 'array', `${name}.${field}`);
+    }
+  }
+});
+
+test('labels y criterios se validan como strings, no como objetos ni números', () => {
+  const def = all.find((tool) => tool.name === 'create_task');
+  assert.equal(validateToolArgs(def, { title: 'CTA', labels: ['marketing'], acceptanceCriteria: ['CTA visible'] }).ok, true);
+  assert.equal(validateToolArgs(def, { title: 'CTA', labels: [{ key: 'marketing' }] }).ok, false);
+  assert.equal(validateToolArgs(def, { title: 'CTA', acceptanceCriteria: [3] }).ok, false);
+});
