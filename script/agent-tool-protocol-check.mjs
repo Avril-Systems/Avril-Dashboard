@@ -224,7 +224,9 @@ test('get_activity_result acepta waitMs opcional', () => {
 
 test('el prompt de un arnés declara el alcance y las capacidades', () => {
   const prompt = buildToolInstructions(toolsForAgent('marketing'), { harnessType: 'marketing' });
-  assert.match(prompt, /Alcance: solo tu arnés/);
+  assert.match(prompt, /Alcance: tu arnés `marketing`\. Puedes leer actividades y resultados de otros arneses/);
+  assert.match(prompt, /solo lectura/);
+  assert.match(prompt, /asignar actividades sigue limitado a tu propio arnés/);
   assert.match(prompt, /list_extensions/);
   assert.match(prompt, /list_extension_tools/);
   assert.match(prompt, /invoke_extension/);
@@ -234,7 +236,7 @@ test('el prompt de un arnés declara el alcance y las capacidades', () => {
 
 test('buildToolInstructions oculta harnessType y declara el alcance', () => {
   const prompt = buildToolInstructions(toolsForAgent('support'), { harnessType: 'support' });
-  assert.match(prompt, /Alcance: solo tu arnés/);
+  assert.match(prompt, /Alcance: tu arnés `support`\./);
   assert.doesNotMatch(prompt, /harnessType:/);
 });
 

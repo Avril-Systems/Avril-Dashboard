@@ -38,8 +38,32 @@ After each slice: run focused tests and relevant existing checks (harness:check,
 
 ## Progress
 
-- [ ] R0 — Baseline and coordination
+- [x] R0 — Baseline and coordination (2026-12-08)
 - [ ] R1 — Native registration
 - [ ] R2 — Execution and evidence
 - [ ] R3 — Profiles and Custom
 - [ ] R4 — Certification
+
+## Execution log
+
+### R0 — Baseline and coordination · 2026-12-08
+
+Environment: local checkout, `main` @ `36525a8`, Node 22. No dev server on `:3000` and no Convex dev running, so checks that need the server/Convex are BLOCKED locally (recorded per slice).
+
+Concurrent work reviewed before touching shared files:
+
+- Open PRs 6–10 and the `feat/s01-*` branches touch the extension registry, `src/lib/mcpClient.ts`, `sharedMcpExecutor.ts` and the Agent Office node detail. None of them touches `convex/lib/harnessActivities.ts`, `harnessContracts.ts`, `harnessInput.ts`, `script/harness-activity-adapters.mjs` or the Team/Research surfaces changed here.
+- Student branches `feat/swarmy-s00-kevin`, `feat/swarmy-s00-alejandro` and `yari-int011-014` predate `main`; not merged, rebased nor modified.
+- No force push, no branch deletion.
+
+Baseline checks:
+
+| Command | Result |
+|---|---|
+| `npm run harness:check` | 14/14 PASS |
+| `npm run extensions:check` | 16/16 PASS |
+| `npm run agents:check` | 56/58 → fixed 2 stale assertions, then 58/58 PASS |
+
+The two `agents:check` failures expected the wording `Alcance: solo tu arnés`, replaced in `0fe57d4` by read-only cross-harness scope. Only the test expectations were updated to the current product contract; no product behaviour changed in R0.
+
+Integration points inventoried for R1: `convex/lib/harnessActivities.ts` (`HARNESS_TYPES`, `ACTIVITY_KEYS`, `HARNESS_CATALOG`), `convex/lib/harnessContracts.ts` (`HarnessKey`, contract), `src/lib/harnessInput.ts`, `script/harness-activity-adapters.mjs`, worker, `agentPersonas.ts`, `toolSelection.ts`, `toolCatalog.ts`, `executeAgentTool.ts`, `readinessServer.ts`, `readiness.ts`, `generativeUi/schema.ts`, `/api/orchestration/agents/native`, `convexServer`, `TeamSetupCard`, `AddAgentDialog`, `harnessStatus`, `extensionAttribution`, `intentionArgs`.
