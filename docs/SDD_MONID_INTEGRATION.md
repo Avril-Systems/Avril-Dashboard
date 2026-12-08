@@ -33,8 +33,49 @@ After each slice: focused tests + extensions:check, mcp:client:check, harness:ch
 
 ## Progress
 
-- [ ] M0 — Transport and policy baseline
-- [ ] M1 — Assigned capability
-- [ ] M2 — Cost-bounded execution
-- [ ] M3 — Agent and evidence integration
-- [ ] M4 — Certification
+- [x] M0 — Transport and policy baseline (2026-12-08)
+- [x] M1 — Assigned capability (2026-12-08)
+- [x] M2 — Cost-bounded execution (2026-12-08, offline)
+- [x] M3 — Agent and evidence integration (2026-12-08)
+- [ ] M4 — Certification · **BLOCKED** (sin clave ni workspace live)
+
+## Execution log
+
+### M0 — Transport and policy baseline · 2026-12-08
+
+- El MCP hospedado (`https://mcp.monid.ai/v1`) exige OAuth; el cliente MCP actual no implementa OAuth y su modo `api_key` falla honestamente (`secret_manager_not_implemented`). **No se usa MCP.**
+- Transporte elegido: **HTTP API fija** `https://api.monid.ai` con `Authorization: Bearer <key>` y el mismo registro/asignación/política de extensiones (`type: 'api'`, `authMode: 'api_key'`, `defaultCredentialRef: MONID_API_KEY`).
+- `resolveExtensionInvocationServer` ahora distingue `kind: 'api'` (antes cualquier extensión que no fuera `tool` se trataba como MCP). El worker ejecuta solo la extensión `monid` por ese transporte; cualquier otra clave API se bloquea (`api_transport_not_supported`).
+
+### M1 — Assigned capability · 2026-12-08
+
+- Registro con la UX/política existente: `POST /api/orchestration/extensions/monid` crea/actualiza la capacidad con tools `discover|inspect|run` en solo lectura y la deja asignable con el toggle de `AgentExtensionsPanel`.
+- La política heredada ya deniega organización distinta, sesión/agente distinto, extensión deshabilitada, asignación deshabilitada y tool no permitida (probado).
+- La clave vive solo en el entorno del worker (`MONID_API_KEY`); nunca se envía al cliente, al prompt, a la traza ni al repo. Sin clave: `blocked`.
+
+### M2 — Cost-bounded execution · 2026-12-08 (offline)
+
+Implementado en `src/lib/monid.ts` y conectado al worker:
+
+- `inspect` antes de `run` y revalidación de precio: solo `amount === 0`, `flatFee` 0/ausente y `currency === 'USD'`; precio desconocido o de pago `blocked` sin llamar a `/v1/run`.
+- Input acotado a 8 KB, `maxItems/limit` recortado a 5, claves de escritura/contacto/credenciales rechazadas.
+- `200` síncrono y `202` + polling de `/v1/runs/:runId` con plazo de 60 s y **sin reenvío**; error de transporte ambiguo → `blocked`.
+- Errores del proveedor (`providerResponse.httpStatus >= 400`) se reportan aparte (`providerError`) y no cuentan como evidencia. `401/402/403/408` → `blocked`.
+- Se preservan `runId`, `provider`, `endpoint`, `price`, `billing`, `resultCount`, fechas y `provenance: monid_api`.
+- Pruebas offline: `npm run monid:check` 11/11 PASS (guardas, política, sync, async, provider error, sin clave, endpoint ajeno, red ambigua).
+
+### M3 — Agent and evidence integration · 2026-12-08
+
+- Monid queda disponible para cualquier agente autorizado al que se le asigne la capacidad, incluido Research, vía `list_extensions`/`invoke_extension`.
+- Los resultados de Monid son metadatos/snippets y **no** producen `text` de documento; el resolver de Research solo acepta un `extension_invoke` con documento real (`finalUrl` + texto). Se añadió la instrucción: recuperar la URL con `fetch_url` antes de citarla.
+- No se crean prospectos/contactos automáticamente ni se escriben datos downstream.
+
+### M4 — Certification · BLOCKED (2026-12-08)
+
+No hay `MONID_API_KEY`, workspace de prueba autorizado ni endpoint free verificado en vivo. No se hizo ninguna llamada real ni se inventó coste. Para completar:
+
+1. Configurar `MONID_API_KEY` (solo servidor/worker; nunca en el repo ni en Vercel público).
+2. Registrar la capacidad con `POST /api/orchestration/extensions/monid` y asignarla a Research.
+3. `discover` → `inspect` para confirmar un endpoint free vigente (precio 0 USD documentado).
+4. `run` con `maxItems <= 5`; registrar `runId`, coste real (`0`), `providerResponse.httpStatus` y origen.
+5. Probar revocación (deshabilitar asignación → `extension_denied`), organización distinta, precio de pago, timeout/202 y clave ausente.

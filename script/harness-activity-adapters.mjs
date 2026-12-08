@@ -3,6 +3,7 @@ import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/m
 import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
+import { MonidBlocked, runMonidTool } from '../src/lib/monid.ts';
 import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import { runDiscoverProspects } from './harness-prospects-adapter.mjs';
@@ -130,6 +131,23 @@ async function runExtensionInvocation(input, ctx) {
     toolId,
   });
   if (!plan?.allowed) throw new Error(`extension_denied:${plan?.code ?? 'unknown'}`);
+
+  // Monid: transporte HTTP fijo con clave de servidor y guardas de precio/input.
+  if (plan.kind === 'api') {
+    if (plan.extensionKey !== 'monid') throw new Error(`api_transport_not_supported:${plan.extensionKey}`);
+    try {
+      const result = await runMonidTool({
+        plan,
+        toolId,
+        args: input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {},
+      });
+      ctx.log(`monid ${toolId} · ${result?.summary?.runId ?? result?.summary?.count ?? 'ok'}`);
+      return result;
+    } catch (error) {
+      if (error instanceof MonidBlocked) throw new AdapterBlockedError(error.message);
+      throw error;
+    }
+  }
 
   // Capacidad nativa: se ejecuta con código nuestro, sin servidor MCP externo.
   if (plan.kind === 'native') {

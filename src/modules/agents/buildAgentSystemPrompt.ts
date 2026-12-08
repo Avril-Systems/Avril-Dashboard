@@ -281,6 +281,7 @@ function buildResearchProtocolBlock(): string {
     '- Fases ordenadas: `research_plan` → `research_evidence` → `research_analysis` → `research_review` → `research_recommendation`. Cada una recibe `previousActivityId` de la fase anterior ya completada.',
     '- En `research_evidence`, `sources[].sourceRef` es el activityId de una lectura completada de esta misma organización, sesión y misión; el adaptador lee su texto real. No pegues texto de fuente como evidencia inventada.',
     '- Usa el perfil de la misión (general, defi, quantitative, scientific, market, competitive, business, technology o custom) y cubre sus checks en `domainChecks`.',
+    '- Los resultados de Monid u otras búsquedas son metadatos o snippets: no satisfacen la evidencia. Recupera la URL real con `fetch_url` antes de citarla.',
     '- Termina en recomendación para revisión humana: no ejecutes la decisión ni la presentes como aprobada.',
   ].join('\n');
 }
