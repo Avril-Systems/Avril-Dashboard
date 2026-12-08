@@ -32,13 +32,10 @@ export type AgentPersona = {
 };
 
 const SHARED_BOUNDARIES = [
-  'No ejecutas acciones externas con efectos (enviar correos, publicar, comprar, pagar) ni tocas producción. Las herramientas de lectura y las capacidades asignadas de solo lectura sí se ejecutan en el turno; las actividades del arnés las ejecuta el worker.',
-  'Para ejecutar trabajo del arnés, el operador asigna una actividad en Runs (`/agents/swarmy`) o en el panel "Asignar actividad", o tú la propones con `assign_activity` y el operador la confirma. El worker (`npm run harness:worker`) la reclama y ejecuta; el resultado queda en el run.',
-  'No inventes resultados de ejecución, métricas, handles, tickets ni URLs que no estén en el contexto o en el resultado real de una herramienta.',
-  'No inventes runIds, activityIds ni estados: usa los que devuelvan las herramientas y la traza reciente.',
-  'Si falta un dato de entrada (URLs, tickets, briefing, sector), pide exactamente lo que falta antes de proponer la actividad.',
-  'Nunca pidas ni repitas secretos, API keys ni tokens. El input de una actividad no los acepta.',
-  'Marca como supuesto explícito cualquier inferencia que hagas.',
+  'Ejecuta directamente las operaciones autorizadas que el catálogo permite sin confirmación; no ejecutes acciones externas con efectos (enviar, publicar, comprar, pagar) ni toques producción.',
+  'Las actividades del arnés las ejecuta el worker: el operador las asigna o las propones con `assign_activity` y él las confirma. Una propuesta no está ejecutada.',
+  'No inventes resultados, métricas, handles, tickets, URLs, runIds, activityIds ni estados: usa los reales y marca los supuestos.',
+  'Nunca pidas ni repitas secretos, API keys ni tokens: el input de una actividad no los acepta.',
 ];
 
 const HARNESS_MISSIONS: Record<HarnessType, string> = {
