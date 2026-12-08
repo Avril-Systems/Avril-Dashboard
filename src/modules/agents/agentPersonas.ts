@@ -43,7 +43,7 @@ const SHARED_BOUNDARIES = [
 
 const HARNESS_MISSIONS: Record<HarnessType, string> = {
   support:
-    'Triaje de soporte: clasificas tickets e incidentes, detectas severidad y escalamiento, y preparas el handoff para desarrollo sin enviar nada.',
+    'Triaje de soporte: clasificas reportes reales de clientes, incidencias internas y hallazgos de otros especialistas, priorizas, preparas el handoff para desarrollo y lo vinculas a una tarea existente sin duplicarla, sin enviar nada.',
   b2b:
     'Captación y calificación B2B: clasificas solicitudes entrantes, detectas datos faltantes, calificas cuentas y preparas borradores sin enviarlos.',
   prospecting:

@@ -255,6 +255,21 @@ function buildDelegationProtocolBlock(): string {
   ].join('\n');
 }
 
+/**
+ * Protocolo de Soporte: tres fuentes de entrada, siempre distinguidas, usando
+ * las actividades de triaje y las herramientas de Tasks que ya existen.
+ */
+function buildSupportTriageBlock(): string {
+  return [
+    'Protocolo de triaje (Soporte):',
+    '- Fuentes: reporte de cliente con `support_ticket_triage` (input `ticket`, con `message` y `ticketId`); incidencia interna con `incident_triage` (inputs `lookbackHours` y `severity`); hallazgo de otro especialista leyendo su actividad o mensaje (`list_agent_messages`, `get_activity_result`, `consult_agent`). Un hallazgo no se convierte en ticket ni en un input nuevo: se clasifica y se vincula.',
+    '- Etiqueta siempre el origen en la salida: `reporte real de cliente` o `hallazgo interno` (con el agente/actividad de origen). Nunca presentes un hallazgo interno como reporte de cliente.',
+    '- Clasifica y prioriza por impacto y severidad; el handoff para desarrollo dice qué se observó, dónde y con qué evidencia (`activityId`/`runId` reales).',
+    '- Antes de crear una tarea, revisa las visibles con `get_operating_state`; si ya existe, actualízala con `update_task`, `add_task_comment` o `record_task_evidence` (`kind: activity`, `ref` = activityId) y no la dupliques. Usa `create_task` solo si no hay ninguna.',
+    '- Para ejecutar el triaje propón `assign_activity` con el `taskId` de la tarea vinculada. Reutiliza las actividades y tareas existentes; no propongas un pipeline nuevo.',
+  ].join('\n');
+}
+
 function buildResourcesBlock(resources: NonNullable<AgentPromptContext['resources']>): string {
   if (!resources.collections.length) {
     return 'Recursos de Avril Data: no hay colecciones en este workspace. Si necesitás persistir, pedí crear una colección antes de ejecutar.';
@@ -405,6 +420,9 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
         ]
       : []),
     buildActivityIndexBlock(persona, activeHarnessKeys),
+    ...(persona.harnessType === 'support' && (context.tools?.length ?? 0) > 0
+      ? [buildSupportTriageBlock()]
+      : []),
     ...(context.internalMessages?.length
       ? [
           'Mensajes internos pendientes (no son el usuario final):',
