@@ -159,13 +159,13 @@ export default function TeamActivityPreflight({
 
   const missing = activity ? missingRequiredFields(activity, values) : [];
   // Si el contrato no se pudo leer, no se afirma que la actividad esté lista.
+  // `not_triggered` solo indica que la intención no la recomienda; si el
+  // operador la elige manualmente se ejecuta igual, con sus requisitos reales.
   const blockedReason = !loading && (!readiness || loadError)
     ? 'No se pudo confirmar el contrato de este arnés; no se inicia sin verificación del servidor.'
     : readiness && BLOCKED_STATUSES.has(readiness.status)
       ? readiness.humanNeeds.slice(0, 3).join(' · ') || 'Esta actividad aún no está disponible para ejecutarse.'
-      : readiness?.status === 'not_triggered'
-        ? 'El contrato de este arnés aún no está listo para ejecutar la actividad.'
-        : null;
+      : null;
   const requiresMission = Boolean(activity?.requiresMission);
   const ready = Boolean(activity) &&
     canSubmitPreflight({
