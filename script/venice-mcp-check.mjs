@@ -10,18 +10,14 @@ function runMcpSession(requests, envExtra = {}) {
     });
     const rl = readline.createInterface({ input: child.stdout });
     const responses = [];
-    let stderr = '';
 
-    child.stderr.on('data', (d) => {
-      stderr += d.toString();
-    });
     rl.on('line', (line) => {
       if (!line.trim()) return;
       responses.push(JSON.parse(line));
       if (responses.length === requests.length) {
         rl.close();
         child.kill();
-        resolve({ responses, stderr });
+        resolve(responses);
       }
     });
     child.on('error', reject);
@@ -31,7 +27,7 @@ function runMcpSession(requests, envExtra = {}) {
   });
 }
 
-const { responses } = await runMcpSession([
+const responses = await runMcpSession([
   { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
   { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
   {
@@ -40,7 +36,7 @@ const { responses } = await runMcpSession([
     method: 'tools/call',
     params: {
       name: 'venice_generate_image',
-      arguments: { prompt: 'Minimalist studio render of an AI agent node', model: 'venice-sd35', width: 1024, height: 1024 },
+      arguments: { prompt: 'Minimalist studio render of an AI agent node', model: 'flux-3.1', width: 1024, height: 1024 },
     },
   },
   {
@@ -57,8 +53,8 @@ const { responses } = await runMcpSession([
     id: 5,
     method: 'tools/call',
     params: {
-      name: 'venice_generate_video',
-      arguments: { prompt: 'Camera pan over a modern hardware lab', model: 'video-model-check', duration_seconds: 5 },
+      name: 'venice_queue_video',
+      arguments: { prompt: 'Camera pan over a modern hardware lab', model: 'seedance-2-0-text-to-video-basic', duration: '5s' },
     },
   },
   {
@@ -66,14 +62,14 @@ const { responses } = await runMcpSession([
     id: 6,
     method: 'tools/call',
     params: {
-      name: 'venice_get_status',
-      arguments: { job_id: 'mock_img_001', capability: 'image' },
+      name: 'venice_retrieve_video',
+      arguments: { queue_id: 'mock-queue-123e4567-e89b-12d3-a456-426614174000', model: 'seedance-2-0-text-to-video-basic' },
     },
   },
 ]);
 
 const tools = responses[1].result.tools.map((t) => t.name);
-assert.deepEqual(tools, ['venice_list_models', 'venice_generate_image', 'venice_generate_video', 'venice_get_status']);
+assert.deepEqual(tools, ['venice_list_models', 'venice_generate_image', 'venice_queue_video', 'venice_retrieve_video']);
 
 const validImg = JSON.parse(responses[2].result.content[0].text);
 assert.equal(validImg.source, '[MOCK]');
@@ -83,12 +79,13 @@ const badImg = JSON.parse(responses[3].result.content[0].text);
 assert.equal(badImg.error_code, 'INVALID_INPUT');
 assert.equal(responses[3].result.isError, true);
 
-const videoRes = JSON.parse(responses[4].result.content[0].text);
-assert.equal(videoRes.source, '[MOCK]');
-assert.equal(videoRes.status, 'mock_unverified_capability');
+const queueVid = JSON.parse(responses[4].result.content[0].text);
+assert.equal(queueVid.source, '[MOCK]');
+assert.equal(queueVid.status, 'mock_queued');
+assert.ok(queueVid.queue_id);
 
-const statusRes = JSON.parse(responses[5].result.content[0].text);
-assert.equal(statusRes.source, '[MOCK]');
-assert.equal(statusRes.job_id, 'mock_img_001');
+const retrieveVid = JSON.parse(responses[5].result.content[0].text);
+assert.equal(retrieveVid.source, '[MOCK]');
+assert.equal(retrieveVid.status, 'mock_completed');
 
-console.log('PASS: venice-mcp-check (3/3 escenarios [MOCK]: input válido, error de input y estado/recuperación)');
+console.log('PASS: venice-mcp-check (4/4 escenarios [MOCK]: input válido imagen, error de input, queue_video y retrieve_video)');

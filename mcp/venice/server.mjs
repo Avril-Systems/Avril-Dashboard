@@ -8,15 +8,15 @@ const TOOLS = [
   {
     name: 'venice_list_models',
     description:
-      'Consulta los modelos reales disponibles en la API de Venice AI (GET /api/v1/models), opcionalmente filtrados por tipo (image, text, etc.).',
+      'Consulta los modelos reales disponibles en Venice AI (GET /api/v1/models; endpoint público según API Reference), filtrable por tipo (all, image, video, text).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         type: {
           type: 'string',
-          enum: ['all', 'image', 'text'],
-          description: 'Filtro opcional de tipo de modelo (default: all).',
+          enum: ['all', 'image', 'video', 'text'],
+          description: 'Filtro opcional de modalidad (default: all).',
         },
       },
     },
@@ -31,7 +31,7 @@ const TOOLS = [
       required: ['prompt', 'model'],
       properties: {
         prompt: { type: 'string', minLength: 3, maxLength: 2000, description: 'Prompt descriptivo de la imagen.' },
-        model: { type: 'string', minLength: 1, maxLength: 120, description: 'ID de modelo verificado en /api/v1/models.' },
+        model: { type: 'string', minLength: 1, maxLength: 120, description: 'ID real de modelo de imagen (ej. flux-3.1, nano-banana-3).' },
         width: { type: 'integer', minimum: 256, maximum: 2048, description: 'Ancho en px (default: 1024).' },
         height: { type: 'integer', minimum: 256, maximum: 2048, description: 'Alto en px (default: 1024).' },
         steps: { type: 'integer', minimum: 1, maximum: 50, description: 'Pasos de inferencia opcionales.' },
@@ -41,32 +41,34 @@ const TOOLS = [
     },
   },
   {
-    name: 'venice_generate_video',
+    name: 'venice_queue_video',
     description:
-      'Valida el schema de solicitud de video y verifica disponibilidad real en la API de Venice AI sin inventar endpoints ni modelos.',
+      'Encola una solicitud asíncrona de generación de video según la spec oficial de Venice AI (POST /api/v1/video/queue), devolviendo queue_id para polling.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['prompt', 'model'],
       properties: {
         prompt: { type: 'string', minLength: 3, maxLength: 1500, description: 'Descripción de la escena de video.' },
-        model: { type: 'string', minLength: 1, maxLength: 120, description: 'ID de modelo de video verificado en la API.' },
-        duration_seconds: { type: 'integer', minimum: 1, maximum: 30, description: 'Duración solicitada en segundos.' },
-        job_id: { type: 'string', minLength: 1, maxLength: 120, description: 'ID de trabajo opcional para consultar estado.' },
+        model: { type: 'string', minLength: 1, maxLength: 120, description: 'ID real de modelo de video (ej. seedance-2-0-text-to-video-basic, happywan).' },
+        duration: { type: 'string', enum: ['5s', '10s', '15s', '30s'], description: 'Duración según spec /video/queue (default: 5s).' },
+        aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'], description: 'Relación de aspecto (default: 16:9).' },
+        resolution: { type: 'string', enum: ['480p', '720p', '1080p'], description: 'Resolución objetivo (default: 720p).' },
+        negative_prompt: { type: 'string', maxLength: 1000, description: 'Prompt negativo opcional.' },
       },
     },
   },
   {
-    name: 'venice_get_status',
+    name: 'venice_retrieve_video',
     description:
-      'Consulta o normaliza el estado de un trabajo/resultado (completed, queued, failed, unsupported_or_unverified_in_api) según la respuesta de la API o mock.',
+      'Recupera el estado y resultado (download_url) de una generación de video encolada usando queue_id (POST /api/v1/video/retrieve).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      required: ['job_id'],
+      required: ['queue_id', 'model'],
       properties: {
-        job_id: { type: 'string', minLength: 1, maxLength: 120, description: 'Identificador de generación o ejecución.' },
-        capability: { type: 'string', enum: ['image', 'video'], description: 'Capacidad asociada (default: image).' },
+        queue_id: { type: 'string', minLength: 1, maxLength: 120, description: 'Identificador queue_id devuelto por POST /api/v1/video/queue.' },
+        model: { type: 'string', minLength: 1, maxLength: 120, description: 'Modelo asociado a la solicitud encolada.' },
       },
     },
   },
@@ -92,7 +94,7 @@ function validateImageArgs(args) {
     errors.push('prompt no puede exceder 2000 caracteres.');
   }
   if (typeof args.model !== 'string' || !args.model.trim()) {
-    errors.push('model es obligatorio y debe coincidir con un ID verificado en la API.');
+    errors.push('model es obligatorio y debe coincidir con un ID verificado en GET /api/v1/models.');
   }
   for (const dim of ['width', 'height']) {
     if (args[dim] !== undefined) {
@@ -124,7 +126,7 @@ function validateImageArgs(args) {
   };
 }
 
-function validateVideoArgs(args) {
+function validateVideoQueueArgs(args) {
   const errors = [];
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     return validationError('Los argumentos deben ser un objeto JSON.');
@@ -137,21 +139,30 @@ function validateVideoArgs(args) {
   if (typeof args.model !== 'string' || !args.model.trim()) {
     errors.push('model es obligatorio.');
   }
-  if (args.duration_seconds !== undefined) {
-    if (!Number.isInteger(args.duration_seconds) || args.duration_seconds < 1 || args.duration_seconds > 30) {
-      errors.push('duration_seconds debe ser un entero entre 1 y 30.');
-    }
+  if (args.duration !== undefined && !['5s', '10s', '15s', '30s'].includes(args.duration)) {
+    errors.push('duration debe ser 5s, 10s, 15s o 30s.');
+  }
+  if (args.aspect_ratio !== undefined && !['16:9', '9:16', '1:1'].includes(args.aspect_ratio)) {
+    errors.push('aspect_ratio debe ser 16:9, 9:16 o 1:1.');
+  }
+  if (args.resolution !== undefined && !['480p', '720p', '1080p'].includes(args.resolution)) {
+    errors.push('resolution debe ser 480p, 720p o 1080p.');
   }
   if (errors.length) {
-    return validationError('Error de validación en venice_generate_video.', errors);
+    return validationError('Error de validación en venice_queue_video.', errors);
   }
   return {
     ok: true,
     normalized: {
-      prompt: args.prompt.trim(),
       model: args.model.trim(),
-      ...(args.duration_seconds !== undefined ? { duration_seconds: args.duration_seconds } : {}),
-      ...(typeof args.job_id === 'string' && args.job_id.trim() ? { job_id: args.job_id.trim() } : {}),
+      prompt: args.prompt.trim(),
+      duration: args.duration ?? '5s',
+      aspect_ratio: args.aspect_ratio ?? '16:9',
+      resolution: args.resolution ?? '720p',
+      consents: {},
+      ...(typeof args.negative_prompt === 'string' && args.negative_prompt.trim()
+        ? { negative_prompt: args.negative_prompt.trim() }
+        : {}),
     },
   };
 }
@@ -162,15 +173,16 @@ function shouldUseMock() {
   return !VENICE_API_KEY;
 }
 
-async function callVeniceApi(pathname, { method = 'GET', body } = {}) {
+async function callVeniceApi(pathname, { method = 'GET', body, requireAuth = true } = {}) {
   const url = `${VENICE_BASE_URL}${pathname}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...(requireAuth && VENICE_API_KEY ? { Authorization: `Bearer ${VENICE_API_KEY}` } : {}),
+  };
   const response = await fetch(url, {
     method,
-    headers: {
-      Authorization: `Bearer ${VENICE_API_KEY}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
+    headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const text = await response.text();
@@ -186,20 +198,25 @@ async function callVeniceApi(pathname, { method = 'GET', body } = {}) {
 async function handleToolCall(name, rawArgs = {}) {
   if (name === 'venice_list_models') {
     const typeFilter = rawArgs?.type || 'all';
-    if (!['all', 'image', 'text'].includes(typeFilter)) {
-      return validationError('type debe ser all, image o text.');
+    if (!['all', 'image', 'video', 'text'].includes(typeFilter)) {
+      return validationError('type debe ser all, image, video o text.');
     }
-    if (shouldUseMock()) {
+    if (MODE === 'mock') {
       return {
         source: '[MOCK]',
         endpoint: 'GET /api/v1/models',
-        note: 'Prueba simulada etiquetada: configure VENICE_API_KEY y VENICE_MCP_MODE=live para consultar la API real.',
+        note: 'Prueba simulada etiquetada. GET /api/v1/models es público en Venice API y puede ejecutarse en modo live sin consumir créditos.',
         filter: typeFilter,
         status: 'mock_ready',
-        models: [],
+        verified_examples_from_docs: {
+          image: ['nano-banana-3', 'flux-3.1', 'flux-3.1-fast'],
+          video: ['seedance-2-0-text-to-video-basic', 'happywan'],
+        },
       };
     }
-    const res = await callVeniceApi(typeFilter === 'all' ? '/models' : `/models?type=${encodeURIComponent(typeFilter)}`);
+    const res = await callVeniceApi(typeFilter === 'all' ? '/models' : `/models?type=${encodeURIComponent(typeFilter)}`, {
+      requireAuth: Boolean(VENICE_API_KEY),
+    });
     if (!res.ok) {
       return {
         source: '[REAL]',
@@ -217,7 +234,7 @@ async function handleToolCall(name, rawArgs = {}) {
       count: items.length,
       models: items.map((m) => ({
         id: m.id,
-        type: m.type ?? m.model_spec?.capabilities ?? 'unknown',
+        type: m.type ?? 'unknown',
       })),
     };
   }
@@ -231,9 +248,8 @@ async function handleToolCall(name, rawArgs = {}) {
       return {
         source: '[MOCK]',
         endpoint: 'POST /api/v1/image/generate',
-        note: 'Prueba simulada etiquetada: sin consumo de cuota real. Requiere VENICE_API_KEY y modelo verificado en GET /api/v1/models.',
+        note: 'Prueba simulada etiquetada (0 créditos en cuenta): sin consumo real. Configure VENICE_API_KEY con saldo y VENICE_MCP_MODE=live para ejecución real.',
         status: 'mock_completed',
-        job_id: 'mock_img_001',
         request_echo: payload,
         result: {
           has_image_data: false,
@@ -257,76 +273,91 @@ async function handleToolCall(name, rawArgs = {}) {
       endpoint: 'POST /api/v1/image/generate',
       status: 'completed',
       http_status: res.status,
-      job_id: res.data?.id ?? 'venice_sync_image',
+      id: res.data?.id ?? 'sync_response',
       result_keys: res.data && typeof res.data === 'object' ? Object.keys(res.data) : [],
       has_images_array: Array.isArray(res.data?.images),
     };
   }
 
-  if (name === 'venice_generate_video') {
-    const check = validateVideoArgs(rawArgs);
+  if (name === 'venice_queue_video') {
+    const check = validateVideoQueueArgs(rawArgs);
     if (!check.ok) return check;
     const payload = check.normalized;
 
     if (shouldUseMock()) {
       return {
         source: '[MOCK]',
-        endpoint_verification: 'unverified_public_rest_video_endpoint',
-        note:
-          'Prueba simulada etiquetada: no se inventa endpoint ni modelo de video. Verifique en docs.venice.ai y GET /api/v1/models si la API pública expone generación de video para su cuenta.',
-        status: 'mock_unverified_capability',
-        job_id: payload.job_id || 'mock_vid_001',
+        endpoint: 'POST /api/v1/video/queue',
+        note: 'Prueba simulada etiquetada (0 créditos en cuenta): encolado asíncrono según spec oficial /video/queue.',
+        status: 'mock_queued',
+        queue_id: 'mock-queue-123e4567-e89b-12d3-a456-426614174000',
         request_echo: payload,
+        next_step: 'Invocar venice_retrieve_video con queue_id y model (POST /api/v1/video/retrieve).',
       };
     }
 
-    const modelsRes = await callVeniceApi('/models');
-    if (!modelsRes.ok) {
+    const res = await callVeniceApi('/video/queue', { method: 'POST', body: payload });
+    if (!res.ok) {
       return {
         source: '[REAL]',
-        status: 'error',
-        http_status: modelsRes.status,
-        error: modelsRes.data,
+        endpoint: 'POST /api/v1/video/queue',
+        status: 'failed',
+        http_status: res.status,
+        error: res.data,
       };
     }
-    const rawModels = Array.isArray(modelsRes.data?.data) ? modelsRes.data.data : [];
-    const videoModels = rawModels.filter((m) => String(m?.id || '').toLowerCase().includes('video') || m?.type === 'video');
     return {
       source: '[REAL]',
-      status: videoModels.length ? 'models_found_check_docs' : 'unsupported_or_unverified_in_api',
-      requested_model: payload.model,
-      video_models_in_api: videoModels.map((m) => m.id),
-      message:
-        'Se consultó /api/v1/models en vivo sin inventar rutas de video; valide el endpoint exacto en la documentación oficial de Venice AI antes de invocar generación.',
+      endpoint: 'POST /api/v1/video/queue',
+      status: 'queued',
+      http_status: res.status,
+      queue_id: res.data?.queue_id ?? null,
+      model: res.data?.model ?? payload.model,
+      download_url: res.data?.download_url ?? null,
     };
   }
 
-  if (name === 'venice_get_status') {
-    if (!rawArgs || typeof rawArgs.job_id !== 'string' || !rawArgs.job_id.trim()) {
-      return validationError('job_id es obligatorio.');
+  if (name === 'venice_retrieve_video') {
+    if (!rawArgs || typeof rawArgs.queue_id !== 'string' || !rawArgs.queue_id.trim()) {
+      return validationError('queue_id es obligatorio.');
     }
-    const jobId = rawArgs.job_id.trim();
-    const capability = rawArgs.capability || 'image';
-    if (!['image', 'video'].includes(capability)) {
-      return validationError('capability debe ser image o video.');
+    if (typeof rawArgs.model !== 'string' || !rawArgs.model.trim()) {
+      return validationError('model es obligatorio.');
     }
+    const payload = {
+      queue_id: rawArgs.queue_id.trim(),
+      model: rawArgs.model.trim(),
+    };
 
     if (shouldUseMock()) {
       return {
         source: '[MOCK]',
-        capability,
-        job_id: jobId,
-        status: capability === 'image' ? 'mock_completed' : 'mock_unverified_capability',
-        note: 'Estado simulado etiquetado para pruebas sin gasto de API.',
+        endpoint: 'POST /api/v1/video/retrieve',
+        status: 'mock_completed',
+        queue_id: payload.queue_id,
+        model: payload.model,
+        download_url: null,
+        note: 'Recuperación/estado simulado etiquetado según spec oficial POST /api/v1/video/retrieve.',
       };
     }
 
+    const res = await callVeniceApi('/video/retrieve', { method: 'POST', body: payload });
+    if (!res.ok) {
+      return {
+        source: '[REAL]',
+        endpoint: 'POST /api/v1/video/retrieve',
+        status: 'failed',
+        http_status: res.status,
+        error: res.data,
+      };
+    }
     return {
       source: '[REAL]',
-      capability,
-      job_id: jobId,
-      status: 'requires_api_job_or_sync_response',
-      note: 'La generación síncrona de imagen devuelve el resultado en la respuesta de POST /api/v1/image/generate; si existe job_id asíncrono, verifique la ruta en docs.venice.ai.',
+      endpoint: 'POST /api/v1/video/retrieve',
+      status: res.data?.download_url ? 'completed' : 'processing',
+      http_status: res.status,
+      queue_id: payload.queue_id,
+      download_url: res.data?.download_url ?? null,
     };
   }
 
@@ -358,7 +389,7 @@ rl.on('line', async (line) => {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'venice-ai-mcp', version: '0.1.0' },
+          serverInfo: { name: 'venice-ai-mcp', version: '0.2.0' },
           capabilities: { tools: {} },
         },
       })}\n`
