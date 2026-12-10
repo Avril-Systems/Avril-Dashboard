@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { isNativeOrchestrator } from '@/src/lib/agentDisplay';
+import { toExtensionRunView } from '@/src/lib/extensionRunsView';
+import type { ExtensionRunDisplayStatus } from '@/src/lib/extensionRunsView';
 import type { HarnessReadiness } from '@/src/modules/harness/readiness';
 
 type CapabilityTool = { name: string; permission: string; requiresHumanApproval: boolean };
@@ -43,10 +45,46 @@ type Run = {
 
 type Tab = 'capabilities' | 'runs' | 'contract';
 
+const RUN_STATUS_LABEL: Record<ExtensionRunDisplayStatus, string> = {
+  ok: 'OK',
+  failed: 'Error',
+  blocked: 'Rechazada',
+  queued: 'En cola',
+  running: 'En ejecución',
+  cancelled: 'Cancelada',
+  unknown: 'Sin estado',
+};
+
+const RUN_STATUS_TONE: Record<ExtensionRunDisplayStatus, string> = {
+  ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+  failed: 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+  blocked: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
+  queued: 'border-white/15 bg-white/5 text-muted-foreground',
+  running: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+  cancelled: 'border-white/15 bg-white/5 text-muted-foreground',
+  unknown: 'border-white/15 bg-white/5 text-muted-foreground',
+};
+
+/** Ventana de espera tras un 429 del backend (rate limit por IP y ventana de 5 min). */
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
+
 async function getJson(url: string, init?: RequestInit) {
   const res = await fetch(url, { cache: 'no-store', credentials: 'include', ...init });
   const body = await res.json().catch(() => ({}));
   return { ok: res.ok && body?.ok === true, status: res.status, body };
+}
+
+function RunStatusBadge({ status }: { status: ExtensionRunDisplayStatus }) {
+  return (
+    <span
+      className={cn(
+        'rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide',
+        RUN_STATUS_TONE[status]
+      )}
+    >
+      {RUN_STATUS_LABEL[status]}
+    </span>
+  );
 }
 
 const READINESS_LABEL: Record<string, string> = {
@@ -335,6 +373,9 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
   const [contractError, setContractError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState<{ tab: Tab; until: number } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const cooldownSeconds = cooldown ? Math.max(0, Math.ceil((cooldown.until - nowMs) / 1000)) : 0;
 
   const loadCapabilities = useCallback(async () => {
     setLoading(true);
@@ -343,7 +384,10 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
       `/api/orchestration/extensions?sessionId=${encodeURIComponent(sessionId)}&agentKey=${encodeURIComponent(agentKey)}`,
     );
     if (ok) setCapabilities(body.capabilities ?? []);
-    else setError(status === 401 ? 'Inicia sesión con tu wallet para ver capacidades.' : body?.error?.message ?? 'No se pudieron cargar las capacidades.');
+    else if (status === 429) {
+      setCooldown({ tab: 'capabilities', until: Date.now() + RATE_LIMIT_COOLDOWN_MS });
+      setError('Límite de consultas alcanzado. Se reintentará automáticamente en 60 s.');
+    } else setError(status === 401 ? 'Inicia sesión con tu wallet para ver capacidades.' : body?.error?.message ?? 'No se pudieron cargar las capacidades.');
     setLoading(false);
   }, [sessionId, agentKey]);
 
@@ -353,8 +397,15 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
     const { ok, status, body } = await getJson(
       `/api/orchestration/extensions/runs?sessionId=${encodeURIComponent(sessionId)}&agentKey=${encodeURIComponent(agentKey)}`,
     );
-    if (ok) setRuns(body.runs ?? []);
-    else setError(status === 401 ? 'Inicia sesión con tu wallet para ver ejecuciones.' : body?.error?.message ?? 'No se pudieron cargar las ejecuciones.');
+    if (ok) {
+      setRuns(body.runs ?? []);
+    } else if (status === 429) {
+      // El backend limita por IP; se espera y se reintenta una vez, sin polling.
+      setCooldown({ tab: 'runs', until: Date.now() + RATE_LIMIT_COOLDOWN_MS });
+      setError('Límite de consultas alcanzado. Se reintentará automáticamente en 60 s.');
+    } else {
+      setError(status === 401 ? 'Inicia sesión con tu wallet para ver ejecuciones.' : body?.error?.message ?? 'No se pudieron cargar las ejecuciones.');
+    }
     setRunsLoading(false);
   }, [sessionId, agentKey]);
 
@@ -369,7 +420,10 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
       `/api/orchestration/harness-contracts?sessionId=${encodeURIComponent(sessionId)}`,
     );
     if (ok) setContracts(body.harnesses ?? []);
-    else
+    else if (status === 429) {
+      setCooldown({ tab: 'contract', until: Date.now() + RATE_LIMIT_COOLDOWN_MS });
+      setContractError('Límite de consultas alcanzado. Se reintentará automáticamente en 60 s.');
+    } else
       setContractError(
         status === 401
           ? 'Inicia sesión con tu wallet para ver la preparación.'
@@ -382,6 +436,23 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
     if (tab === 'runs') void loadRuns();
     if (tab === 'contract') void loadContracts();
   }, [tab, loadRuns, loadContracts]);
+
+  useEffect(() => {
+    if (!cooldown) return;
+    setNowMs(Date.now());
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    const remaining = Math.max(0, cooldown.until - Date.now());
+    const retry = setTimeout(() => {
+      setCooldown(null);
+      if (cooldown.tab === 'runs') void loadRuns();
+      else if (cooldown.tab === 'contract') void loadContracts();
+      else void loadCapabilities();
+    }, remaining + 50);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(retry);
+    };
+  }, [cooldown, loadRuns, loadContracts, loadCapabilities]);
 
   async function toggle(capability: Capability) {
     const nextEnabled = !(capability.assigned && capability.assignmentEnabled);
@@ -428,10 +499,11 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
         </div>
         <button
           type="button"
+          disabled={cooldown?.tab === tab && cooldownSeconds > 0}
           onClick={() => (tab === 'runs' ? void loadRuns() : tab === 'contract' ? void loadContracts() : void loadCapabilities())}
-          className="rounded-lg border border-white/10 px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground"
+          className="rounded-lg border border-white/10 px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Actualizar
+          {cooldown?.tab === tab && cooldownSeconds > 0 ? `Reintentar en ${cooldownSeconds}s` : 'Actualizar'}
         </button>
       </div>
 
@@ -488,22 +560,36 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
           {!runsLoading && runs.length === 0 && (
             <p className="text-xs text-muted-foreground">Sin ejecuciones de capacidades para este agente.</p>
           )}
-          {runs.map((run) => (
-            <div key={run.activityId} className="rounded-lg border border-border/60 bg-background/40 p-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-mono text-[10px] text-foreground">
-                  {run.extensionKey} · {run.toolId}
+          {runs.map((run) => {
+            const view = toExtensionRunView(run);
+            const details = [
+              view.latencyMs !== undefined ? `${view.latencyMs} ms` : null,
+              view.httpStatus !== undefined ? `HTTP ${view.httpStatus}` : null,
+              view.provider ? `proveedor: ${view.provider}` : null,
+              view.errorKind ? `errorKind: ${view.errorKind}` : null,
+              view.errorSource ? `origen: ${view.errorSource}` : null,
+              view.rpcCode !== undefined ? `rpcCode: ${view.rpcCode}` : null,
+              view.code ? `code: ${view.code}` : null,
+              view.requestId ? `requestId: ${view.requestId}` : null,
+            ].filter((entry): entry is string => Boolean(entry));
+            return (
+              <div key={view.activityId ?? `${run.extensionKey}:${run.createdAt}`} className="rounded-lg border border-border/60 bg-background/40 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono text-[10px] text-foreground">
+                    {view.extensionKey} · {view.toolId}
+                  </p>
+                  <RunStatusBadge status={view.status} />
+                </div>
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  {view.createdAt ? new Date(view.createdAt).toLocaleString() : '—'}
+                  {view.activityId ? ` · ${view.activityId}` : ''}
+                  {details.length ? ` · ${details.join(' · ')}` : ''}
                 </p>
-                <StatusBadge status={run.status} />
+                {view.note && <p className="mt-1 text-[10px] text-amber-200">{view.note}</p>}
+                {view.message && <p className="mt-1 text-[10px] text-rose-300">{view.message}</p>}
               </div>
-              <p className="mt-1 text-[10px] text-muted-foreground">
-                {new Date(run.createdAt).toLocaleString()} · {run.activityId}
-                {typeof run.summary?.latencyMs === 'number' ? ` · ${run.summary.latencyMs} ms` : ''}
-                {typeof run.summary?.httpStatus === 'number' ? ` · HTTP ${run.summary.httpStatus}` : ''}
-              </p>
-              {run.error && <p className="mt-1 text-[10px] text-rose-300">{run.error}</p>}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

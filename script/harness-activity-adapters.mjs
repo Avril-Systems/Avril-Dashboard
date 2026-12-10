@@ -40,6 +40,35 @@ export const ACTIVITY_ADAPTERS = {
 const EXTENSION_MAX_ITEMS = 5;
 
 /**
+ * Metadatos observables de una ejecución de capacidad. Se guardan en
+ * `result.summary` (campo libre del contrato existente) y la UI los muestra
+ * sin inventar: HTTP, latencia, proveedor y clasificación del error.
+ */
+function extensionProviderOf(plan) {
+  const key = String(plan?.extensionKey ?? '');
+  if (key === 'monid') return 'monid';
+  try {
+    const host = new URL(String(plan?.endpointUrl ?? '')).hostname.toLowerCase();
+    if (!host) return null;
+    if (host === 'api.you.com' || host.endsWith('.you.com')) return 'you.com';
+    if (host.endsWith('exa.ai')) return 'exa';
+    return host;
+  } catch {
+    return null;
+  }
+}
+
+/** Error con metadatos que el worker persiste como summary de la actividad. */
+function extensionFailure(message, meta = {}) {
+  const error = new Error(message);
+  const clean = Object.fromEntries(
+    Object.entries(meta).filter(([, value]) => value !== undefined && value !== null),
+  );
+  if (Object.keys(clean).length) error.meta = clean;
+  return error;
+}
+
+/**
  * Ejecuta una tool de una capacidad asignada usando el cliente MCP como único
  * transporte. Revalida la autorización en ejecución: si la asignación fue
  * revocada o la extensión deshabilitada, no se llama al servidor externo.
@@ -130,11 +159,21 @@ async function runExtensionInvocation(input, ctx) {
     extensionId,
     toolId,
   });
-  if (!plan?.allowed) throw new Error(`extension_denied:${plan?.code ?? 'unknown'}`);
+  if (!plan?.allowed) {
+    throw extensionFailure(`extension_denied:${plan?.code ?? 'unknown'}`, {
+      code: plan?.code ?? 'unknown',
+      errorSource: 'policy',
+    });
+  }
 
   // Monid: transporte HTTP fijo con clave de servidor y guardas de precio/input.
   if (plan.kind === 'api') {
-    if (plan.extensionKey !== 'monid') throw new Error(`api_transport_not_supported:${plan.extensionKey}`);
+    if (plan.extensionKey !== 'monid') {
+      throw extensionFailure(`api_transport_not_supported:${plan.extensionKey}`, {
+        code: 'api_transport_not_supported',
+        errorSource: 'api',
+      });
+    }
     try {
       const result = await runMonidTool({
         plan,
@@ -151,7 +190,13 @@ async function runExtensionInvocation(input, ctx) {
 
   // Capacidad nativa: se ejecuta con código nuestro, sin servidor MCP externo.
   if (plan.kind === 'native') {
-    if (toolId !== 'fetch_url') throw new Error(`native_tool_not_supported:${toolId}`);
+    if (toolId !== 'fetch_url') {
+      throw extensionFailure(`native_tool_not_supported:${toolId}`, {
+        code: 'native_tool_not_supported',
+        errorSource: 'native',
+        provider: 'native',
+      });
+    }
     const requestedUrl = String(input.args?.url ?? '').trim();
     try {
       const fetched = await fetchPublicUrl({
@@ -167,6 +212,7 @@ async function runExtensionInvocation(input, ctx) {
         summary: {
           extensionKey: plan.extensionKey ?? null,
           toolId,
+          provider: 'native',
           requestedUrl: fetched.requestedUrl,
           finalUrl: fetched.finalUrl,
           status: fetched.status,
@@ -192,34 +238,71 @@ async function runExtensionInvocation(input, ctx) {
       };
     } catch (error) {
       if (error instanceof FetchBlockedError) {
-        throw new Error(
+        throw extensionFailure(
           `fetch_blocked:${error.code}:${error.message} [requestedUrl=${error.requestedUrl ?? requestedUrl} finalUrl=${error.finalUrl ?? requestedUrl} status=${error.status ?? 'n/a'}]`,
+          { code: error.code, errorSource: 'native', provider: 'native', httpStatus: error.status },
         );
       }
-      throw new Error(
+      throw extensionFailure(
         `fetch_failed:${error instanceof Error ? error.message : String(error)} [requestedUrl=${requestedUrl}]`,
+        { code: 'fetch_failed', errorSource: 'native', provider: 'native' },
       );
     }
   }
 
-  if (!plan.endpointUrl) throw new Error('extension_missing_endpoint');
+  if (!plan.endpointUrl) {
+    throw extensionFailure('extension_missing_endpoint', {
+      code: 'extension_missing_endpoint',
+      errorSource: 'policy',
+      provider: extensionProviderOf(plan),
+    });
+  }
   if (plan.authMode === 'api_key') {
     // La arquitectura de credenciales por organización está preparada, pero el
     // gestor de secretos aún no existe. Falla honestamente en vez de llamar sin auth.
-    throw new Error('auth_required:secret_manager_not_implemented');
+    throw extensionFailure('auth_required:secret_manager_not_implemented', {
+      code: 'auth_required',
+      errorSource: 'policy',
+      provider: extensionProviderOf(plan),
+    });
   }
 
   ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}`);
+  const provider = extensionProviderOf(plan);
   const connection = await connectMcp(plan.endpointUrl);
-  if (!connection.ok) throw new Error(`mcp_initialize_failed:${connection.kind ?? 'error'}`);
+  if (!connection.ok) {
+    throw extensionFailure(`mcp_initialize_failed:${connection.kind ?? 'error'}`, {
+      errorKind: connection.kind,
+      errorSource: 'mcp',
+      httpStatus: connection.httpStatus,
+      rpcCode: connection.rpcCode,
+      provider,
+    });
+  }
 
   const listed = await connection.data.listTools();
-  if (!listed.ok) throw new Error(`mcp_tools_failed:${listed.kind ?? 'error'}`);
+  if (!listed.ok) {
+    throw extensionFailure(`mcp_tools_failed:${listed.kind ?? 'error'}`, {
+      errorKind: listed.kind,
+      errorSource: 'mcp',
+      httpStatus: listed.httpStatus,
+      rpcCode: listed.rpcCode,
+      provider,
+    });
+  }
   const tool = listed.data.find((candidate) => candidate.name === toolId);
-  if (!tool) throw new Error(`mcp_tool_missing:${toolId}`);
+  if (!tool) throw extensionFailure(`mcp_tool_missing:${toolId}`, { code: 'tool_missing', provider });
 
   const called = await connection.data.callTool(toolId, input.args ?? {}, listed.data);
-  if (!called.ok) throw new Error(`mcp_call_failed:${called.kind ?? 'error'}:${String(called.message ?? '')}`);
+  if (!called.ok) {
+    throw extensionFailure(`mcp_call_failed:${called.kind ?? 'error'}:${String(called.message ?? '')}`, {
+      errorKind: called.kind,
+      errorSource: called.errorSource ?? 'mcp',
+      httpStatus: called.httpStatus,
+      rpcCode: called.rpcCode,
+      provider,
+    });
+  }
 
   const structured = called.data?.structured ?? null;
   // You.com sigue usando su forma `results.web`; Exa y otros devuelven texto.
@@ -237,6 +320,8 @@ async function runExtensionInvocation(input, ctx) {
       citationCount: citations.length,
       bytes: typeof called.data?.bytes === 'number' ? called.data.bytes : text?.length ?? 0,
       truncated: called.data?.truncated === true,
+      ...(provider ? { provider } : {}),
+      ...(called.data?.requestId ? { requestId: String(called.data.requestId) } : {}),
     },
     items,
     ...(text ? { text } : {}),

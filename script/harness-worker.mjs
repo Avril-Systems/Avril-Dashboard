@@ -607,8 +607,14 @@ async function processOne(harness) {
     const blocked = err instanceof AdapterBlockedError;
     const status = blocked ? 'blocked' : 'failed';
     const message = sanitizeError(err);
+    // Metadatos observables (errorKind, errorSource, httpStatus, rpcCode, provider).
+    // Es un summary más dentro del campo `result` ya existente: no cambia el contrato.
+    const meta =
+      err && typeof err === 'object' && err.meta && typeof err.meta === 'object' && !Array.isArray(err.meta)
+        ? err.meta
+        : undefined;
     try {
-      await finish(activity, status, undefined, message);
+      await finish(activity, status, meta ? { summary: meta } : undefined, message);
     } catch (finishErr) {
       log(harness, `no se pudo cerrar la actividad: ${sanitizeError(finishErr)}`, activity.activityId);
     }

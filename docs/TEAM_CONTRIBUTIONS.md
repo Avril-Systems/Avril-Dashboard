@@ -4,6 +4,12 @@
 **Rama de referencia:** `feat/dashboard-consolidation`
 **Alcance:** este documento solo documenta. No se hicieron merges, reimplementaciones ni cambios funcionales.
 
+> **Actualización 2026-12-10:** se recuperó selectivamente la observabilidad de
+> ejecuciones de capacidad (`provider`, `errorKind`, `errorSource`, `rpcCode`,
+> `requestId`), la normalización de errores, el backoff 429 y las pruebas de vista
+> de PR #8/#10. El resto del inventario sigue vigente. Detalle en
+> `docs/KEVIN_S01_RECOVERY.md`.
+
 La integración no fue un merge literal de los PR. En varios casos se conservó el código original; en otros se reimplementó la funcionalidad sobre la arquitectura actual (Convex + worker + extensiones nativas). Esta es la trazabilidad de qué queda de cada aporte.
 
 ---
@@ -89,7 +95,8 @@ Estas piezas siguen alimentando la vista **Runs** de Office y la consola `/agent
 
 - El panel actual `src/components/office/AgentExtensionsPanel.tsx` reconoce explícitamente estar basado en el detalle de nodo de Kevin, pero es una versión reducida:
   - **sí**: pestañas Capacidades / Ejecuciones / Contrato, botón Habilitar/Deshabilitar, ejecuciones por agente;
-  - **no**: `provider`, `errorKind`, `rpcCode` ni el ejemplo simulado de Runs.
+  - **sí desde 2026-12-10**: `provider`, `errorKind`, `errorSource`, `rpcCode`, `requestId` y normalización de errores (recuperado de PR #8/#10);
+  - **no**: el ejemplo simulado de Runs.
 - Está en **Office → Team → seleccionar agente**, no como pestaña principal.
 
 ### Descartado
