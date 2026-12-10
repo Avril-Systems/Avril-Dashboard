@@ -106,12 +106,13 @@ con el estado de revalidación en main.
 ### Procedimiento recomendado (seguro)
 
 1. No reutilizar `next-ox-775` para main sin respaldo: desplegar el esquema de main sobre un deployment que tuvo `extensionRegistry` puede fallar la validación de documentos existentes.
-2. Usar el deployment de desarrollo configurado (`CONVEX_DEPLOYMENT` en `.env.local`) o crear uno dedicado, y desplegar ahí con `npx convex dev --once`.
-3. `npx convex env set CONVEX_SERVER_SECRET "<secreto>"` en ese deployment y el mismo valor en `.env.local`.
-4. Crear organización y sesión desde el Dashboard con wallet para que exista `organizationId`.
-5. Registrar la capacidad (tabla `extensions`, p. ej. endpoint `https://api.you.com/mcp/free` con tools `you-search`) y asignarla al agente desde **Capacidades → Habilitar**.
-6. Ajustar `SWARMY_TENANT_ID` / `SWARMY_WORKSPACE_ID` a los valores que usa el Dashboard (`getSwarmyConfig`), y arrancar `npm run harness:worker:once -- --harness=<arnés del agente>`.
-7. Verificar el run en **Office → agente → Ejecuciones**: estado, HTTP, latencia, proveedor y clasificación del error.
+2. **Verificado el 2026-12-10:** el deployment de desarrollo configurado en `.env.local` (`academic-chinchilla-476`) ya tiene el esquema de main, responde `HTTP 200` en `/version` (build `20261209T005018Z`), acepta el `CONVEX_SERVER_SECRET` local y devuelve actividades para el `SWARMY_TENANT_ID` configurado. Es el entorno indicado para el E2E; no hace falta desplegar nada.
+3. Si se prefiere un entorno aislado, crear un deployment dedicado y desplegar ahí con `npx convex dev --once` (nunca sobre staging de la rama).
+4. `npx convex env set CONVEX_SERVER_SECRET "<secreto>"` en ese deployment y el mismo valor en `.env.local` (en el entorno verificado ya coincide).
+5. Crear organización y sesión desde el Dashboard con wallet para que exista `organizationId` (el tenant ya tiene actividades, pero la capacidad se asigna por sesión/agente).
+6. Registrar la capacidad (tabla `extensions`, p. ej. endpoint `https://api.you.com/mcp/free` con tools `you-search`) y asignarla al agente desde **Capacidades → Habilitar**.
+7. Ajustar `SWARMY_TENANT_ID` / `SWARMY_WORKSPACE_ID` a los valores que usa el Dashboard (`getSwarmyConfig`), y arrancar `npm run harness:worker:once -- --harness=<arnés del agente>`.
+8. Verificar el run en **Office → agente → Ejecuciones**: estado, HTTP, latencia, proveedor y clasificación del error.
 
 Validación sin desplegar: `npm run extensions:check` y `npm run harness:check`.
 
@@ -124,7 +125,13 @@ Validación sin desplegar: `npm run extensions:check` y `npm run harness:check`.
 | `npm run extensions:runs:view` | 16/16 |
 | `npm run harness:check` | 15/15 |
 | `npm run mcp:client:check` | 16/16 |
+| `npm run swarmy:check` | 66/66 |
+| `npm run agents:check` | 58/58 |
+| `npm run lint` | Sin errores (solo warnings preexistentes) |
 | `npm run build` | Compila y prerenderiza sin errores |
+| Deployment verificado | `academic-chinchilla-476` responde `HTTP 200` y acepta el secreto y el tenant configurados |
+
+No ejecutado: `extensions:e2e` y `extensions:ui:check` requieren dev server y datos de sesión reales; el E2E con worker queda para el procedimiento de §6.
 
 ## 8. Cómo continúa Kevin desde main
 
