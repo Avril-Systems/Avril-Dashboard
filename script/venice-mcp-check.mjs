@@ -66,10 +66,40 @@ const responses = await runMcpSession([
       arguments: { queue_id: 'mock-queue-123e4567-e89b-12d3-a456-426614174000', model: 'seedance-2-0-text-to-video-basic' },
     },
   },
+  {
+    jsonrpc: '2.0',
+    id: 7,
+    method: 'tools/call',
+    params: {
+      name: 'venice_estimate_cost',
+      arguments: { media_type: 'image', model: 'flux-3.1', prompt: 'Studio render of an agent node', width: 1024, height: 1024 },
+    },
+  },
+  {
+    jsonrpc: '2.0',
+    id: 8,
+    method: 'tools/call',
+    params: {
+      name: 'venice_estimate_cost',
+      arguments: {
+        media_type: 'video',
+        model: 'seedance-2-0-text-to-video-basic',
+        prompt: 'Camera pan over a modern hardware lab',
+        duration: '5s',
+        resolution: '720p',
+      },
+    },
+  },
 ]);
 
 const tools = responses[1].result.tools.map((t) => t.name);
-assert.deepEqual(tools, ['venice_list_models', 'venice_generate_image', 'venice_queue_video', 'venice_retrieve_video']);
+assert.deepEqual(tools, [
+  'venice_list_models',
+  'venice_estimate_cost',
+  'venice_generate_image',
+  'venice_queue_video',
+  'venice_retrieve_video',
+]);
 
 const validImg = JSON.parse(responses[2].result.content[0].text);
 assert.equal(validImg.source, '[MOCK]');
@@ -88,4 +118,16 @@ const retrieveVid = JSON.parse(responses[5].result.content[0].text);
 assert.equal(retrieveVid.source, '[MOCK]');
 assert.equal(retrieveVid.status, 'mock_completed');
 
-console.log('PASS: venice-mcp-check (4/4 escenarios [MOCK]: input válido imagen, error de input, queue_video y retrieve_video)');
+const estImg = JSON.parse(responses[6].result.content[0].text);
+assert.equal(estImg.source, '[MOCK]');
+assert.equal(estImg.status, 'mock_quoted');
+assert.equal(estImg.media_type, 'image');
+
+const estVid = JSON.parse(responses[7].result.content[0].text);
+assert.equal(estVid.source, '[MOCK]');
+assert.equal(estVid.status, 'mock_quoted');
+assert.equal(estVid.media_type, 'video');
+
+console.log(
+  'PASS: venice-mcp-check (6/6 escenarios [MOCK]: input válido imagen, error de input, queue_video, retrieve_video, estimate_cost imagen y estimate_cost video)'
+);

@@ -22,6 +22,40 @@ const TOOLS = [
     },
   },
   {
+    name: 'venice_estimate_cost',
+    description:
+      'Calcula o consulta el presupuesto estimado en créditos/USD antes de generar una imagen (pricing oficial en GET /api/v1/models) o video (POST /api/v1/video/quote). No consume créditos de generación.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['media_type', 'model'],
+      properties: {
+        media_type: {
+          type: 'string',
+          enum: ['image', 'video'],
+          description: 'Modalidad a cotizar antes de generar: image o video.',
+        },
+        model: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 120,
+          description: 'ID real del modelo en Venice AI (ej. flux-3.1, nano-banana-3, seedance-2-0-text-to-video-basic).',
+        },
+        prompt: {
+          type: 'string',
+          maxLength: 2000,
+          description: 'Idea o prompt descriptivo opcional del cliente para contexto de cotización.',
+        },
+        width: { type: 'integer', minimum: 256, maximum: 2048, description: 'Ancho en px para imagen (default: 1024).' },
+        height: { type: 'integer', minimum: 256, maximum: 2048, description: 'Alto en px para imagen (default: 1024).' },
+        duration: { type: 'string', enum: ['5s', '10s', '15s', '30s'], description: 'Duración para cotización de video (default: 5s).' },
+        aspect_ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'], description: 'Relación de aspecto para video (default: 16:9).' },
+        resolution: { type: 'string', enum: ['480p', '720p', '1080p'], description: 'Resolución objetivo para video (default: 720p).' },
+        audio: { type: 'boolean', description: 'Incluir audio en la cotización de video si el modelo lo soporta (default: false).' },
+      },
+    },
+  },
+  {
     name: 'venice_generate_image',
     description:
       'Valida parámetros y solicita generación de imagen a Venice AI (POST /api/v1/image/generate). No expone API keys ni inventa modelos.',
@@ -80,6 +114,59 @@ function validationError(message, details = []) {
     error_code: 'INVALID_INPUT',
     message,
     details,
+  };
+}
+
+function validateEstimateArgs(args) {
+  const errors = [];
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return validationError('Los argumentos deben ser un objeto JSON.');
+  }
+  if (!['image', 'video'].includes(args.media_type)) {
+    errors.push('media_type es obligatorio y debe ser image o video.');
+  }
+  if (typeof args.model !== 'string' || !args.model.trim()) {
+    errors.push('model es obligatorio y debe coincidir con un ID real de Venice AI.');
+  }
+  if (args.media_type === 'image') {
+    for (const dim of ['width', 'height']) {
+      if (args[dim] !== undefined && (!Number.isInteger(args[dim]) || args[dim] < 256 || args[dim] > 2048)) {
+        errors.push(`${dim} debe ser un entero entre 256 y 2048.`);
+      }
+    }
+  }
+  if (args.media_type === 'video') {
+    if (args.duration !== undefined && !['5s', '10s', '15s', '30s'].includes(args.duration)) {
+      errors.push('duration debe ser 5s, 10s, 15s o 30s.');
+    }
+    if (args.aspect_ratio !== undefined && !['16:9', '9:16', '1:1'].includes(args.aspect_ratio)) {
+      errors.push('aspect_ratio debe ser 16:9, 9:16 o 1:1.');
+    }
+    if (args.resolution !== undefined && !['480p', '720p', '1080p'].includes(args.resolution)) {
+      errors.push('resolution debe ser 480p, 720p o 1080p.');
+    }
+  }
+  if (errors.length) {
+    return validationError('Error de validación en venice_estimate_cost.', errors);
+  }
+  return {
+    ok: true,
+    normalized: {
+      media_type: args.media_type,
+      model: args.model.trim(),
+      ...(typeof args.prompt === 'string' && args.prompt.trim() ? { prompt: args.prompt.trim() } : {}),
+      ...(args.media_type === 'image'
+        ? {
+            width: args.width ?? 1024,
+            height: args.height ?? 1024,
+          }
+        : {
+            duration: args.duration ?? '5s',
+            aspect_ratio: args.aspect_ratio ?? '16:9',
+            resolution: args.resolution ?? '720p',
+            audio: Boolean(args.audio),
+          }),
+    },
   };
 }
 
@@ -235,7 +322,101 @@ async function handleToolCall(name, rawArgs = {}) {
       models: items.map((m) => ({
         id: m.id,
         type: m.type ?? 'unknown',
+        pricing: m.model_spec?.pricing ?? null,
       })),
+    };
+  }
+
+  if (name === 'venice_estimate_cost') {
+    const check = validateEstimateArgs(rawArgs);
+    if (!check.ok) return check;
+    const params = check.normalized;
+
+    if (params.media_type === 'image') {
+      if (MODE === 'mock') {
+        return {
+          source: '[MOCK]',
+          endpoint: 'GET /api/v1/models?type=image',
+          status: 'mock_quoted',
+          media_type: 'image',
+          model: params.model,
+          requested_specs: { width: params.width, height: params.height },
+          estimated_cost: null,
+          note: 'Cotización previa simulada etiquetada. En modo live consulta model_spec.pricing desde GET /api/v1/models sin inventar tarifas.',
+        };
+      }
+      const res = await callVeniceApi('/models?type=image', { requireAuth: Boolean(VENICE_API_KEY) });
+      if (!res.ok) {
+        return {
+          source: '[REAL]',
+          endpoint: 'GET /api/v1/models?type=image',
+          status: 'error',
+          http_status: res.status,
+          error: res.data,
+        };
+      }
+      const items = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : [];
+      const found = items.find((m) => m.id === params.model);
+      if (!found) {
+        return {
+          source: '[REAL]',
+          endpoint: 'GET /api/v1/models?type=image',
+          status: 'model_not_found',
+          model: params.model,
+          available_image_models: items.map((m) => m.id),
+        };
+      }
+      return {
+        source: '[REAL]',
+        endpoint: 'GET /api/v1/models?type=image',
+        status: 'quoted',
+        media_type: 'image',
+        model: found.id,
+        requested_specs: { width: params.width, height: params.height },
+        pricing: found.model_spec?.pricing ?? null,
+        note: 'Tarifa oficial reportada por el catálogo de Venice AI antes de ejecutar POST /api/v1/image/generate (0 créditos consumidos en esta consulta).',
+      };
+    }
+
+    // media_type === 'video'
+    const quoteBody = {
+      model: params.model,
+      duration: params.duration,
+      aspect_ratio: params.aspect_ratio,
+      resolution: params.resolution,
+      audio: params.audio,
+    };
+
+    if (shouldUseMock()) {
+      return {
+        source: '[MOCK]',
+        endpoint: 'POST /api/v1/video/quote',
+        status: 'mock_quoted',
+        media_type: 'video',
+        request_echo: quoteBody,
+        quote: null,
+        note: 'Cotización previa simulada etiquetada según spec oficial POST /api/v1/video/quote. Requiere VENICE_API_KEY y VENICE_MCP_MODE=live para consultar la cotización exacta en vivo.',
+      };
+    }
+
+    const res = await callVeniceApi('/video/quote', { method: 'POST', body: quoteBody });
+    if (!res.ok) {
+      return {
+        source: '[REAL]',
+        endpoint: 'POST /api/v1/video/quote',
+        status: 'failed',
+        http_status: res.status,
+        error: res.data,
+      };
+    }
+    return {
+      source: '[REAL]',
+      endpoint: 'POST /api/v1/video/quote',
+      status: 'quoted',
+      media_type: 'video',
+      request_echo: quoteBody,
+      quote: res.data,
+      note: 'Cotización oficial previa a la generación (POST /api/v1/video/quote); no inicia renderizado ni descuenta saldo.',
     };
   }
 
@@ -389,7 +570,7 @@ rl.on('line', async (line) => {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'venice-ai-mcp', version: '0.2.0' },
+          serverInfo: { name: 'venice-ai-mcp', version: '0.3.0' },
           capabilities: { tools: {} },
         },
       })}\n`
