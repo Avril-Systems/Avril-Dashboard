@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "proyecto": "Swarmy S01 — Prueba Reproducible Marketing",
+    "autor": "Iván Contreras Martínez",
+    "fecha": "2026-12-08",
+    "proposito": "Fixture reproducible para validación de contrato marketing_campaign"
+  },
+  "piezas": [
+    {
+      "tipo_pieza": "post",
+      "tema": "Orquestación de agentes con contratos tipados en Swarmy S01",
+      "audiencia": "Builders, tech leads y founders técnicos en LATAM",
+      "oferta": "Entorno controlado de agentes con revisión humana obligatoria",
+      "cta": "Explora la arquitectura en avril.systems",
+      "contexto_extra": "Enfoque técnico verificable; sin promesas no confirmadas y con aprobación humana antes de publicar."
+    }
+  ]
+}
