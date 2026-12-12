@@ -8,6 +8,7 @@ const ENDPOINT = 'https://actions.do-ai.run/mcp/endpoint/00a14fb0-0fff-4511-8621
 const SCOPE = 'read' as const;
 const storeCiphertextReference = makeFunctionReference<'mutation'>('digitalOceanOAuth:storeCiphertextInternal') as unknown as FunctionReference<'mutation', 'internal'>;
 const readCiphertextReference = makeFunctionReference<'query'>('digitalOceanOAuth:readCiphertextInternal') as unknown as FunctionReference<'query', 'internal'>;
+const deleteTokenReference = makeFunctionReference<'mutation'>('digitalOceanOAuth:deleteTokenInternal') as unknown as FunctionReference<'mutation', 'internal'>;
 
 const encryptedValueValidator = v.object({
   encryptedVersion: v.literal(1),
@@ -279,6 +280,30 @@ export const storeCiphertext = action({
 });
 
 /** Service-only action. Returns ciphertext to the trusted server for decryption, never plaintext tokens. */
+export const deleteTokenInternal = internalMutation({
+  args: { owner: v.string(), endpoint: v.literal(ENDPOINT) },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    validateOwner(args.owner);
+    const record = await ctx.db.query('digitalOceanOAuthTokens')
+      .withIndex('by_owner_endpoint', (q) => q.eq('owner', args.owner.toLowerCase()).eq('endpoint', ENDPOINT))
+      .first();
+    if (!record) return false;
+    await ctx.db.delete(record._id);
+    return true;
+  },
+});
+
+export const deleteToken = action({
+  args: { serverSecret: v.string(), owner: v.string(), endpoint: v.literal(ENDPOINT) },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    validateOwner(args.owner);
+    return await ctx.runMutation(deleteTokenReference, { owner: args.owner.toLowerCase(), endpoint: ENDPOINT });
+  },
+});
+
 export const readCiphertext = action({
   args: { serverSecret: v.string(), owner: v.string(), endpoint: v.literal(ENDPOINT) },
   returns: v.union(v.null(), tokenRecordValidator),

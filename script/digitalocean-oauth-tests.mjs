@@ -517,3 +517,44 @@ test('two concurrent callbacks cannot consume the same OAuth state, and consumed
     }
   }
 });
+test('disconnect deletes only the encrypted row for the verified owner and clears its refresh lease', async () => {
+  const row = { _id: 'token-row', owner, endpoint: oauth.DIGITALOCEAN_MCP_ENDPOINT, refreshLockId: 'lease', refreshLockExpiresAt: Date.now() + 1000 };
+  let deleted = null;
+  const ctx = { db: {
+    query(table) {
+      assert.equal(table, 'digitalOceanOAuthTokens');
+      const builder = {
+        constraints: [],
+        withIndex(name, apply) {
+          assert.equal(name, 'by_owner_endpoint');
+          const q = { eq(field, value) { builder.constraints.push([field, value]); return q; } };
+          apply(q);
+          return builder;
+        },
+        async first() { return builder.constraints.some(([field, value]) => field === 'owner' && value === row.owner) ? row : null; },
+      };
+      return builder;
+    },
+    async delete(id) { deleted = id; },
+  } };
+  const removed = await convexOAuth.deleteTokenInternal._handler(ctx, { owner, endpoint: oauth.DIGITALOCEAN_MCP_ENDPOINT });
+  assert.equal(removed, true);
+  assert.equal(deleted, 'token-row');
+  const wrongOwner = await convexOAuth.deleteTokenInternal._handler(ctx, { owner: '0x' + 'b'.repeat(40), endpoint: oauth.DIGITALOCEAN_MCP_ENDPOINT });
+  assert.equal(wrongOwner, false);
+  assert.equal(deleted, 'token-row');
+});
+
+test('public disconnect action requires server secret and invokes only owner-scoped deletion', async () => {
+  const previous = process.env.CONVEX_SERVER_SECRET;
+  process.env.CONVEX_SERVER_SECRET = 'local-test-server-secret';
+  let invoked = null;
+  const ctx = { async runMutation(reference, args) { invoked = { reference, args }; return true; } };
+  const args = { serverSecret: 'local-test-server-secret', owner, endpoint: oauth.DIGITALOCEAN_MCP_ENDPOINT };
+  assert.equal(await convexOAuth.deleteToken._handler(ctx, args), true);
+  assert.equal(invoked.args.owner, owner);
+  assert.equal(invoked.args.endpoint, oauth.DIGITALOCEAN_MCP_ENDPOINT);
+  await assert.rejects(convexOAuth.deleteToken._handler(ctx, { ...args, serverSecret: 'wrong' }), /Unauthorized/);
+  if (previous === undefined) delete process.env.CONVEX_SERVER_SECRET;
+  else process.env.CONVEX_SERVER_SECRET = previous;
+});

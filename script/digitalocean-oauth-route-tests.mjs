@@ -24,6 +24,10 @@ const storeStub = `data:text/javascript,${encodeURIComponent(`
     if (globalThis.__doOauthRouteFixture.statusError) throw new Error('private backend failure');
     return globalThis.__doOauthRouteFixture.connected ?? false;
   }
+  export async function disconnectDigitalOceanOAuth(owner) {
+    globalThis.__doOauthRouteFixture.disconnectOwner = owner;
+    return globalThis.__doOauthRouteFixture.disconnectResult ?? true;
+  }
 ` )}`;
 
 registerHooks({
@@ -55,6 +59,7 @@ const oauth = await import('../src/lib/digitalOceanOAuth.ts');
 const { GET: start } = await import('../app/api/auth/digitalocean/start/route.ts');
 const { GET: callback } = await import('../app/api/auth/digitalocean/callback/route.ts');
 const { GET: status } = await import('../app/api/auth/digitalocean/status/route.ts');
+const { DELETE: disconnect } = await import('../app/api/auth/digitalocean/disconnect/route.ts');
 
 const owner = `0x${'a'.repeat(40)}`;
 const fixture = { owner, guardResponse: null, consumeResult: true };
@@ -295,4 +300,24 @@ test('status backend errors are generic and expose no credential material', asyn
     ok: false,
     error: { code: 'OAUTH_STATUS_UNAVAILABLE', message: 'The DigitalOcean connection status is temporarily unavailable.' },
   });
+});
+
+test('disconnect is same-origin, owner-scoped, no-store, and does not claim remote revocation', async () => {
+  fixture.owner = owner;
+  fixture.guardResponse = null;
+  fixture.disconnectOwner = undefined;
+  let response = await disconnect(new Request('https://dashboard.example/api/auth/digitalocean/disconnect', { method: 'DELETE', headers: { origin: 'https://dashboard.example', 'sec-fetch-site': 'same-origin' } }));
+  assert.equal(response.status, 200);
+  assertSensitiveHeaders(response);
+  assert.equal(fixture.disconnectOwner, owner);
+  assert.deepEqual(await response.json(), { ok: true, connected: false, removed: true, remoteGrantRevoked: false });
+
+  response = await disconnect(new Request('https://dashboard.example/api/auth/digitalocean/disconnect', { method: 'DELETE', headers: { origin: 'https://attacker.example', 'sec-fetch-site': 'cross-site' } }));
+  assert.equal(response.status, 403);
+  assertSensitiveHeaders(response);
+  fixture.owner = null;
+  response = await disconnect(new Request('https://dashboard.example/api/auth/digitalocean/disconnect', { method: 'DELETE', headers: { origin: 'https://dashboard.example' } }));
+  assert.equal(response.status, 403);
+  assertSensitiveHeaders(response);
+  fixture.owner = owner;
 });

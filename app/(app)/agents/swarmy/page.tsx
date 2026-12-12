@@ -347,6 +347,8 @@ function SwarmyConsole() {
   const searchParams = useSearchParams();
   const runId = searchParams.get('runId')?.trim() || '';
   const [oauthStatus, setOauthStatus] = useState<'loading' | 'connected' | 'disconnected' | 'unavailable'>('loading');
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const [oauthNotice, setOauthNotice] = useState('');
   const oauthResult = searchParams.get('digitalocean');
 
   useEffect(() => {
@@ -366,6 +368,24 @@ function SwarmyConsole() {
     });
     return () => { active = false; };
   }, [oauthResult]);
+
+  async function disconnectOAuth() {
+    setOauthBusy(true);
+    setOauthNotice('');
+    try {
+      const response = await fetch('/api/auth/digitalocean/disconnect', {
+        method: 'DELETE', cache: 'no-store', credentials: 'include', headers: authHeaders(),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || body?.ok !== true) throw new Error('disconnect_failed');
+      setOauthStatus('disconnected');
+      setOauthNotice('Se elimin? la conexi?n local. El consentimiento remoto de DigitalOcean no fue revocado.');
+    } catch {
+      setOauthNotice('No se pudo eliminar la conexi?n local.');
+    } finally {
+      setOauthBusy(false);
+    }
+  }
 
   const oauthStatusLabel = oauthStatus === 'connected'
     ? 'Conexión OAuth cifrada disponible para tu sesión de operador.'
@@ -396,6 +416,12 @@ function SwarmyConsole() {
         >
           Conectar cuenta del operador
         </a>
+        {oauthStatus === 'connected' ? (
+          <button type="button" onClick={() => void disconnectOAuth()} disabled={oauthBusy} className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
+            {oauthBusy ? 'Desconectando?' : 'Desconectar en Swarmy'}
+          </button>
+        ) : null}
+        {oauthNotice ? <p role="status" className="w-full text-xs text-muted-foreground">{oauthNotice}</p> : null}
       </GlassPanel>
       <ActivityAssignPanel onAssigned={(runId) => router.push(`/agents/swarmy?runId=${encodeURIComponent(runId)}`)} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
