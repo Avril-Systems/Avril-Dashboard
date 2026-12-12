@@ -45,9 +45,30 @@ El código de almacenamiento usa `ConvexHttpClient` server-side, `anyApi` y `get
 
 ## Runtime MCP / Extensions
 
-**BLOQUEADO; no implementado en esta etapa.** `origin/main` tiene autorización y cola de Extensions en `convex/extensions.ts`, pero el flujo inspeccionado no contiene el ejecutor MCP que invoque una herramienta ni el adaptador que registre su resultado. No se copió `sharedMcpToolExecutor.ts`, `swarmyExtensions.ts` ni la ruta de invocación de la otra rama.
+**Implementación local propuesta; operatividad BLOQUEADA hasta decisión y validación del ingeniero.** El código de este worktree conecta la ruta de descubrimiento con OAuth server-side y el worker con el ejecutor MCP existente. La primera integración queda limitada al endpoint fijo del Action Gateway y a `firecrawl_get_parse_formats`, con argumentos vacíos. El descubrimiento solo registra esa herramienta si fue devuelta realmente por `tools/list`; su asignación al agente sigue siendo explícita.
 
-La integración futura debe volver a autorizar actor, organización, asignación y herramienta antes de ejecutar; comprobar una concesión explícita propietario–organización; limitar el endpoint al Gateway existente y la herramienta a `firecrawl_get_parse_formats`; obtener y refrescar el token server-side; y registrar el resultado sin credenciales. El `connectMcp` existente en `main` acepta headers server-side y conserva la sesión MCP, por lo que se podrá reutilizar desde un ejecutor adaptado.
+El actor de la invocación se copia desde la sesión firmada al input de la actividad y se revalida en el worker contra la actividad activa, la organización, la sesión, el agente, la extensión, la herramienta, el rol vigente y la asignación. El token OAuth se obtiene/refresca únicamente en el servidor y se usa en los headers MCP. El resultado y errores contienen metadatos de ejecución, sin credenciales.
+
+### Decisiones pendientes del ingeniero
+
+- **Regla `actorAddress = propietario OAuth`: decisión pendiente.** El código propuesto la aplica estrictamente y rechaza a un actor distinto del wallet propietario.
+- **Ausencia de concesión propietario–organización: decisión pendiente.** No hay tabla o mecanismo que otorgue el uso del token personal a una organización. Por tanto, la pertenencia a la organización no concede acceso al token de otra persona; esta propuesta solo permite continuar cuando el actor autenticado coincide con el propietario.
+- Debe confirmarse si este modelo personal es el esperado o si se requiere una concesión explícita, con su modelo de datos y revocación, antes de integrar/desplegar.
+
+### Desconexión
+
+La operación server-side elimina el ciphertext del propietario y, al eliminar la fila, sus campos de lease de refresh. **No revoca el consentimiento ni el grant remoto de DigitalOcean.** La respuesta de desconexión declara `remoteGrantRevoked: false`; no se afirma que la revocación remota se haya realizado.
+
+### Archivos compartidos modificados y riesgo
+
+- `convex/extensions.ts`: añade validación de argumentos vacíos para el endpoint fijo y una consulta de resolución que revalida la actividad, actor, rol, sesión, agente y asignación. Los demás paths de encolado conservan su comportamiento; los consumidores de `resolveExtensionInvocationServer` deben enviar los nuevos campos de actividad/actor.
+- `convex/lib/extensionPolicy.ts`: añade una regla especial para endpoint/herramienta DigitalOcean. Las reglas de otras extensiones no cambian; `script/extensions-policy-check.mjs` cubre la política general existente.
+- `app/api/orchestration/extensions/discover/route.ts`: añade la rama OAuth y fija endpoint/herramienta para DigitalOcean. Para otros MCP conserva descubrimiento sin credenciales; ahora aplica `guardRequest` antes de descubrir y devuelve errores genéricos con menos detalle, cambios de comportamiento de la ruta que deben revisarse por los consumidores existentes. No hay una prueba de ruta de discovery preexistente en `main`.
+- `script/harness-activity-adapters.mjs`: agrega la rama del endpoint DigitalOcean antes del flujo MCP genérico; las otras actividades/adaptadores no cambian. El e2e existente `script/extensions-e2e-check.mjs` cubre el worker, pero requiere Convex y MCP reales.
+- `script/harness-worker.mjs`: persiste metadatos sanitizados cuando recibe el error tipado DigitalOcean; los errores de otras actividades conservan su manejo previo. `script/worker-reactive-check.mjs` cubre el ciclo del worker contra un deployment dev real.
+- `src/lib/swarmyServer.ts`: amplía el helper resolver para enviar tenant, actividad y actor. No cambia el enqueue ni otras APIs; los llamadores de ese helper deben satisfacer la nueva firma.
+
+No se modificaron `sharedMcpToolExecutor.ts` ni `swarmyExtensions.ts`.
 
 ## Archivos incorporados
 
@@ -71,11 +92,18 @@ Resultados finales:
 
 - `npm ci`: **PASS**, instaló 912 paquetes desde `package-lock.json`; `package.json` y `package-lock.json` no cambiaron. npm reportó 55 vulnerabilidades en el árbol instalado (13 moderadas, 40 altas, 2 críticas) y avisos de scripts de instalación no permitidos para seis paquetes. No se ejecutó `npm audit fix`.
 - Pruebas OAuth (`node --test script/digitalocean-oauth-tests.mjs script/digitalocean-oauth-route-tests.mjs`): **23 PASS**, 0 FAIL. Node advierte que estos módulos ESM no declaran `type: module`; las pruebas pasan.
-- Typecheck general (`npm run typecheck`): **FAIL** por un error fuera del alcance OAuth: `src/lib/mcpSecurity.ts(204,15)`, `TS2345`, `string[][]` no asignable a `HeadersInit`. La misma expresión está en `origin/main`, por lo que el error es preexistente; el archivo no fue modificado en esta rama y OAuth no depende de él.
+- Typecheck general (`npm run typecheck -- --incremental false`): **PASS** en la revisión de integración local. `src/lib/mcpSecurity.ts` no fue modificado. La auditoría anterior había observado allí un `TS2345` preexistente en la rama base; en el checkout actual el typecheck/build terminaron correctamente, por lo que no se ocultó ni se corrigió ese archivo.
 - Typecheck Convex (`tsc --noEmit --incremental false --project convex/tsconfig.json`): **PASS**.
 - Build (`npm run build`): **PASS**. Next reportó advertencias existentes de ESLint/hooks y `caniuse-lite` desactualizado.
 - `git diff --check` y revisión de whitespace de archivos nuevos: **PASS**.
 - Convex codegen (`convex codegen --dry-run --typecheck disable`): **BLOQUEADO**, error exacto: `No CONVEX_DEPLOYMENT set`. No se configuró deployment, no se ejecutó `convex dev` y no se inventaron tipos. No hay una validación offline segura disponible mediante el CLI instalado.
 - Staging, consentimiento, intercambio real y llamada a Firecrawl: **NO VERIFICADOS**.
 
-La integración operativa no queda aprobada: el runtime de Extensions continúa **BLOQUEADO**, Convex codegen está **BLOQUEADO** y no hay prueba contra DigitalOcean, Convex desplegado ni Firecrawl real.
+## Validación local de la propuesta Extensions
+
+- Pruebas de OAuth, rutas, descubrimiento simulado, política, resolver Convex, cola y worker MCP simulado: **PASS** (resultados actuales reportados en la revisión: 36 casos de integración/OAuth y 32 casos de política/cliente MCP; sin llamadas externas).
+- Prueba existente de política de `main` (`npm run extensions:check` / `script/extensions-policy-check.mjs`): **PASS**.
+- La prueba existente `script/extensions-e2e-check.mjs` usa Convex y MCP reales; `script/worker-reactive-check.mjs` usa el deployment dev y crea/ejecuta actividades. Se dejan **BLOQUEADAS/NO EJECUTADAS** en esta revisión porque requieren llamadas externas y escrituras.
+- Descubrimiento HTTP simulado confirma que el token provisto solo por el store server-side se usa en MCP y no aparece en la respuesta. La mutation real de enqueue, ejecutada con DB simulada, confirma que bearer no se guarda en actividad ni evento. El resultado/`runResult` del helper y errores tipados se comprueban sin credenciales; no se verifica persistencia en un Runs de Convex desplegado.
+
+La integración operativa no queda aprobada: falta la decisión del ingeniero sobre el modelo de propietario/concesión, Convex codegen está **BLOQUEADO**, y no hay una invocación desde agente ni registro de Runs verificados contra staging/Gateway reales.

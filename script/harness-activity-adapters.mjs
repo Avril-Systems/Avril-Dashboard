@@ -1,5 +1,8 @@
 /** Registro único de actividades -> ejecutor real. Originales + adicionales. */
 import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/mcpClient.ts';
+import { DIGITALOCEAN_MCP_ENDPOINT } from '../src/lib/digitalOceanOAuth.ts';
+import { getDigitalOceanMcpAuthorization } from '../src/lib/digitalOceanOAuthStoreCore.ts';
+import { invokeDigitalOceanReadTool } from '../src/lib/digitalOceanGatewayRuntime.ts';
 import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
@@ -124,6 +127,9 @@ async function runExtensionInvocation(input, ctx) {
 
   const plan = await ctx.convex.query(ctx.anyApi.extensions.resolveExtensionInvocationServer, {
     serverSecret: ctx.serverSecret,
+    tenantId: ctx.tenantId,
+    activityId: ctx.activityId,
+    actorAddress: String(input?.requestedBy ?? ''),
     organizationId: input.organizationId,
     sessionId,
     agentKey,
@@ -131,6 +137,20 @@ async function runExtensionInvocation(input, ctx) {
     toolId,
   });
   if (!plan?.allowed) throw new Error(`extension_denied:${plan?.code ?? 'unknown'}`);
+
+  if (plan.kind === 'mcp' && plan.endpointUrl === DIGITALOCEAN_MCP_ENDPOINT) {
+    const actorAddress = String(input?.requestedBy ?? '').toLowerCase();
+    if (!actorAddress || actorAddress !== String(plan.requestedBy ?? '').toLowerCase()) {
+      throw new Error('digitalocean_actor_owner_mismatch');
+    }
+    ctx.log(`MCP digitalocean · ${toolId}`);
+    return await invokeDigitalOceanReadTool({
+      actorAddress,
+      oauthOwner: String(plan.requestedBy),
+      toolId,
+      args: input.args ?? {},
+    }, { getAuthorization: getDigitalOceanMcpAuthorization, connectMcp });
+  }
 
   // Monid: transporte HTTP fijo con clave de servidor y guardas de precio/input.
   if (plan.kind === 'api') {

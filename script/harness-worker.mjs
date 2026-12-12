@@ -21,6 +21,7 @@ import { hostname } from 'node:os';
 import { HARNESS_TYPES, isHarnessType } from '../convex/lib/harnessActivities.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
 import { ACTIVITY_ADAPTERS } from './harness-activity-adapters.mjs';
+import { DigitalOceanGatewayError } from '../src/lib/digitalOceanGatewayRuntime.ts';
 
 // Cargar .env.local desde la raíz del repo (Node >= 20.12 / 22+).
 try {
@@ -606,9 +607,10 @@ async function processOne(harness) {
   } catch (err) {
     const blocked = err instanceof AdapterBlockedError;
     const status = blocked ? 'blocked' : 'failed';
-    const message = sanitizeError(err);
+    const gatewayFailure = err instanceof DigitalOceanGatewayError ? err : null;
+    const message = gatewayFailure ? gatewayFailure.message : sanitizeError(err);
     try {
-      await finish(activity, status, undefined, message);
+      await finish(activity, status, gatewayFailure?.runResult, message);
     } catch (finishErr) {
       log(harness, `no se pudo cerrar la actividad: ${sanitizeError(finishErr)}`, activity.activityId);
     }

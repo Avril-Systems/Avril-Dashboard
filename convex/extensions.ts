@@ -2,11 +2,8 @@
  * Registro de capacidades, asignación por agente y autorización server-side (P2).
  *
  * Alcance deliberado de este bloque:
- * - Declara qué capacidades existen y quién puede usarlas.
- * - Decide si una invocación está autorizada.
- * - NO ejecuta nada: no hay llamadas externas, ni cola, ni escrituras de negocio.
- *
- * El ejecutor se conectará en un bloque posterior; aquí no se toca el worker.
+ * - Declara capacidades, autoriza, encola y resuelve invocaciones para el worker existente.
+ * - Revalida endpoint, herramienta, actor, organización y asignación antes de ejecutar.
  */
 
 import { mutation, query } from './_generated/server';
@@ -16,6 +13,8 @@ import { resolveExtensionExecutionLane, resolveExtensionHarnessType } from './li
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import {
   decideExtensionInvocation,
+  DIGITALOCEAN_ACTION_GATEWAY_ENDPOINT,
+  isDigitalOceanInvocationArgs,
   isSafeCredentialRef,
   isSafeAuthHeader,
   normalizeEndpoint,
@@ -508,6 +507,12 @@ export const enqueueExtensionInvocationServer = mutation({
         message: 'Las escrituras externas no están habilitadas en este bloque.',
       });
     }
+    if (
+      extension.type === 'mcp' && extension.endpointUrl === DIGITALOCEAN_ACTION_GATEWAY_ENDPOINT &&
+      !isDigitalOceanInvocationArgs(args.args ?? {})
+    ) {
+      throw new ConvexError({ code: 'digitalocean_args_not_allowed', message: 'La herramienta de lectura no acepta argumentos.' });
+    }
 
     const input = {
       extensionId: String(args.extensionId),
@@ -621,6 +626,9 @@ export const enqueueExtensionInvocationServer = mutation({
 export const resolveExtensionInvocationServer = query({
   args: {
     serverSecret: v.string(),
+    tenantId: v.string(),
+    activityId: v.string(),
+    actorAddress: v.string(),
     organizationId: v.id('organizations'),
     sessionId: v.id('orchestrationSessions'),
     agentKey: v.string(),
@@ -629,6 +637,26 @@ export const resolveExtensionInvocationServer = query({
   },
   handler: async (ctx, args) => {
     requireServerSecret(args.serverSecret);
+
+    const activity = await ctx.db.query('harnessActivities')
+      .withIndex('by_tenant_activity', (q) => q.eq('tenantId', args.tenantId).eq('activityId', args.activityId))
+      .first();
+    const queuedInput = activity?.input && typeof activity.input === 'object'
+      ? activity.input as Record<string, unknown>
+      : null;
+    if (
+      !activity || activity.activity !== 'extension_invoke' || activity.status !== 'running' || !queuedInput ||
+      queuedInput.organizationId !== String(args.organizationId) ||
+      queuedInput.sessionId !== String(args.sessionId) ||
+      queuedInput.agentKey !== args.agentKey ||
+      queuedInput.extensionId !== String(args.extensionId) ||
+      queuedInput.toolId !== args.toolId ||
+      typeof queuedInput.requestedBy !== 'string' ||
+      queuedInput.requestedBy.toLowerCase() !== args.actorAddress.toLowerCase()
+    ) {
+      return { allowed: false as const, code: 'activity_actor_mismatch' as const };
+    }
+    await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'operator');
 
     const session = await ctx.db.get(args.sessionId);
     const extension = await ctx.db.get(args.extensionId);
@@ -699,6 +727,7 @@ export const resolveExtensionInvocationServer = query({
       credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
       toolId: args.toolId,
       permission: decision.tool?.permission ?? 'read',
+      requestedBy: queuedInput.requestedBy.toLowerCase(),
     };
   },
 });

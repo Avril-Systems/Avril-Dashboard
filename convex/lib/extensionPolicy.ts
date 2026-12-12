@@ -21,6 +21,9 @@ export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
 
 /** Restricción de endpoints heredada de `sharedMcpToolExecutor` (S01). */
 export const ALLOWED_MCP_ENDPOINTS = ['https://api.you.com/mcp/free'] as const;
+export const DIGITALOCEAN_ACTION_GATEWAY_ENDPOINT =
+  'https://actions.do-ai.run/mcp/endpoint/00a14fb0-0fff-4511-8621-03b29e8f9748' as const;
+export const DIGITALOCEAN_READ_ONLY_TOOLS = ['firecrawl_get_parse_formats'] as const;
 
 /**
  * V1 P2: el endpoint ya no está limitado a una allowlist global. Cualquier
@@ -245,6 +248,18 @@ export function validateExtensionDefinition(input: {
     }
   }
 
+  if (input.type === 'mcp' && normalizeEndpoint(input.endpointUrl) === DIGITALOCEAN_ACTION_GATEWAY_ENDPOINT) {
+    for (const raw of input.tools as Array<Record<string, unknown>>) {
+      if (
+        !DIGITALOCEAN_READ_ONLY_TOOLS.includes(raw.name as (typeof DIGITALOCEAN_READ_ONLY_TOOLS)[number]) ||
+        raw.permission !== 'read' || raw.requiresHumanApproval !== false
+      ) {
+        errors.push('tools: DigitalOcean Action Gateway solo permite herramientas de lectura aprobadas explícitamente');
+        break;
+      }
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 
@@ -302,6 +317,13 @@ export function decideExtensionInvocation(input: {
   if (!assignment.allowedTools.includes(tool.name)) {
     return { allowed: false, code: 'tool_not_allowed', requiresProposal: false };
   }
+  if (
+    extension.type === 'mcp' && normalizeEndpoint(extension.endpointUrl) === DIGITALOCEAN_ACTION_GATEWAY_ENDPOINT &&
+    (!DIGITALOCEAN_READ_ONLY_TOOLS.includes(tool.name as (typeof DIGITALOCEAN_READ_ONLY_TOOLS)[number]) ||
+      tool.permission !== 'read' || tool.requiresHumanApproval)
+  ) {
+    return { allowed: false, code: 'tool_not_allowed', requiresProposal: false };
+  }
   if (extension.type === 'mcp' && !isAllowedEndpoint(extension.endpointUrl)) {
     return { allowed: false, code: 'endpoint_not_allowed', requiresProposal: false };
   }
@@ -314,4 +336,9 @@ export function decideExtensionInvocation(input: {
     };
   }
   return { allowed: true, code: 'allowed_read', requiresProposal: false, tool };
+}
+
+/** The first Gateway tool has a known zero-argument contract. */
+export function isDigitalOceanInvocationArgs(args: unknown): boolean {
+  return Boolean(args) && typeof args === 'object' && !Array.isArray(args) && Object.keys(args as object).length === 0;
 }

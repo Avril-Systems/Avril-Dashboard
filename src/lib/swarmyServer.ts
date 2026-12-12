@@ -327,6 +327,9 @@ export async function enqueueExtensionInvocation(input: {
 }
 
 export async function resolveExtensionInvocation(input: {
+  tenantId: string;
+  activityId: string;
+  actorAddress: string;
   organizationId: string;
   sessionId: string;
   agentKey: string;
@@ -337,6 +340,9 @@ export async function resolveExtensionInvocation(input: {
   const client = new ConvexHttpClient(c.url);
   return (await client.query(anyApi.extensions.resolveExtensionInvocationServer, {
     serverSecret: c.serverSecret,
+    tenantId: input.tenantId,
+    activityId: input.activityId,
+    actorAddress: input.actorAddress,
     organizationId: input.organizationId,
     sessionId: input.sessionId,
     agentKey: input.agentKey,
