@@ -1,6 +1,8 @@
-﻿# Cierre B2B y Extensions / Action Gateway
+# Cierre B2B y Extensions / Action Gateway
 
-Fecha: 2026-12-09. Matriz basada en documentación versionada, Runs ya observados y capturas compartidas. No se repitieron pruebas para preparar este cierre.
+Contrato y reproducción: [B2B_ACTION_GATEWAY_CONTRACT.md](./B2B_ACTION_GATEWAY_CONTRACT.md).
+
+Actualizado: 11 de diciembre de 2026. La evidencia operativa histórica se conserva con su fecha original.
 
 ## Entornos y referencias
 
@@ -8,24 +10,52 @@ Fecha: 2026-12-09. Matriz basada en documentación versionada, Runs ya observado
 - `account_qualification` y Extensions: deployment autorizado `next-ox-775`; tenant `AVRIL_STAGING_TENANT`; workspace `ws_staging_01`.
 - Las extensiones se cierran por separado en [`S01-EXTENSIONS-CLOSEOUT.md`](./S01-EXTENSIONS-CLOSEOUT.md).
 
-## Checklist de aceptación
+## Matriz final de criterios
 
-| Criterio | Estado | Evidencia / límite |
-|---|---|---|
-| README versionado: contrato, inputs, clasificación, adaptadores, dependencias y JSON/CSV | **PASS** | [`harness/original/b2b/README.md`](../harness/original/b2b/README.md) documenta el arnés original y su integración al Dashboard; [`SWARMY_ACTIVITIES.md`](./SWARMY_ACTIVITIES.md) documenta el worker y la cola. |
-| `b2b_intake_original`: fixture sintética, clasificación, faltantes y borradores no enviados | **PASS** | Dev documentado: `run_b2b_mwwsphi2_8gq3fe` (API), `run_b2b_mwwssmw0_ztma4q` (Dashboard); 10 solicitudes: 4 listas, 4 con datos faltantes, 1 fuera de alcance y 1 duplicada; `draftsNotSent: true`. El resultado también está descrito en [`ACTIVITY_RESULTS.md`](./ACTIVITY_RESULTS.md) y la actividad UI en [`HARNESS_AGENT_TOOLS.md`](./HARNESS_AGENT_TOOLS.md). |
-| `account_qualification`: target público, señales/razones y estado/resultados reales en Runs | **PASS** | Run `run_b2b_mxfhgmwf_ubtmzf` recuperado del deployment `next-ox-775`: Avril Systems, HTTP 200, accesible, score 2, fit bajo; razones registradas: canal de contacto o formulario y jerarquía H1 clara. Captura adicional: Run `run_b2b_mxgby3et_lnmj67`, actividad `act_mxgby3et_lnmj67`, real/completada, score 2/10. |
-| Target inválido para `account_qualification` | **PASS** | Evidencia compartida: HTTP 400 `BAD_INPUT`, rechazado antes de encolar; no crea Run. |
-| Gateway local de Extensions/MCP: inventario y contrato del Dashboard | **PASS — capa local documentada** | Se reutilizan `GET /api/orchestration/swarmy/extensions`, `POST /api/orchestration/swarmy/extensions/invoke`, Convex `listWorkspaceExtensions`/`authorizeExtensionInvocation`, persistencia `orchestratorEvents` y el cliente MCP común `src/lib/mcpClient.ts`; no se duplicó el transporte MCP. El catálogo define `inputSchema`, permiso `read`/`write` y `allowedTools` por agente. |
-| Conexión con un Action Gateway externo separado | **BLOQUEADO** | Esta rama no identifica endpoint, SDK ni contrato de un servicio Action Gateway independiente. Para conectarlo sin duplicarlo se necesita su URL/API documentada y el mecanismo autorizado de identidad; hasta entonces queda documentado el gateway local de Extensions, no una conexión externa. |
-| Identidad de operador | **PASS — operador reconocido** | `guardRequest` acepta sesión cuya wallet pertenece a `SWARMY_OPERATOR_WALLETS` o token de Dashboard configurado en servidor. Una sesión válida fuera del allowlist recibe 403; no se ejecutó esa prueba. |
-| OAuth y scopes delegados | **BLOQUEADO** | You.com Free se ejecutó con `credentialRef: NONE`; el flujo no valida OAuth ni scopes de usuario. Para cerrar: integrar un proveedor OAuth de prueba, contar con app/consentimiento de dev autorizado y documentar los scopes concedidos. No se declara OAuth funcional. |
-| Operación de lectura vía extensión | **PASS** | You.com `you_search`, evento real `tool.call.completed`, `isMock: false`, HTTP 200, 1843 ms y tres resultados en Soporte. Prospección también tuvo una llamada real HTTP 200, 1510 ms, pero `results: []`. La captura de Soporte no muestra su `runId`; el evento sí muestra herramienta, agente y salida. |
-| Rechazo de acceso sin sesión | **PASS** | GET de descubrimiento y POST `/invoke` sin sesión devolvieron HTTP 401. La consulta directa de actividades también dio 401 en PowerShell sin sesión; el resultado se verificó en la UI Runs. |
-| Rechazo de sesión autenticada sin permiso de operador | **PASS — guard demostrado** | La respuesta de diagnóstico confirma sesión válida y la ruta protegida devuelve `OPERATOR_REQUIRED`. El guard común asigna HTTP 403 cuando la sesión no pertenece al allowlist; GET Extensions y POST invoke usan ese mismo guard. La dirección de wallet se omite. |
-| Trello MCP (opcional) | **NO VERIFICADO — no bloquea** | La búsqueda local del código de esta rama no encontró una extensión Trello. No se consultó un gateway remoto ni se implementó MCP de Trello; por ello no se afirma que Trello esté disponible o ausente en otro gateway. |
+| Criterio | Estado | Evidencia | Reproducción / límite |
+|---|---|---|---|
+| README versionado: contrato, inputs, clasificación, adaptadores, dependencias y JSON/CSV | PASS | harness/original/b2b/README.md; SWARMY_ACTIVITIES.md. Contrato B2B enlazado arriba. | Ejecutar los comandos de “Arnés B2B: contrato y reproducción” en B2B_ACTION_GATEWAY_CONTRACT.md. |
+| b2b_intake_original: fixture sintética, clasificación, campos faltantes y borradores no enviados | PASS | Runs históricos: run_b2b_mwwsphi2_8gq3fe (API) y run_b2b_mwwssmw0_ztma4q (Dashboard); 10 solicitudes: 4 listas, 4 faltantes, 1 fuera de alcance y 1 duplicada; draftsNotSent=true. | Reproducir en modo reglas con fixture predeterminada; revisar JSON/CSV y enviado=false. |
+| account_qualification: Run real autorizado y rechazo de localhost | PASS | Run run_b2b_mxfhgmwf_ubtmzf, HTTP 200, accesible, score 2/fit bajo; adicional run_b2b_mxgby3et_lnmj67, score 2/10. localhost respondió HTTP 400 BAD_INPUT antes de encolar. | Usar target público autorizado; localhost solo para verificar rechazo previo a GET. |
+| Inventario y contrato del Gateway y extensiones | PASS — documentado | Contrato de siete puntos en B2B_ACTION_GATEWAY_CONTRACT.md; se distingue el cliente MCP de esta rama del runtime Extensions en feat/swarmy-s01. | Revisar el contrato. Este PASS es documental, no acredita merge ni despliegue integrado. |
+| Diseño OAuth de proveedores | NO VERIFICABLE | Diseño y runbook local; no se completó consentimiento ni se validaron scopes en staging. | Sin prueba autenticada en staging no se eleva a PASS. |
+| Extensions: descubrimiento, operador, you_search real y rechazos de sesión | PASS con límites | You.com you_search real HTTP 200 y evento en Runs; sin sesión HTTP 401; sesión sin permiso produjo OPERATOR_REQUIRED. | Ver S01-EXTENSIONS-CLOSEOUT.md. El 403 directo en GET /extensions no se capturó. Prospección devolvió results vacío. |
+| Trello: adaptador de solo lectura en modo legacy | PASS — evidencia reportada | evidence/trello-live-check-2026-12-11.txt: tableros 1, listas 4, tarjetas 6; tres GET HTTP 200. | La evidencia fue aportada por la usuaria. invalid_id, no_token y write_block se rechazaron localmente sin red; no demuestran 401/403 reales. |
+| OAuth 2.0 Trello y proveedor/conexión nativa del Action Gateway | NO VERIFICABLE | La evidencia Trello es legacy y local al adaptador; no informa disponibilidad ni conexión del Gateway. | Requiere confirmación administrativa y una prueba autorizada de OAuth/Gateway. |
+| Invocación directa de lectura desde Codex por DigitalOcean Action Gateway | PASS — solo Codex | firecrawl_get_parse_formats, action_invoke con {}, succeeded; 25 formatos, 25 disponibles, 0 errores. Evidencia detallada abajo. | No prueba integración del runtime Dashboard/Swarmy ni rechazo por identidad sin permisos. |
+
+## Bloqueos de DigitalOcean OAuth y staging
+
+| Área | Intentado | Evidencia | Causa | Requisito exacto | Estado |
+|---|---|---|---|---|---|
+| OAuth / Dynamic Client Registration | Diseño Authorization Code + PKCE; no se envió registro ni consentimiento. | Client ID previo y token de gestión no localizados; registro remoto indeterminado; ver DIGITALOCEAN_ACTION_GATEWAY_STAGING_RUNBOOK.md. | No se puede descartar un cliente anterior y faltan configuración y consentimiento autorizados. | Administrador confirma si ya existe un cliente; si no, autoriza su registro y configura Client ID y callback HTTPS exacto en el proyecto Preview Avril existente. | BLOQUEADO |
+| Vercel Preview | Se identificó el Preview Avril esperado; el acceso/configuración remota no se verificó en esta entrega. | Runbook marca hostname/configuración OAuth remota por verificar. | No se ha confirmado permiso efectivo del proyecto Avril ni callback publicado. | Ingeniero verifica acceso al proyecto Avril existente, hostname/callback HTTPS y variables Preview; no usar el proyecto personal independiente. | BLOQUEADO |
+| Convex staging next-ox-775 | Preparación local; no se ejecutó deploy ni consulta remota. | El runbook enumera funciones, tablas, índices y configuración server-side pendientes de confirmar. | No está demostrado que el deployment contenga el contrato OAuth requerido. | Autorización exacta para el deployment y verificación del schema/funciones antes de aplicar una actualización selectiva. | BLOQUEADO |
+| Action Gateway externo en Dashboard/Swarmy | Hubo prueba directa Codex → Gateway → Firecrawl, no llamada desde Swarmy. | No hay Run de Swarmy ni prueba negativa de identidad contra el runtime integrado. | OAuth y conexión desplegada del runtime no están verificadas. | Después de resolver Vercel, Convex y OAuth, ejecutar una lectura allowlisted desde Swarmy y rechazo negativo autorizado; guardar evidencia saneada del Run. | BLOQUEADO |
+
+## Retención de estados OAuth (pendiente de Convex staging)
+
+La ruta callback rechaza localmente un state expirado antes de invocar su consumo en Convex; por eso, los states abandonados o expirados pueden conservar su hash y metadatos en `digitalOceanOAuthStates`. No se ejecuta limpieza remota ni se ha desplegado una función para hacerlo.
+
+Diseño de limpieza: agregar un índice Convex por `expiresAt` y una mutation interna acotada que consulte y elimine únicamente filas con `expiresAt <= now`, con límite fijo por lote. Debe ser invocable solo por una tarea interna autorizada después de desplegar schema y código; no debe tocar filas todavía válidas ni recibir IDs de filas del navegador. Antes de habilitarla se requiere validar generación local de Convex, probar lotes con fixtures expirados y vigentes y desplegar en staging. Hasta entonces, la retención de filas expiradas queda **BLOQUEADA**; no se agregaron crons ni mutations.
+
+Las rutas OAuth establecen `Cache-Control: no-store` y `Referrer-Policy: no-referrer`, incluidas respuestas tempranas. El authorization code llega en el query string estándar del callback; el código de aplicación no lo registra, pero la redacción de URLs en access logs, proxy y APM depende de la configuración del hosting y sigue por verificar en staging.
 
 ## Comportamiento y seguridad
+
+### Evidencia de DigitalOcean Action Gateway desde Codex
+
+- Fecha: 2026-12-09.
+- Cliente MCP: Codex CLI. Gateway: DigitalOcean Action Gateway.
+- Endpoint: `https://actions.do-ai.run/mcp/endpoint/00a14fb0-0fff-4511-8621-03b29e8f9748`.
+- Actor ID: `Avrilsy`. Proveedor: Firecrawl.
+- Herramienta: `firecrawl_get_parse_formats` (Get Parse Formats).
+- Operación: `action_invoke`; argumentos: `{}`.
+- Resultado: `succeeded`; `success_count: 1`; `error_count: 0`.
+- Formatos devueltos: 25; disponibilidad: 25 de 25 con `available: true`.
+- Credencial Firecrawl: aceptada. Aprobación manual: no solicitada. HTTP: no informado.
+- El Gateway devolvió correctamente los formatos de parser. Esto demuestra una invocación real de solo lectura desde Codex a través del Action Gateway y que Firecrawl respondió correctamente.
+- Esta evidencia no demuestra integración del Gateway con el runtime del Dashboard/Swarmy, rechazo de acceso de un usuario sin permisos ni un flujo OAuth de otro proveedor. Estos criterios siguen pendientes y no se elevan a PASS por esta prueba.
 
 - Descubrimiento GET: consulta el catálogo del tenant/workspace desde Convex; no muta registros.
 - Invocación: primero consulta autorización (extensión asignada/habilitada, agente y herramienta permitida); herramientas `write` o `requiresHumanApproval` requieren `humanApproved: true`.
@@ -40,8 +70,8 @@ Fecha: 2026-12-09. Matriz basada en documentación versionada, Runs ya observado
 3. Extensions: con operador autorizado, `GET /api/orchestration/swarmy/extensions?agentKey=<agentKey>` descubre catálogo. La invocación se realiza por `POST /api/orchestration/swarmy/extensions/invoke`; requiere extensión asignada y habilitada. Una ejecución vuelve a llamar al proveedor y escribe el evento de auditoría, así que no repetirla solo para obtener el `runId` faltante.
 4. Rechazo probado sin sesión: repetir GET o POST sin sesión produce 401. El 403 pendiente exige una sesión real autenticada no autorizada; no se sustituye por 401.
 
-## Estado de entrega
+## Diferencia entre ramas y estado de entrega
 
-Los criterios B2B tienen evidencia PASS enlazada a los Runs y a los documentos versionados. Extensions demuestra descubrimiento, operador, invocación real de lectura y rechazo sin sesión. OAuth delegado y la conexión a un Action Gateway externo quedan BLOQUEADOS por falta de proveedor/contrato autorizado; el rechazo de operador quedó demostrado por `OPERATOR_REQUIRED` y el guard compartido de Extensions. El opcional Trello queda sin verificar. El cierre no presenta los bloqueos como funcionalidades.
+Al 9 de diciembre se reportó una diferencia de 170 commits respecto a main; la capa de Extensions es distinta y el merge no está probado. No se incorporó main.
 
-Contrato y reproducción: [B2B y Extensions](./B2B_ACTION_GATEWAY_CONTRACT.md).
+El código OAuth DigitalOcean y el adaptador/script Trello continúan como cambios locales sin commit en el checkout de origen; no se copiaron a feat/s01-mcp ni se publicaron/desplegaron. Este paquete entrega solo documentación. Los estados pendientes permanecen BLOQUEADO o NO VERIFICABLE; el cierre documental no los convierte en capacidad funcional.

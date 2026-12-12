@@ -11,8 +11,6 @@ Fecha del cierre documental: 2026-12-09.
 
 ## Resultados demostrados
 
-El código de S01 Extensions vive en feat/swarmy-s01; esta rama (feat/s01-mcp) contiene la documentación de cierre.
-
 | Criterio | Estado | Evidencia registrada |
 |---|---|---|
 | Descubrimiento de Extensions | **PASS** | El GET de descubrimiento respondió correctamente en Soporte, B2B, Prospección y Marketing. |

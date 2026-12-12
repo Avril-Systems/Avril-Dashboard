@@ -1,0 +1,18 @@
+Trello live check — evidencia
+Fecha: 11 de diciembre de 2026
+Modo: legacy
+Cuenta: cuenta de pruebas autorizada, con tablero y datos sintéticos
+Comando usado: node script/trello-live-check.mjs
+Origen de la salida: evidencia entregada por la usuaria; no se repitió en esta tarea.
+
+Salida literal:
+MODE legacy
+PASS boards HTTP=200 count=1
+PASS board_lists HTTP=200 count=4
+PASS list_cards HTTP=200 count=6
+PASS invalid_id HTTP=n/a count=0
+PASS no_token HTTP=n/a count=0
+PASS write_block HTTP=n/a count=0
+SUMMARY PASS GET_COUNT=3
+
+Aclaración: invalid_id, no_token y write_block fueron rechazos controlados localmente y no hicieron llamadas de red. Por ello, estos casos NO demuestran un HTTP 401/403 real de Trello.
