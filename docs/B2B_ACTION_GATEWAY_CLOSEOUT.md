@@ -2,7 +2,7 @@
 
 Contrato y reproducción: [B2B_ACTION_GATEWAY_CONTRACT.md](./B2B_ACTION_GATEWAY_CONTRACT.md).
 
-Actualizado: 11 de diciembre de 2026. La evidencia operativa histórica se conserva con su fecha original.
+Estado al 11 de diciembre de 2026: [esta matriz final](./B2B_ACTION_GATEWAY_CLOSEOUT.md#matriz-final-de-criterios) es la fuente única del estado; la evidencia histórica conserva su fecha original.
 
 ## Entornos y referencias
 
@@ -14,15 +14,17 @@ Actualizado: 11 de diciembre de 2026. La evidencia operativa histórica se conse
 
 | Criterio | Estado | Evidencia | Reproducción / límite |
 |---|---|---|---|
-| README versionado: contrato, inputs, clasificación, adaptadores, dependencias y JSON/CSV | PASS | harness/original/b2b/README.md; SWARMY_ACTIVITIES.md. Contrato B2B enlazado arriba. | Ejecutar los comandos de “Arnés B2B: contrato y reproducción” en B2B_ACTION_GATEWAY_CONTRACT.md. |
-| b2b_intake_original: fixture sintética, clasificación, campos faltantes y borradores no enviados | PASS | Runs históricos: run_b2b_mwwsphi2_8gq3fe (API) y run_b2b_mwwssmw0_ztma4q (Dashboard); 10 solicitudes: 4 listas, 4 faltantes, 1 fuera de alcance y 1 duplicada; draftsNotSent=true. | Reproducir en modo reglas con fixture predeterminada; revisar JSON/CSV y enviado=false. |
-| account_qualification: Run real autorizado y rechazo de localhost | PASS | Run run_b2b_mxfhgmwf_ubtmzf, HTTP 200, accesible, score 2/fit bajo; adicional run_b2b_mxgby3et_lnmj67, score 2/10. localhost respondió HTTP 400 BAD_INPUT antes de encolar. | Usar target público autorizado; localhost solo para verificar rechazo previo a GET. |
-| Inventario y contrato del Gateway y extensiones | PASS — documentado | Contrato de siete puntos en B2B_ACTION_GATEWAY_CONTRACT.md; se distingue el cliente MCP de esta rama del runtime Extensions en feat/swarmy-s01. | Revisar el contrato. Este PASS es documental, no acredita merge ni despliegue integrado. |
-| Diseño OAuth de proveedores | NO VERIFICABLE | Diseño y runbook local; no se completó consentimiento ni se validaron scopes en staging. | Sin prueba autenticada en staging no se eleva a PASS. |
-| Extensions: descubrimiento, operador, you_search real y rechazos de sesión | PASS con límites | You.com you_search real HTTP 200 y evento en Runs; sin sesión HTTP 401; sesión sin permiso produjo OPERATOR_REQUIRED. | Ver S01-EXTENSIONS-CLOSEOUT.md. El 403 directo en GET /extensions no se capturó. Prospección devolvió results vacío. |
-| Trello: adaptador de solo lectura en modo legacy | PASS — evidencia reportada | evidence/trello-live-check-2026-12-11.txt: tableros 1, listas 4, tarjetas 6; tres GET HTTP 200. | La evidencia fue aportada por la usuaria. invalid_id, no_token y write_block se rechazaron localmente sin red; no demuestran 401/403 reales. |
+| README versionado: contrato, inputs, clasificación, adaptadores, dependencias y JSON/CSV | PASS documental | harness/original/b2b/README.md y SWARMY_ACTIVITIES.md. Contrato e índice en README.md. | Seguir los comandos del contrato B2B enlazado en el README. |
+| b2b_intake_original: fixture sintética, clasificación, campos faltantes y borradores no enviados | PASS real — datos sintéticos | Runs run_b2b_mwwsphi2_8gq3fe (API) y run_b2b_mwwssmw0_ztma4q (Dashboard); 10 solicitudes: 4 listas, 4 faltantes, 1 fuera de alcance y 1 duplicada; draftsNotSent=true; 24 pruebas Python PASS. | Modo reglas con fixture predeterminada; revisar JSON/CSV y enviado=false. |
+| account_qualification: Run real autorizado y rechazo de localhost | PASS real | Run run_b2b_mxgby3et_lnmj67: completed, isMock=false, HTTP 200, score 2/10. El target localhost respondió HTTP 400 BAD_INPUT antes de encolar. | Usar target público autorizado; localhost solo para comprobar el rechazo previo a GET. |
+| Inventario y contrato del Gateway y extensiones | PASS documental | Contrato de siete puntos en B2B_ACTION_GATEWAY_CONTRACT.md; esta rama y feat/swarmy-s01 tienen capas distintas. | Revisar el contrato. No demuestra merge ni ejecución integrada. |
+| Diseño OAuth de proveedores | NO VERIFICABLE | Diseño y runbook locales; no hubo consentimiento ni validación de scopes en staging. | No elevar a PASS sin prueba autenticada en staging. |
+| Extensions: descubrimiento, operador, you_search real y rechazos de sesión | PASS real con límites | Descubrimiento en Soporte, B2B, Prospección y Marketing; operador autorizado; you_search HTTP 200 con 3 resultados en Soporte y results vacío en Prospección; 401 sin sesión; OPERATOR_REQUIRED con sesión sin permiso. | Ver S01-EXTENSIONS-CLOSEOUT.md. El 403 directo en GET /extensions no se capturó. |
+| Trello: adaptador de solo lectura en modo legacy | PASS real reportado + PASS controlado localmente | Salida de cuenta de pruebas en evidence/trello-live-check-2026-12-11.txt: tableros 1, listas 4, tarjetas 6; tres GET HTTP 200. | invalid_id, no_token y write_block fueron bloqueos locales sin red; no demuestran 401/403 reales. OAuth 2.0 y disponibilidad nativa del Gateway: NO VERIFICABLE. |
 | OAuth 2.0 Trello y proveedor/conexión nativa del Action Gateway | NO VERIFICABLE | La evidencia Trello es legacy y local al adaptador; no informa disponibilidad ni conexión del Gateway. | Requiere confirmación administrativa y una prueba autorizada de OAuth/Gateway. |
-| Invocación directa de lectura desde Codex por DigitalOcean Action Gateway | PASS — solo Codex | firecrawl_get_parse_formats, action_invoke con {}, succeeded; 25 formatos, 25 disponibles, 0 errores. Evidencia detallada abajo. | No prueba integración del runtime Dashboard/Swarmy ni rechazo por identidad sin permisos. |
+| Invocación directa de lectura desde Codex por DigitalOcean Action Gateway | PASS real — solo Codex | firecrawl_get_parse_formats, action_invoke con {}, succeeded; 25 formatos y 25 disponibles. Evidencia detallada abajo. | No demuestra integración con Swarmy ni rechazo de identidad sin permisos. |
+
+| Vinculación del evento de Soporte a Runs | PENDIENTE | El evento/captura de Soporte con 3 resultados no muestra su runId. | Asociar el evento real a su Run sin repetir la llamada externa. |
 
 ## Bloqueos de DigitalOcean OAuth y staging
 
@@ -68,7 +70,22 @@ Las rutas OAuth establecen `Cache-Control: no-store` y `Referrer-Policy: no-refe
 1. B2B local: ejecutar los dos comandos del README desde `harness/original/b2b`; inspeccionar `crm/leads.json` y `crm/leads.csv`, incluyendo estados, `faltantes`, `preguntas`, `borrador_respuesta` y `enviado: false`.
 2. B2B Dashboard: usar la actividad original desde `/agents/swarmy`, dejar solicitudes/sector vacíos y elegir `reglas`; revisar estado y resultado en Runs. La asignación y el worker escriben en el entorno dev.
 3. Extensions: con operador autorizado, `GET /api/orchestration/swarmy/extensions?agentKey=<agentKey>` descubre catálogo. La invocación se realiza por `POST /api/orchestration/swarmy/extensions/invoke`; requiere extensión asignada y habilitada. Una ejecución vuelve a llamar al proveedor y escribe el evento de auditoría, así que no repetirla solo para obtener el `runId` faltante.
-4. Rechazo probado sin sesión: repetir GET o POST sin sesión produce 401. El 403 pendiente exige una sesión real autenticada no autorizada; no se sustituye por 401.
+4. Rechazo probado sin sesión: GET o POST sin sesión produce HTTP 401. Una sesión autenticada sin permiso recibió OPERATOR_REQUIRED en el guard; el 403 directo en GET /extensions no se capturó.
+
+## Historial de trabajo
+
+Fechas tomadas de git log:
+
+- 44588c3 (2026-12-08): cierre inicial B2B y Action Gateway.
+- 65e52bc (2026-12-08): evidencia de la fixture sintética del arnés.
+- fd90fc4 (2026-12-08): validación de account_qualification y estado de Runs.
+- 2ea5a79 (2026-12-08): inventario de Extensions local.
+- d177db5 (2026-12-08): evidencia de ciclo de Extensions simulado, etiquetada como simulada.
+- 5410dcf (2026-12-09): cierre de aceptación B2B y Extensions.
+- 78694e9 (2026-12-11): paquete documental con matriz, contrato y notas de DigitalOcean/Trello.
+- Esta actualización consolida Runs reales, distingue datos sintéticos, pruebas locales y evidencia real, y centraliza el estado en esta matriz.
+
+Pendiente: OAuth/DCR y consentimiento DigitalOcean; acceso y variables del Preview Avril; verificación/despliegue autorizado de Convex next-ox-775; invocación integrada Action Gateway desde Swarmy; respuesta real Trello 401/403, OAuth 2.0 y disponibilidad nativa; y enlace del evento de Soporte a su runId. Los requisitos concretos están en las filas de esta matriz.
 
 ## Diferencia entre ramas y estado de entrega
 

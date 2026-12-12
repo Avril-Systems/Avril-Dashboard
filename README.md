@@ -46,12 +46,28 @@ This README summarizes what we shipped for the hackathon and lists **verifiable 
 
 ## Arnés B2B y Runs
 
-The original B2B harness is registered as `b2b_intake_original` and runs through the existing worker adapter in `script/harness-original-adapters.mjs`; its logic remains in `harness/original/b2b/`. The fixture and sector catalog are synthetic (`data/solicitudes.json`, `config/sector.json`). Inputs are an optional JSON array of up to 20 requests (`id`, `mensaje`, optional `remitente`), optional sector JSON, and `modo: reglas|modelo`. The rules mode has no model dependency; model mode requires an authorized `ANTHROPIC_API_KEY` and may incur external API usage.
+Estado al 11 dic 2026: la matriz de [B2B / Action Gateway](docs/B2B_ACTION_GATEWAY_CLOSEOUT.md#matriz-final-de-criterios) es la fuente única del estado de aceptación.
 
-The harness classifies category/service and lead status, identifies missing fields and follow-up questions, detects simple duplicates/urgency/price requests, and produces a response draft. Drafts are never sent. The adapter returns summary + full JSON items + CSV content; the original runner also writes `leads.json`/`leads.csv` in its output folder. The Dashboard worker persists the result in the activity and exposes its actual status/result in Runs. `account_qualification` is an additional activity: it performs read-only HTTP GETs to explicitly authorized public URLs, extracts technical/business signals and explains a 0–10 fit score. It rejects private/local destinations before fetching. See the closeout report for exact reproduction steps and verified vs blocked criteria.
+### b2b_intake_original
 
----
+La actividad usa el arnés original por medio de script/harness-original-adapters.mjs y una fixture sintética. La ejecución documentada procesó 10 solicitudes: 4 listas, 4 con campos faltantes, 1 fuera de alcance y 1 duplicada; draftsNotSent: true. Resultado: PASS real de ejecución con datos sintéticos. Las 24 pruebas Python del arnés terminaron PASS. No se enviaron comunicaciones.
 
+### account_qualification
+
+Hay un Run real completed, isMock: false, HTTP 200 y score 2/10. El target inválido localhost devuelve HTTP 400 antes de encolar. Ambos resultados y su reproducción están en la matriz vinculada.
+
+### Extensions
+
+Hay descubrimiento real en Soporte, B2B, Prospección y Marketing; operador reconocido; you_search real HTTP 200, con 3 resultados en Soporte y results vacío en Prospección; 401 sin sesión; y OPERATOR_REQUIRED para sesión sin permiso. La evidencia está en el [cierre de Extensions](docs/S01-EXTENSIONS-CLOSEOUT.md). El 403 directo en GET /extensions no se capturó. OAuth y el Action Gateway en el runtime Dashboard/Swarmy siguen bloqueados o no verificados según la matriz; la prueba desde Codex no acredita esa integración.
+
+### Índice de documentación
+
+- [Contrato B2B y de integración](docs/B2B_ACTION_GATEWAY_CONTRACT.md)
+- [Cierre B2B / Action Gateway y matriz final](docs/B2B_ACTION_GATEWAY_CLOSEOUT.md)
+- [Cierre de Extensions](docs/S01-EXTENSIONS-CLOSEOUT.md)
+- [Runbook DigitalOcean Action Gateway](docs/DIGITALOCEAN_ACTION_GATEWAY_STAGING_RUNBOOK.md)
+- [Trello de solo lectura](docs/TRELLO_ACTION_GATEWAY_READ_ONLY.md)
+- [Evidencia saneada](docs/evidence/)
 ## Stack
 
 - Next.js + TypeScript  
