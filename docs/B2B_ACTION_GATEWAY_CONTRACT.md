@@ -1,3 +1,4 @@
+Estado al 11 de diciembre de 2026: consultar la [matriz final B2B / Action Gateway](./B2B_ACTION_GATEWAY_CLOSEOUT.md#matriz-final-de-criterios), fuente única del estado.
 # Contrato B2B y Action Gateway
 
 Fecha: 11 de diciembre de 2026.

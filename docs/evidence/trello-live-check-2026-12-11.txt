@@ -1,3 +1,4 @@
+Matriz de aceptación y límites: ../B2B_ACTION_GATEWAY_CLOSEOUT.md#matriz-final-de-criterios
 Trello live check — evidencia
 Fecha: 11 de diciembre de 2026
 Modo: legacy

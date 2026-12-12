@@ -1,3 +1,4 @@
+Estado de aceptación al 11 de diciembre de 2026: [matriz final B2B / Action Gateway](./B2B_ACTION_GATEWAY_CLOSEOUT.md#matriz-final-de-criterios).
 # DigitalOcean Action Gateway — runbook de validación en staging
 
 Estado: **PREPARADO, NO EJECUTADO**. Fecha: 2026-12-11.
