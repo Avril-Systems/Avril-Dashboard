@@ -344,7 +344,36 @@ function RunDetail({ runId }: { runId: string }) {
 
 function SwarmyConsole() {
   const router = useRouter();
-  const runId = useSearchParams().get('runId')?.trim() || '';
+  const searchParams = useSearchParams();
+  const runId = searchParams.get('runId')?.trim() || '';
+  const [oauthStatus, setOauthStatus] = useState<'loading' | 'connected' | 'disconnected' | 'unavailable'>('loading');
+  const oauthResult = searchParams.get('digitalocean');
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/auth/digitalocean/status', {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: authHeaders(),
+    }).then(async (response) => {
+      const body = await response.json().catch(() => ({}));
+      if (!active) return;
+      setOauthStatus(response.ok && body?.ok === true
+        ? body.connected === true ? 'connected' : 'disconnected'
+        : 'unavailable');
+    }).catch(() => {
+      if (active) setOauthStatus('unavailable');
+    });
+    return () => { active = false; };
+  }, [oauthResult]);
+
+  const oauthStatusLabel = oauthStatus === 'connected'
+    ? 'Conexión OAuth cifrada disponible para tu sesión de operador.'
+    : oauthStatus === 'disconnected'
+      ? 'No hay una conexión OAuth para tu sesión de operador.'
+      : oauthStatus === 'loading'
+        ? 'Consultando conexión…'
+        : 'Estado no disponible para esta sesión.';
 
   return (
     <div className="space-y-4 font-sans">
@@ -356,6 +385,18 @@ function SwarmyConsole() {
           Los eventos MOCK se marcan siempre; un estado solo cambia cuando el backend lo confirma.
         </p>
       </div>
+      <GlassPanel className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div>
+          <p className="text-sm font-medium">DigitalOcean Action Gateway</p>
+          <p className="text-xs text-muted-foreground">{oauthStatusLabel}</p>
+        </div>
+        <a
+          href="/api/auth/digitalocean/start"
+          className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+        >
+          Conectar cuenta del operador
+        </a>
+      </GlassPanel>
       <ActivityAssignPanel onAssigned={(runId) => router.push(`/agents/swarmy?runId=${encodeURIComponent(runId)}`)} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         <RunsList activeRunId={runId} onSelect={(id) => router.push(`/agents/swarmy?runId=${encodeURIComponent(id)}`)} />
