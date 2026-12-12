@@ -1322,4 +1322,28 @@ export default defineSchema({
   })
     .index('by_org_profile_version', ['organizationId', 'profileId', 'version'])
     .index('by_org', ['organizationId']),
+
+  // OAuth credentials are encrypted before they reach Convex; plaintext tokens never belong here.
+  digitalOceanOAuthTokens: defineTable({
+    owner: v.string(),
+    endpoint: v.literal('https://actions.do-ai.run/mcp/endpoint/00a14fb0-0fff-4511-8621-03b29e8f9748'),
+    scope: v.literal('read'),
+    expiresAt: v.number(),
+    encryptedVersion: v.literal(1),
+    iv: v.string(),
+    tag: v.string(),
+    ciphertext: v.string(),
+    refreshLockId: v.optional(v.string()),
+    refreshLockExpiresAt: v.optional(v.number()),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  }).index('by_owner_endpoint', ['owner', 'endpoint']),
+
+  // One-use OAuth states are stored as hashes and consumed atomically.
+  digitalOceanOAuthStates: defineTable({
+    owner: v.string(),
+    stateHash: v.string(),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  }).index('by_state_hash', ['stateHash']),
 });
