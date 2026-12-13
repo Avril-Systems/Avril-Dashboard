@@ -699,6 +699,27 @@ export async function createAgentToolProposal(args: {
   });
 }
 
+export async function createExtensionProposalFromQuote(args: {
+  chatId: string;
+  agentKey: string;
+  quoteActivityId: string;
+}): Promise<{
+  proposalId: string;
+  expiresAt: number;
+  args: Record<string, unknown>;
+  summary: string;
+  estimatedCostUsd: number;
+}> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('serverAgentChats:createExtensionProposalFromQuoteServer', {
+    chatId: args.chatId,
+    agentKey: args.agentKey,
+    quoteActivityId: args.quoteActivityId,
+    serverSecret,
+  });
+}
+
 export async function claimAgentToolProposal(args: {
   proposalId: string;
   sessionId: string;

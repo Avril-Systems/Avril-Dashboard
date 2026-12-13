@@ -1291,6 +1291,134 @@ export const listAgentCapabilitiesServer = query({
 });
 
 /**
+ * Construye la propuesta de escritura desde una cotización completada.
+ *
+ * El modelo solo aporta `quoteActivityId`: la operación y sus args se recuperan
+ * del input server-side de la actividad de cotización. Así no puede cambiar
+ * formato, aspect ratio ni ningún otro parámetro después de cotizar.
+ */
+export async function buildExtensionProposalFromQuote(
+  ctx: any,
+  input: {
+    organizationId: string;
+    sessionId: string;
+    agentKey: string;
+    quoteActivityId: string;
+  },
+) {
+  const quoteActivityId = String(input.quoteActivityId || '').trim();
+  if (!quoteActivityId) {
+    throw new ConvexError({ code: 'quote_required', message: 'Falta quoteActivityId.' });
+  }
+  const quoteRow = await ctx.db
+    .query('harnessActivities')
+    .withIndex('by_activity', (q: any) => q.eq('activityId', quoteActivityId))
+    .first();
+  if (!quoteRow || quoteRow.activity !== 'extension_invoke') {
+    throw new ConvexError({ code: 'quote_not_found', message: 'La cotización no existe.' });
+  }
+  if (quoteRow.status !== 'completed') {
+    throw new ConvexError({ code: 'quote_not_ready', message: 'La cotización aún no está completada.' });
+  }
+  const quoteInput = (quoteRow.input ?? {}) as Record<string, unknown>;
+  if (
+    String(quoteInput.organizationId ?? '') !== String(input.organizationId) ||
+    String(quoteInput.sessionId ?? '') !== String(input.sessionId) ||
+    String(quoteInput.agentKey ?? '') !== input.agentKey
+  ) {
+    throw new ConvexError({
+      code: 'quote_scope_mismatch',
+      message: 'La cotización pertenece a otra organización, sesión o agente.',
+    });
+  }
+  const targetToolId = String(quoteInput.quoteForToolId ?? '');
+  const canonical = String(quoteInput.quoteForArgsCanonical ?? '');
+  const extensionId = String(quoteInput.extensionId ?? '');
+  if (!targetToolId || !canonical || !extensionId) {
+    throw new ConvexError({
+      code: 'quote_operation_invalid',
+      message: 'La cotización no está vinculada a una operación.',
+    });
+  }
+  let args: unknown;
+  try {
+    args = JSON.parse(canonical);
+  } catch {
+    throw new ConvexError({ code: 'quote_operation_invalid', message: 'Los args cotizados no son JSON válido.' });
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    throw new ConvexError({ code: 'quote_operation_invalid', message: 'Los args cotizados deben ser un objeto.' });
+  }
+
+  const extension = await ctx.db.get(extensionId as any);
+  if (!extension || String(extension.organizationId) !== String(input.organizationId)) {
+    throw new ConvexError({ code: 'quote_extension_missing', message: 'La capacidad de la cotización no existe.' });
+  }
+  if (!extension.enabled) {
+    throw new ConvexError({ code: 'extension_disabled', message: 'La capacidad está deshabilitada.' });
+  }
+  const assignment = await ctx.db
+    .query('agentExtensionAssignments')
+    .withIndex('by_scope_extension', (q: any) =>
+      q
+        .eq('sessionId', input.sessionId as any)
+        .eq('agentKey', input.agentKey)
+        .eq('extensionId', extension._id),
+    )
+    .first();
+  if (
+    !assignment ||
+    String(assignment.organizationId) !== String(input.organizationId) ||
+    !assignment.enabled
+  ) {
+    throw new ConvexError({
+      code: 'not_assigned',
+      message: 'La capacidad no está asignada o habilitada para este agente.',
+    });
+  }
+  if (!assignment.allowedTools.includes(targetToolId)) {
+    throw new ConvexError({ code: 'tool_not_allowed', message: 'La tool no está permitida para este agente.' });
+  }
+  const targetTool = (extension.tools ?? []).find((tool: any) => tool.name === targetToolId);
+  if (!targetTool || targetTool.cost !== 'metered' || targetTool.permission !== 'write') {
+    throw new ConvexError({
+      code: 'quote_operation_invalid',
+      message: 'La cotización no corresponde a una operación metered de escritura.',
+    });
+  }
+  if (String(targetTool.quoteToolId ?? '') !== String(quoteInput.toolId ?? '')) {
+    throw new ConvexError({
+      code: 'quote_tool_mismatch',
+      message: 'La cotización no fue emitida por la herramienta declarada.',
+    });
+  }
+  const expectedQuoteArgs = pickQuoteArgs(args, targetTool.quoteArgKeys);
+  const quotedProjection = pickQuoteArgs(quoteInput.args ?? {}, targetTool.quoteArgKeys);
+  if (canonicalJson(quotedProjection) !== canonicalJson(expectedQuoteArgs)) {
+    throw new ConvexError({
+      code: 'quote_args_mismatch',
+      message: 'Los argumentos cotizados no coinciden con la operación.',
+    });
+  }
+  const quote = extractCostQuote(quoteRow.result);
+  if (!quote) {
+    throw new ConvexError({ code: 'quote_invalid', message: 'La cotización no expone un monto USD válido.' });
+  }
+  if (quoteExpiresAt(quote, quoteRow.finishedAt) <= Date.now()) {
+    throw new ConvexError({ code: 'quote_expired', message: 'La cotización expiró.' });
+  }
+  return {
+    extensionId: String(extension._id),
+    extensionKey: extension.key as string,
+    extensionName: extension.name as string,
+    toolId: targetToolId,
+    args,
+    quoteActivityId,
+    estimatedCostUsd: quote.amountUsd,
+  };
+}
+
+/**
  * Lectura server-only del ledger diario de una capacidad con costo (G4).
  * No devuelve datos de otras organizaciones.
  */

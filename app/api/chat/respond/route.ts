@@ -2,10 +2,12 @@ import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, rejectLargePayload, requireDashboardToken } from '@/src/lib/apiSecurity';
 import { orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
 import { readSession } from '@/src/lib/sessionAuth';
+import { convexErrorMessage } from '@/src/lib/convexErrorMessage';
 import {
   cancelAgentToolProposal,
   claimAgentToolProposal,
   createAgentToolProposal,
+  createExtensionProposalFromQuote,
   finishAgentToolProposal,
   getAgentChat,
   getDefaultOrganizationId,
@@ -3657,25 +3659,56 @@ export async function POST(req: Request): Promise<NextResponse> {
           break;
         }
 
-        const proposalArgs =
-          harnessScope && call.tool === 'assign_activity'
-            ? { ...call.args, harnessType: harnessScope }
-            : call.args;
-        const summary = describeToolProposal({ tool: call.tool, args: proposalArgs });
+        let proposalArgs: Record<string, unknown>;
+        let summary: string;
         let createdProposal: { proposalId: string; expiresAt: number };
-        try {
-          createdProposal = await createAgentToolProposal({
-            chatId,
-            agentKey: agentAuthorId ?? '',
-            tool: call.tool,
-            args: proposalArgs,
-            summary,
-          });
-        } catch (err) {
-          return errorResponse(502, 'CONVEX_ERROR', 'No se pudo persistir la propuesta.', {
-            retryable: true,
-            details: err instanceof Error ? err.message : String(err),
-          });
+
+        if (call.tool === 'propose_extension_action') {
+          // El modelo NO reconstruye la operación: solo aporta quoteActivityId.
+          // El servidor recupera los args exactos que se cotizaron y crea la
+          // propuesta; si el usuario cambia parámetros, debe cotizar de nuevo.
+          const quoteActivityId =
+            typeof call.args.quoteActivityId === 'string' ? call.args.quoteActivityId.trim() : '';
+          if (!quoteActivityId) {
+            agentFinalText =
+              'Falta la cotización: primero debes obtener una cotización con quote_extension_action. No propongas la operación con args inventados.';
+            turnStopReason = 'error';
+            break;
+          }
+          try {
+            const created = await createExtensionProposalFromQuote({
+              chatId,
+              agentKey: agentAuthorId ?? '',
+              quoteActivityId,
+            });
+            proposalArgs = created.args;
+            summary = created.summary;
+            createdProposal = { proposalId: created.proposalId, expiresAt: created.expiresAt };
+          } catch (err) {
+            agentFinalText = `No se pudo preparar la propuesta: ${convexErrorMessage(err)}. Vuelve a cotizar la operación.`;
+            turnStopReason = 'error';
+            break;
+          }
+        } else {
+          proposalArgs =
+            harnessScope && call.tool === 'assign_activity'
+              ? { ...call.args, harnessType: harnessScope }
+              : call.args;
+          summary = describeToolProposal({ tool: call.tool, args: proposalArgs });
+          try {
+            createdProposal = await createAgentToolProposal({
+              chatId,
+              agentKey: agentAuthorId ?? '',
+              tool: call.tool,
+              args: proposalArgs,
+              summary,
+            });
+          } catch (err) {
+            return errorResponse(502, 'CONVEX_ERROR', 'No se pudo persistir la propuesta.', {
+              retryable: true,
+              details: convexErrorMessage(err),
+            });
+          }
         }
 
         pendingProposal = {

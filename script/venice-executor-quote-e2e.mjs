@@ -65,7 +65,6 @@ if (SPAWN_WORKER) {
 }
 
 const { executeAgentTool } = await import('../src/modules/agents/executeAgentTool.ts');
-const { describeToolProposal } = await import('../src/modules/agents/toolProtocol.ts');
 
 const imageArgs = {
   prompt: 'Minimalist futuristic visualization of a network of AI agents',
@@ -97,27 +96,17 @@ try {
   assert.ok(Number(quoteData?.quote?.amountUsd) > 0, 'debe devolver un monto USD');
   console.log('PASS  cotización desde el ejecutor', `$${quoteData.quote.amountUsd} · ${quoteData.quoteActivityId}`);
 
-  const created = await client.mutation(anyApi.serverAgentChats.createAgentToolProposalServer, {
-    serverSecret: SECRET,
-    chatId,
-    agentKey: AGENT,
-    tool: 'propose_extension_action',
-    args: {
-      extensionKey: EXTENSION,
-      toolId: 'venice_generate_image',
-      args: imageArgs,
+  // El servidor reconstruye la operación desde la cotización; el script no
+  // envía args ni permite que un modelo los altere.
+  const created = await client.mutation(
+    anyApi.serverAgentChats.createExtensionProposalFromQuoteServer,
+    {
+      serverSecret: SECRET,
+      chatId,
+      agentKey: AGENT,
       quoteActivityId: quoteData.quoteActivityId,
     },
-    summary: describeToolProposal({
-      tool: 'propose_extension_action',
-      args: {
-        extensionKey: EXTENSION,
-        toolId: 'venice_generate_image',
-        args: imageArgs,
-        quoteActivityId: quoteData.quoteActivityId,
-      },
-    }),
-  });
+  );
   const claim = await client.mutation(anyApi.serverAgentChats.claimAgentToolProposalServer, {
     serverSecret: SECRET,
     proposalId: created.proposalId,
@@ -125,9 +114,11 @@ try {
     agentKey: AGENT,
   });
   assert.equal(claim.ok, true);
-  assert.equal(claim.proposal.args.quoteActivityId, quoteData.quoteActivityId);
   assert.equal(claim.proposal.tool, 'propose_extension_action');
-  console.log('PASS  propuesta lista para la tarjeta de aprobación', created.proposalId);
+  assert.equal(claim.proposal.args.quoteActivityId, quoteData.quoteActivityId);
+  assert.equal(claim.proposal.args.toolId, 'venice_generate_image');
+  assert.deepEqual(claim.proposal.args.args, imageArgs);
+  console.log('PASS  propuesta construida desde la cotización', created.proposalId);
 
   // No se confirma: se cierra la propuesta como fallida para no dejar basura.
   await client.mutation(anyApi.serverAgentChats.finishAgentToolProposalServer, {

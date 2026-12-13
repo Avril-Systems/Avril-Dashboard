@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 import { requireEntity } from './lib/authz';
 import { ensureWebFetchCapability } from './lib/onboarding';
 import { isHumanAgentChat, isRunChat } from './lib/chatScope';
+import { buildExtensionProposalFromQuote } from './extensions';
 
 /**
  * Conversaciones por agente (S01).
@@ -596,6 +597,79 @@ export const createAgentToolProposalServer = mutation({
     });
 
     return { proposalId, expiresAt };
+  },
+});
+
+/**
+ * G4/V2 — crea la propuesta de una operación cotizada.
+ *
+ * El modelo solo envía `quoteActivityId`. La operación y sus args se recuperan
+ * del input server-side de la cotización, de modo que no puede cambiar formato,
+ * aspect ratio, safe mode ni ningún otro parámetro después de cotizar.
+ */
+export const createExtensionProposalFromQuoteServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    chatId: v.id('chats'),
+    agentKey: v.string(),
+    quoteActivityId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    requireSafeKey(args.agentKey, 'agentKey');
+
+    const chat = requireEntity(await ctx.db.get(args.chatId), 'Chat');
+    if (chat.kind !== 'agent' || !chat.orchestrationSessionId) {
+      throw new Error('El chat no es una conversación de agente.');
+    }
+    const session = requireEntity(await ctx.db.get(chat.orchestrationSessionId), 'Orchestration session');
+    if (chat.organizationId && chat.organizationId !== session.organizationId) {
+      throw new Error('El chat no pertenece a la organización de la sesión.');
+    }
+    const agent = await ctx.db
+      .query('orchestrationAgents')
+      .withIndex('by_session_agentKey', (q) =>
+        q.eq('sessionId', chat.orchestrationSessionId as NonNullable<typeof chat.orchestrationSessionId>).eq('agentKey', args.agentKey),
+      )
+      .first();
+    if (!agent) throw new Error('Unknown agent for this session.');
+
+    const built = await buildExtensionProposalFromQuote(ctx, {
+      organizationId: String(session.organizationId),
+      sessionId: String(chat.orchestrationSessionId),
+      agentKey: args.agentKey,
+      quoteActivityId: args.quoteActivityId,
+    });
+
+    const now = Date.now();
+    const expiresAt = now + PROPOSAL_TTL_MS;
+    const proposalArgs = {
+      extensionKey: built.extensionKey,
+      toolId: built.toolId,
+      args: built.args,
+      quoteActivityId: built.quoteActivityId,
+    };
+    const summary =
+      `Ejecutar ${built.toolId} de ${built.extensionName} · cotización USD ${built.estimatedCostUsd.toFixed(4)}`.slice(0, 500);
+    const proposalId = await ctx.db.insert('agentToolProposals', {
+      chatId: args.chatId,
+      sessionId: session._id,
+      organizationId: session.organizationId,
+      agentKey: args.agentKey,
+      tool: 'propose_extension_action',
+      args: proposalArgs,
+      summary,
+      status: 'pending',
+      createdAt: new Date(now).toISOString(),
+      expiresAt,
+    });
+    return {
+      proposalId,
+      expiresAt,
+      args: proposalArgs,
+      summary,
+      estimatedCostUsd: built.estimatedCostUsd,
+    };
   },
 });
 

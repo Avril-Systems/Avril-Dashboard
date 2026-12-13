@@ -205,6 +205,21 @@ async function quote(targetToolId, targetArgs) {
   return { quoteActivityId: row.activityId, amount: payload.cost_quote.amountUsd, payload };
 }
 
+async function proposeFromQuote(quoteActivityId) {
+  const created = await client.mutation(
+    anyApi.serverAgentChats.createExtensionProposalFromQuoteServer,
+    { serverSecret: SECRET, chatId, agentKey: AGENT, quoteActivityId },
+  );
+  const claim = await client.mutation(anyApi.serverAgentChats.claimAgentToolProposalServer, {
+    serverSecret: SECRET,
+    proposalId: created.proposalId,
+    sessionId: SESSION,
+    agentKey: AGENT,
+  });
+  assert.equal(claim.ok, true);
+  return created.proposalId;
+}
+
 async function proposeAndClaim(toolId, args, quoteActivityId) {
   const created = await client.mutation(anyApi.serverAgentChats.createAgentToolProposalServer, {
     serverSecret: SECRET,
@@ -252,7 +267,7 @@ const imageArgs = {
 };
 const imageQuote = await quote('venice_generate_image', imageArgs);
 ok('cotización de imagen', `$${imageQuote.amount}`);
-const imageProposal = await proposeAndClaim('venice_generate_image', imageArgs, imageQuote.quoteActivityId);
+const imageProposal = await proposeFromQuote(imageQuote.quoteActivityId);
 const imageQueued = await enqueueWrite(
   'venice_generate_image',
   imageArgs,
@@ -329,7 +344,7 @@ const videoArgs = {
 };
 const videoQuote = await quote('venice_queue_video', videoArgs);
 ok('cotización de video', `$${videoQuote.amount}`);
-const videoProposal = await proposeAndClaim('venice_queue_video', videoArgs, videoQuote.quoteActivityId);
+const videoProposal = await proposeFromQuote(videoQuote.quoteActivityId);
 const videoQueued = await enqueueWrite(
   'venice_queue_video',
   videoArgs,

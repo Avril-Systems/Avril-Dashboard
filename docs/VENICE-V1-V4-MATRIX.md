@@ -28,6 +28,21 @@ modelo no puede sobrescribirlos. Una cotización de imagen queda vinculada a
 `venice_generate_image` y no autoriza `venice_queue_video`
 (`quote_operation_mismatch`). El e2e ya no inyecta `media_type` a mano.
 
+## Flujo de cotización y propuesta (2026-12-13b)
+
+El modelo ya **no reconstruye** la operación cotizada:
+
+1. `quote_extension_action` cotiza y guarda en la actividad el input exacto
+   (`quoteForArgsCanonical`) y la operación (`quoteForToolId`).
+2. `propose_extension_action` solo recibe `quoteActivityId`.
+3. `createExtensionProposalFromQuoteServer` valida cotización, capacidad,
+   asignación y args, y crea la propuesta con los args guardados.
+4. La tarjeta muestra la operación exacta. Si el usuario cambia parámetros,
+   debe cotizar de nuevo.
+5. El encolado G4 sigue validando cotización/args de forma estricta.
+6. Los errores de Convex se propagan con `code/message` (`convexErrorMessage`),
+   sin request IDs ni stack.
+
 ## Contrato operativo
 
 - **Cotización:** `venice_estimate_cost` devuelve `cost_quote`; el encolado metered exige `approvalProposalId` + `quoteActivityId`. La cotización se revalida (vigencia, args canónicos, tool/operación).

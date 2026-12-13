@@ -259,15 +259,13 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'propose_extension_action',
     kind: 'write',
     description:
-      'Propone ejecutar una tool de ESCRITURA de una capacidad asignada (p. ej. generar una imagen o encolar un video). Persiste una propuesta y NO ejecuta nada en este turno: el operador debe confirmarla. Usa `invoke_extension` solo para tools de lectura. Los argumentos deben coincidir exactamente con los aprobados.',
+      'Propone ejecutar la operación EXACTA que ya fue cotizada. Solo recibe `quoteActivityId`: el servidor recupera de la cotización la capacidad, la tool y los argumentos, y crea la tarjeta de aprobación. No envíes args ni cambies parámetros; si el usuario cambia algo, primero hay que cotizar de nuevo.',
     args: [
-      { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
-      { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool write permitida.' },
-      { name: 'args', type: 'object', description: 'Argumentos de la tool (sin secretos); se congelan en la aprobación.' },
       {
         name: 'quoteActivityId',
         type: 'string',
-        description: 'activityId de la cotización obtenida con quote_extension_action. Obligatorio si la tool tiene costo.',
+        required: true,
+        description: 'activityId devuelto por quote_extension_action; define la operación y sus args.',
       },
     ],
   },

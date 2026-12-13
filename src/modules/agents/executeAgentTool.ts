@@ -80,6 +80,7 @@ import type { HarnessActivityRow } from '@/src/lib/swarmyServer';
 import { normalizeHarnessIntentions } from './intentionArgs';
 import { activeAgentKeysFromAgents, activeHarnessKeysFromAgents, partitionHarnessIntentions } from './activeTeam.ts';
 import { activityStatusLabel, describeToolFailureForUser, sanitizeToolError } from './toolErrors.ts';
+import { convexErrorMessage } from '@/src/lib/convexErrorMessage';
 import { summarizeStrategyChange } from './intentionResults.ts';
 import { canEditSpecialistTask, isUnassignedTask } from './taskAccess';
 import { validateToolArgs, toolValidationMessage } from './toolSchema';
@@ -3047,8 +3048,7 @@ export async function executeConfirmedAgentTool(
     if (err instanceof HarnessInputError) {
       return { tool: call.tool, ok: false, error: `Input inválido: ${err.message}` };
     }
-    const message = err instanceof Error ? err.message : 'Error ejecutando la acción.';
-    return { tool: call.tool, ok: false, error: message.slice(0, 500) };
+    return { tool: call.tool, ok: false, error: convexErrorMessage(err) };
   }
 }
 
