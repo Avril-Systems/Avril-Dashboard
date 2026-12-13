@@ -947,6 +947,23 @@ export async function executeAgentTool(
           if (!extension.allowedTools.includes(toolId)) {
             return { tool: call.tool, ok: false, error: `La tool '${toolId}' no está permitida para '${extensionKey}'.` };
           }
+          const targetTool = (extension.tools ?? []).find((tool) => tool.name === toolId);
+          if (targetTool?.permission === 'write') {
+            return {
+              tool: call.tool,
+              ok: false,
+              error:
+                `La tool '${toolId}' de '${extensionKey}' es de escritura. ` +
+                'No la ejecutes con invoke_extension: propón la acción con propose_extension_action y espera la confirmación del operador.',
+            };
+          }
+          if (targetTool?.cost === 'metered') {
+            return {
+              tool: call.tool,
+              ok: false,
+              error: 'La operación tiene costo externo; la reserva de presupuesto (G4) aún no está implementada.',
+            };
+          }
           if ((extension.transport ?? 'http') === 'stdio') {
             const toolMeta = (extension.tools ?? []).find((tool) => tool.name === toolId);
             const argsError = validateArgsAgainstSchema({
@@ -1705,6 +1722,8 @@ export async function executeConfirmedAgentTool(
     organizationId?: string | null;
     actorRole?: string;
     actorAddress?: string;
+    /** Propuesta confirmada que autoriza una escritura de capacidad (G3). */
+    proposalId?: string;
   }
 ): Promise<AgentToolOutcome> {
   const def = getAgentTool(call.tool);
@@ -1724,6 +1743,59 @@ export async function executeConfirmedAgentTool(
 
   try {
     switch (call.tool) {
+      case 'propose_extension_action': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        if (!context.actorAddress) throw new Error('Falta la identidad del operador.');
+        if (!context.proposalId) throw new Error('Falta la aprobación confirmada para la escritura.');
+        const extensionKey = asString(call.args.extensionKey, 64);
+        const toolId = asString(call.args.toolId, 64);
+        if (!extensionKey || !toolId) throw new Error('Faltan extensionKey y toolId.');
+        const rows = await listSessionExtensions({
+          sessionId: context.sessionId,
+          agentKey: context.agentKey ?? 'agent',
+          actorAddress: context.actorAddress,
+          organizationId: context.organizationId,
+        });
+        const extension = rows.find((row) => row.key === extensionKey);
+        if (!extension) throw new Error(`La capacidad '${extensionKey}' no está asignada a este agente.`);
+        if (!extension.extensionEnabled || !extension.assignmentEnabled) {
+          throw new Error(`La capacidad '${extensionKey}' está deshabilitada.`);
+        }
+        if (!extension.allowedTools.includes(toolId)) {
+          throw new Error(`La tool '${toolId}' no está permitida para '${extensionKey}'.`);
+        }
+        const toolMeta = (extension.tools ?? []).find((tool) => tool.name === toolId);
+        if (!toolMeta) throw new Error(`La tool '${toolId}' no está registrada en '${extensionKey}'.`);
+        if (toolMeta.permission !== 'write') {
+          throw new Error(`La tool '${toolId}' es de lectura: usa invoke_extension, no requiere aprobación.`);
+        }
+        if (toolMeta.cost === 'metered') {
+          throw new Error(
+            'La operación tiene costo externo; la reserva de presupuesto (G4) aún no está implementada.',
+          );
+        }
+        const queued = await enqueueExtensionInvocation({
+          sessionId: context.sessionId,
+          agentKey: context.agentKey ?? 'agent',
+          extensionId: extension.extensionId,
+          toolId,
+          args: (call.args.args as Record<string, unknown>) ?? {},
+          actorAddress: context.actorAddress,
+          harnessType: context.harnessType ?? undefined,
+          approvalProposalId: context.proposalId,
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            ...queued,
+            extensionKey,
+            toolId,
+            status: queued.status,
+            note: 'Escritura autorizada y encolada por el worker. Este es el estado real, no el resultado final.',
+          },
+        };
+      }
       case 'consult_agent': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
         const agentKey = asString(call.args.agentKey, 80)?.toLowerCase();

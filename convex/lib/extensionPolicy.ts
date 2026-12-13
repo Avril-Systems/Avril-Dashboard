@@ -81,6 +81,8 @@ export type ExtensionTool = {
   requiresHumanApproval: boolean;
   /** Esquema de argumentos declarado al registrar (evita red/spawn por turno). */
   inputSchema?: unknown;
+  /** `metered` bloquea la ejecución hasta que G4 implemente la reserva. */
+  cost?: 'none' | 'metered';
 };
 
 export type ExtensionDefinition = {
@@ -337,6 +339,9 @@ export function validateExtensionDefinition(input: {
     }
     if (tool.permission === 'write' && tool.requiresHumanApproval !== true) {
       errors.push(`tools[${name}]: una tool write exige requiresHumanApproval=true`);
+    }
+    if (tool.cost !== undefined && tool.cost !== 'none' && tool.cost !== 'metered') {
+      errors.push(`tools[${name}].cost: debe ser none o metered`);
     }
     if (tool.inputSchema !== undefined && tool.inputSchema !== null) {
       if (typeof tool.inputSchema !== 'object' || Array.isArray(tool.inputSchema)) {

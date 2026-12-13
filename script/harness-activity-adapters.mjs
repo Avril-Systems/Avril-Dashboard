@@ -433,6 +433,11 @@ async function runExtensionInvocation(input, ctx) {
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'stdio_error';
       const errorKind = code === 'timeout' ? 'timeout' : code === 'tool_error' ? 'tool_error' : 'network';
+      // Escritura con resultado incierto: no se reintenta ni se declara fallida.
+      // Queda bloqueada para revisión humana (puede haber efecto externo).
+      if (plan.permission === 'write' && (errorKind === 'timeout' || code === 'server_exit')) {
+        throw new AdapterBlockedError(`provider_outcome_unknown:${code}`);
+      }
       throw extensionFailure(
         `mcp_stdio_failed:${code}:${error instanceof Error ? error.message : String(error)}`,
         { errorKind, errorSource: 'mcp', provider },
@@ -470,6 +475,9 @@ async function runExtensionInvocation(input, ctx) {
     called = await connection.data.callTool(toolId, input.args ?? {}, listed.data);
   }
   if (!called.ok) {
+    if (plan.permission === 'write' && (called.kind === 'timeout' || called.kind === 'network')) {
+      throw new AdapterBlockedError(`provider_outcome_unknown:${called.kind}`);
+    }
     throw extensionFailure(`mcp_call_failed:${called.kind ?? 'error'}:${String(called.message ?? '')}`, {
       errorKind: called.kind,
       errorSource: called.errorSource ?? 'mcp',

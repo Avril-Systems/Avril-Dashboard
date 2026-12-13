@@ -36,6 +36,7 @@ import type * as lib_companyDisplayName from "../lib/companyDisplayName.js";
 import type * as lib_data from "../lib/data.js";
 import type * as lib_dataTypes from "../lib/dataTypes.js";
 import type * as lib_extensionAccess from "../lib/extensionAccess.js";
+import type * as lib_extensionApproval from "../lib/extensionApproval.js";
 import type * as lib_extensionAttribution from "../lib/extensionAttribution.js";
 import type * as lib_extensionCredentials from "../lib/extensionCredentials.js";
 import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
@@ -107,6 +108,7 @@ declare const fullApi: ApiFromModules<{
   "lib/data": typeof lib_data;
   "lib/dataTypes": typeof lib_dataTypes;
   "lib/extensionAccess": typeof lib_extensionAccess;
+  "lib/extensionApproval": typeof lib_extensionApproval;
   "lib/extensionAttribution": typeof lib_extensionAttribution;
   "lib/extensionCredentials": typeof lib_extensionCredentials;
   "lib/extensionPolicy": typeof lib_extensionPolicy;

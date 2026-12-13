@@ -18,6 +18,10 @@ import { consumeIntegrationQuota, resolveDailyQuota } from './lib/integrationQuo
 import { isGatewayActorId, isGatewayEndpoint, isGatewayProviderId } from './lib/gatewayProviders';
 import { isCredentialRefAllowed } from './lib/extensionCredentials';
 import {
+  EXTENSION_WRITE_PROPOSAL_TOOL,
+  validateExtensionApproval,
+} from './lib/extensionApproval';
+import {
   decideExtensionInvocation,
   isSafeCredentialRef,
   isSafeAuthHeader,
@@ -47,6 +51,7 @@ const extensionToolValidator = v.object({
   permission: v.union(v.literal('read'), v.literal('write')),
   requiresHumanApproval: v.boolean(),
   inputSchema: v.optional(v.any()),
+  cost: v.optional(v.union(v.literal('none'), v.literal('metered'))),
 });
 
 function nowIso() {
@@ -609,6 +614,8 @@ export const enqueueExtensionInvocationServer = mutation({
     extensionId: v.id('extensions'),
     toolId: v.string(),
     args: v.optional(v.any()),
+    /** Propuesta confirmada que autoriza esta escritura (G3). */
+    approvalProposalId: v.optional(v.id('agentToolProposals')),
     harnessType: v.optional(v.string()),
     /** Fuerza una ejecución nueva aunque exista una equivalente pendiente/en ejecución. */
     forceNew: v.optional(v.boolean()),
@@ -680,10 +687,57 @@ export const enqueueExtensionInvocationServer = mutation({
     if (!decision.allowed) {
       throw new ConvexError({ code: 'extension_denied', message: `Invocación no autorizada: ${decision.code}.` });
     }
-    if (decision.requiresProposal) {
+    // G4 pendiente: una tool con costo no se ejecuta ni con aprobación.
+    if (decision.tool?.cost === 'metered') {
       throw new ConvexError({
-        code: 'write_requires_proposal',
-        message: 'Las escrituras externas no están habilitadas en este bloque.',
+        code: 'cost_reservation_not_implemented',
+        message: 'La operación tiene costo externo; la reserva de presupuesto (G4) aún no está implementada.',
+      });
+    }
+
+    let approvedProposalId: typeof args.approvalProposalId | null = null;
+    if (decision.requiresProposal) {
+      if (!args.approvalProposalId) {
+        throw new ConvexError({
+          code: 'write_requires_proposal',
+          message: 'Las escrituras externas requieren una propuesta confirmada (`propose_extension_action`).',
+        });
+      }
+      const proposal = await ctx.db.get(args.approvalProposalId);
+      const approval = validateExtensionApproval({
+        proposal: proposal
+          ? {
+              status: proposal.status,
+              organizationId: String(proposal.organizationId),
+              sessionId: String(proposal.sessionId),
+              agentKey: proposal.agentKey,
+              tool: proposal.tool,
+              args: proposal.args,
+              expiresAt: proposal.expiresAt,
+              approvalActivityId: proposal.approvalActivityId ?? null,
+            }
+          : null,
+        context: {
+          organizationId: String(organizationId),
+          sessionId: String(args.sessionId),
+          agentKey: args.agentKey,
+          extensionKey: extension.key,
+          toolId: args.toolId,
+          args: args.args ?? {},
+          now: Date.now(),
+        },
+      });
+      if (!approval.ok) {
+        throw new ConvexError({
+          code: 'approval_rejected',
+          message: `${approval.code}: ${approval.message}`,
+        });
+      }
+      if (proposal) approvedProposalId = proposal._id;
+    } else if (args.approvalProposalId) {
+      throw new ConvexError({
+        code: 'approval_not_applicable',
+        message: 'Una lectura no consume aprobaciones de escritura.',
       });
     }
 
@@ -696,6 +750,10 @@ export const enqueueExtensionInvocationServer = mutation({
       sessionId: String(args.sessionId),
       agentKey: args.agentKey,
       requestedBy: args.actorAddress.toLowerCase(),
+      ...(decision.requiresProposal
+        ? { nonRetryable: true, effect: 'external_write', approvalTool: EXTENSION_WRITE_PROPOSAL_TOOL }
+        : {}),
+      ...(args.approvalProposalId ? { approvalProposalId: String(args.approvalProposalId) } : {}),
     };
     const inputJson = JSON.stringify(input);
     if (inputJson.length > 32_000) {
@@ -795,6 +853,12 @@ export const enqueueExtensionInvocationServer = mutation({
       createdAt: nowIso,
       updatedAt: nowIso,
     });
+
+    if (approvedProposalId) {
+      // Un solo uso: si otra ejecución intenta la misma propuesta, la
+      // validación ya no la verá disponible.
+      await ctx.db.patch(approvedProposalId, { approvalActivityId: activityId });
+    }
 
     await ctx.db.insert('orchestratorEvents', {
       version: 'v1.0',

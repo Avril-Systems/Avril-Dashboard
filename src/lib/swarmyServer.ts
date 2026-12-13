@@ -273,6 +273,7 @@ export type SessionExtensionTool = {
   permission: 'read' | 'write';
   requiresHumanApproval: boolean;
   inputSchema?: unknown;
+  cost?: 'none' | 'metered';
 };
 
 export type SessionExtensionRow = {
@@ -319,6 +320,7 @@ export async function enqueueExtensionInvocation(input: {
   actorAddress: string;
   harnessType?: string;
   forceNew?: boolean;
+  approvalProposalId?: string;
 }): Promise<{ activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean }> {
   const c = getSwarmyConfig();
   const client = new ConvexHttpClient(c.url);
@@ -335,6 +337,7 @@ export async function enqueueExtensionInvocation(input: {
     args: input.args,
     harnessType: input.harnessType,
     ...(input.forceNew ? { forceNew: true } : {}),
+    ...(input.approvalProposalId ? { approvalProposalId: input.approvalProposalId } : {}),
   })) as { activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean };
 }
 

@@ -121,6 +121,12 @@ export function describeToolProposal(call: ToolCall): string {
         args.input !== undefined ? `\n- Input: ${JSON.stringify(args.input).slice(0, 800)}` : '\n- Input: (defaults del catálogo)';
       return `Asignar la actividad \`${activity}\` al arnés \`${harness}\`${title}.${input}`;
     }
+    case 'propose_extension_action': {
+      const extensionKey = typeof args.extensionKey === 'string' ? args.extensionKey : '?';
+      const toolId = typeof args.toolId === 'string' ? args.toolId : '?';
+      const payload = args.args !== undefined ? JSON.stringify(args.args).slice(0, 800) : '{}';
+      return `Ejecutar la herramienta de escritura \`${toolId}\` de la capacidad \`${extensionKey}\`.\n- Args: ${payload}\nLa operación NO se ejecuta hasta que confirmes.`;
+    }
     case 'set_strategy': {
       const strategic = typeof args.strategic === 'string' ? args.strategic.trim() : '';
       const entries = Array.isArray(args.harnessIntentions) ? args.harnessIntentions : [];

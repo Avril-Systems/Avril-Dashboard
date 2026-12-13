@@ -652,6 +652,8 @@ export default defineSchema({
     expiresAt: v.number(),
     claimedAt: v.optional(v.string()),
     finishedAt: v.optional(v.string()),
+    /** Actividad que consumió la aprobación (un solo uso). */
+    approvalActivityId: v.optional(v.string()),
   })
     .index('by_chat', ['chatId'])
     .index('by_session', ['sessionId'])
@@ -1149,6 +1151,11 @@ export default defineSchema({
         requiresHumanApproval: v.boolean(),
         /** Esquema de argumentos declarado al registrar (stdio/HTTP). */
         inputSchema: v.optional(v.any()),
+        /**
+         * `metered` = la ejecución tiene costo externo. Hasta G4 (reserva de
+         * presupuesto) estas tools permanecen bloqueadas.
+         */
+        cost: v.optional(v.union(v.literal("none"), v.literal("metered"))),
       })
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */

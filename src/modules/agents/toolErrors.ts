@@ -39,6 +39,21 @@ export function sanitizeToolError(raw: unknown): string {
   if (/write_requires_proposal/i.test(text)) {
     return 'Las escrituras externas requieren una propuesta y aprobación humana.';
   }
+  if (/approval_used/i.test(text)) {
+    return 'La aprobación ya fue utilizada. Genera una propuesta nueva para repetir la operación.';
+  }
+  if (/approval_expired/i.test(text)) {
+    return 'La aprobación expiró. Genera una propuesta nueva.';
+  }
+  if (/approval_args_mismatch/i.test(text)) {
+    return 'Los argumentos cambiaron respecto a la aprobación. Vuelve a proponer la operación con los args exactos.';
+  }
+  if (/approval_(scope_mismatch|rejected|not_executing)/i.test(text)) {
+    return 'La aprobación no corresponde a esta operación o ya no está vigente.';
+  }
+  if (/cost_reservation_not_implemented/i.test(text)) {
+    return 'La operación tiene costo externo y la reserva de presupuesto aún no está habilitada.';
+  }
   if (!text) return 'La herramienta no pudo completar la operación.';
   return text.length > MAX_USER_ERROR_CHARS ? `${text.slice(0, MAX_USER_ERROR_CHARS)}…` : text;
 }

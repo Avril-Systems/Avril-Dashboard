@@ -979,6 +979,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         agentKey: claim.proposal.agentKey,
         organizationId: org.organizationId,
         actorRole: org.role,
+        proposalId: claim.proposal._id,
         ...(actorAddress ? { actorAddress } : {}),
       });
 

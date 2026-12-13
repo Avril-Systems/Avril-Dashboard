@@ -30,6 +30,7 @@ export type AgentToolName =
   | 'list_integrations'
   | 'list_extension_tools'
   | 'invoke_extension'
+  | 'propose_extension_action'
   | 'get_company_blueprint'
   | 'save_company_blueprint'
   | 'get_harness_contract'
@@ -218,6 +219,17 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         type: 'string',
         description: '"true" solo si el usuario pide repetir aunque exista una solicitud equivalente pendiente o en ejecución.',
       },
+    ],
+  },
+  {
+    name: 'propose_extension_action',
+    kind: 'write',
+    description:
+      'Propone ejecutar una tool de ESCRITURA de una capacidad asignada (p. ej. generar una imagen o encolar un video). Persiste una propuesta y NO ejecuta nada en este turno: el operador debe confirmarla. Usa `invoke_extension` solo para tools de lectura. Los argumentos deben coincidir exactamente con los aprobados.',
+    args: [
+      { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
+      { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool write permitida.' },
+      { name: 'args', type: 'object', description: 'Argumentos de la tool (sin secretos); se congelan en la aprobación.' },
     ],
   },
   {
@@ -795,6 +807,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'list_integrations',
   'list_extension_tools',
   'invoke_extension',
+  'propose_extension_action',
   'get_company_blueprint',
   'get_harness_contract',
   'consult_agent',

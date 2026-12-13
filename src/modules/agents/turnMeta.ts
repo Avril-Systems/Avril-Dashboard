@@ -73,6 +73,7 @@ const SOURCES: Record<string, string> = {
   list_integrations: 'Integraciones · estado de conexión (DO/Google)',
   list_extension_tools: 'Capacidades · tools/list (MCP) o registro nativo',
   invoke_extension: 'Swarmy · harnessActivities (activity extension_invoke)',
+  propose_extension_action: 'Aprobación · agentToolProposals (escritura de capacidad)',
   get_company_blueprint: 'Convex · workspaceBlueprints',
   save_company_blueprint: 'Convex · workspaceBlueprints (pendiente de revisión)',
   get_harness_contract: 'Contratos · Blueprint + capacidades + intenciones',
