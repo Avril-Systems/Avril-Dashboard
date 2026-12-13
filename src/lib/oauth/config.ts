@@ -31,6 +31,15 @@ function envPrefix(providerId: string): string {
   return providerId.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 }
 
+export function oauthProviderConfigStatus(providerId: string): { configured: boolean; missing: string[] } {
+  if (!isOAuthProviderId(providerId)) return { configured: false, missing: ['provider'] };
+  const prefix = envPrefix(providerId);
+  const missing: string[] = [];
+  // El client_secret es opcional (cliente público con PKCE).
+  if (!(process.env[`${prefix}_OAUTH_CLIENT_ID`] ?? '').trim()) missing.push(`${prefix}_OAUTH_CLIENT_ID`);
+  return { configured: missing.length === 0, missing };
+}
+
 export function getOAuthClientConfig(providerId: string): OAuthClientConfig {
   if (!isOAuthProviderId(providerId)) {
     throw new OAuthConfigError(`Proveedor OAuth no soportado: ${providerId}.`);

@@ -19,6 +19,7 @@ import {
 } from './digitalOceanControlPlane.ts';
 import { provisionGateway } from './provisioning.ts';
 import { getIntegrationState } from '../integrations/status.ts';
+import { oauthProviderConfigStatus } from '../oauth/config.ts';
 
 export class IntegrationConnectionError extends Error {
   code: string;
@@ -148,6 +149,13 @@ export async function connectGoogleProvider(input: {
   provider: string;
   role: OrgRole;
 }): Promise<IntegrationConnectResult> {
+  if (input.provider && !oauthProviderConfigStatus('google').configured) {
+    throw new IntegrationConnectionError(
+      'GOOGLE_OAUTH_NOT_CONFIGURED',
+      'Google Workspace directo no está configurado (falta GOOGLE_OAUTH_CLIENT_ID). Usa DigitalOcean para Gmail o configura la app OAuth de Google.',
+      409,
+    );
+  }
   const state = await getIntegrationState({
     source: 'google',
     provider: input.provider,

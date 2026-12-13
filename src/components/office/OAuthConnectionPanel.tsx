@@ -12,6 +12,8 @@ function authHeaders(): Record<string, string> {
 type ConnectionStatus = {
   connected: boolean;
   status: string;
+  configured?: boolean;
+  missing?: string[];
   accountLabel: string | null;
   expiresAt: number | null;
   lastError: string | null;
@@ -105,6 +107,8 @@ export default function OAuthConnectionPanel({
         accountLabel: body.accountLabel ?? null,
         expiresAt: typeof body.expiresAt === 'number' ? body.expiresAt : null,
         lastError: body.lastError ?? null,
+        configured: body.configured !== false,
+        missing: Array.isArray(body.missing) ? body.missing : [],
       });
     } catch {
       setStatus(null);
@@ -192,6 +196,8 @@ export default function OAuthConnectionPanel({
 
   const expiry = formatExpiry(status?.expiresAt ?? null);
   const needsReauth = status?.status === 'reauth_required' || status?.status === 'error';
+  const notConfigured = status?.configured === false;
+  const missingVars = (status?.missing ?? []).join(', ');
 
   return (
     <GlassPanel className="space-y-3 p-4">
@@ -207,14 +213,26 @@ export default function OAuthConnectionPanel({
                   ? 'La conexión necesita reconectarse (token caducado o revocado).'
                   : 'Sin conexión OAuth para esta organización.'}
           </p>
+          {notConfigured ? (
+            <p className="mt-1 text-xs text-amber-600">
+              Google Workspace directo no está configurado{missingVars ? ` (falta ${missingVars})` : ''}. Para Gmail usa
+              DigitalOcean Action Gateway; para Drive/Calendar configura la app OAuth de Google.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`/api/oauth/${encodeURIComponent(provider)}/start`}
-            className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
-          >
-            {status?.connected || needsReauth ? 'Reconectar cuenta' : 'Conectar cuenta'}
-          </a>
+          {notConfigured ? (
+            <span className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium opacity-50">
+              No configurado
+            </span>
+          ) : (
+            <a
+              href={`/api/oauth/${encodeURIComponent(provider)}/start`}
+              className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+            >
+              {status?.connected || needsReauth ? 'Reconectar cuenta' : 'Conectar cuenta'}
+            </a>
+          )}
           {status?.connected ? (
             <>
               <button

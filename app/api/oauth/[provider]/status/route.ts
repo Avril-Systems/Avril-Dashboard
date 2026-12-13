@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { listConnections } from '@/src/lib/oauth/convexStore';
+import { oauthProviderConfigStatus } from '@/src/lib/oauth/config';
 import { isOAuthProviderId } from '@/convex/lib/oauthProviders';
 import {
   convexErrorResponse,
@@ -40,6 +41,7 @@ export async function GET(req: Request, { params }: { params: { provider: string
         endpointUrl: row?.endpointUrl ?? null,
         expiresAt: row?.expiresAt ?? null,
         lastError: row?.lastError ?? null,
+        ...oauthProviderConfigStatus(provider),
       }),
     );
   } catch (error) {

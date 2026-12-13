@@ -14,6 +14,7 @@ import {
   type GatewayProviderInfo,
 } from '../gateway/digitalOceanControlPlane.ts';
 import { listConnections as listOAuthConnections } from '../oauth/convexStore.ts';
+import { oauthProviderConfigStatus } from '../oauth/config.ts';
 import {
   GOOGLE_MCP_SERVERS,
   getGoogleMcpServer,
@@ -110,6 +111,20 @@ export async function getIntegrationState(input: {
         canRequest: false,
         requiresRole: 'admin',
         reason: 'unknown_provider',
+      };
+    }
+    const config = oauthProviderConfigStatus('google');
+    if (!config.configured) {
+      return {
+        source: 'google',
+        provider: normalizedProvider,
+        displayName: pack.label,
+        status: 'blocked',
+        scopes: [...pack.scopes],
+        canConnect: false,
+        canRequest: false,
+        requiresRole: 'admin',
+        reason: `google_oauth_not_configured:${config.missing.join(',')}`,
       };
     }
     const rows = await listOAuthConnections(input.organizationId, input.actorAddress).catch(() => []);
