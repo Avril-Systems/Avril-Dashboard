@@ -66,7 +66,7 @@ export default function DigitalOceanGatewayPanel({
     [onNotice],
   );
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<Status | null> => {
     try {
       const response = await fetch('/api/integrations/digitalocean/status', {
         cache: 'no-store',
@@ -79,16 +79,19 @@ export default function DigitalOceanGatewayPanel({
         if (response.status === 403) {
           setMessage({ kind: 'error', text: 'Tu rol no permite ver esta integración.' });
         }
-        return;
+        return null;
       }
-      setStatus({
+      const next: Status = {
         active: body.active === true,
         actorId: body.actorId ?? undefined,
         endpointUrl: body.endpointUrl ?? undefined,
         connections: Array.isArray(body.connections) ? body.connections : [],
-      });
+      };
+      setStatus(next);
+      return next;
     } catch {
       setStatus(null);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -125,6 +128,16 @@ export default function DigitalOceanGatewayPanel({
   useEffect(() => {
     if (status?.active) void loadProviders();
   }, [status?.active, loadProviders]);
+
+  // Al volver de la pestaña de DigitalOcean, refresca el estado solo.
+  useEffect(() => {
+    const onFocus = () => {
+      void refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refresh]);
+
 
   async function activate() {
     setBusy(true);
@@ -165,6 +178,14 @@ export default function DigitalOceanGatewayPanel({
     publish(null);
     setConnectResult(null);
     try {
+      // Si ya está activo, no se pide conectar otra vez.
+      const latest = await refresh();
+      const current = latest?.connections.find((connection) => connection.provider === target.name);
+      if (current?.status === 'active') {
+        publish({ kind: 'ok', text: `${target.displayName} ya está conectado.` });
+        return;
+      }
+
       const response = await fetch('/api/integrations/digitalocean/connections', {
         method: 'POST',
         cache: 'no-store',
@@ -178,18 +199,27 @@ export default function DigitalOceanGatewayPanel({
         const detail = body?.error?.message ? `: ${body.error.message}` : '';
         throw new Error(`${code}${detail}`);
       }
+
+      const after = await refresh();
+      const updated = after?.connections.find((connection) => connection.provider === target.name);
+      if (updated?.status === 'active') {
+        setConnectResult(null);
+        publish({ kind: 'ok', text: `${target.displayName} conectado.` });
+        return;
+      }
+
       setConnectResult({
         provider: body.provider,
         status: body.status,
         connectUrl: body.connectUrl ?? null,
         verificationCode: body.verificationCode ?? null,
       });
-      await refresh();
-      publish(
-        body.existing
-          ? { kind: 'info', text: `Ya existe una conexión de ${body.provider} (${body.status}).` }
-          : { kind: 'ok', text: 'Enlace de conexión generado. Compáralo con el código antes de autorizar.' },
-      );
+      publish({
+        kind: 'info',
+        text: body.existing
+          ? `Autorización pendiente de ${target.displayName}. Abre el enlace para terminarla.`
+          : `Enlace generado para ${target.displayName}. Compáralo con el código antes de autorizar.`,
+      });
     } catch (error) {
       publish({
         kind: 'error',
@@ -245,6 +275,16 @@ export default function DigitalOceanGatewayPanel({
   );
 
   const selectedConnection = selected ? connectionByProvider.get(selected.name) : undefined;
+
+  // Si la conexión pasó a activa, oculta el enlace viejo y confirma.
+  useEffect(() => {
+    if (!connectResult) return;
+    const current = connectionByProvider.get(connectResult.provider);
+    if (current?.status === 'active') {
+      setConnectResult(null);
+      setMessage({ kind: 'ok', text: `${providerName(connectResult.provider)} conectado.` });
+    }
+  }, [connectionByProvider, connectResult, providerName]);
 
   const filteredProviders = useMemo(() => {
     const query = providerQuery.trim().toLowerCase();
@@ -380,7 +420,7 @@ export default function DigitalOceanGatewayPanel({
 
           {connectResult?.connectUrl ? (
             <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
-              <p className="font-medium">Autoriza {connectResult.provider}</p>
+              <p className="font-medium">Autoriza {providerName(connectResult.provider)}</p>
               <a
                 href={connectResult.connectUrl}
                 target="_blank"
@@ -404,7 +444,6 @@ export default function DigitalOceanGatewayPanel({
             {status?.connections.length ? (
               status.connections.map((connection) => {
                 const badge = connectionBadge(connection.provider);
-                const provider = providers.find((row) => row.name === connection.provider) ?? null;
                 return (
                   <div
                     key={connection.id}
@@ -420,26 +459,14 @@ export default function DigitalOceanGatewayPanel({
                         {connection.status === 'pending' ? ' · falta autorizar en DigitalOcean' : ''}
                       </p>
                     </div>
-                    <div className="flex gap-1.5">
-                      {connection.status !== 'active' && provider?.connectable ? (
-                        <button
-                          type="button"
-                          onClick={() => void connect(provider)}
-                          disabled={busy}
-                          className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
-                        >
-                          Reanudar
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => void disconnect(connection)}
-                        disabled={busy}
-                        className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
-                      >
-                        Desconectar
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void disconnect(connection)}
+                      disabled={busy}
+                      className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
+                    >
+                      Desconectar
+                    </button>
                   </div>
                 );
               })
