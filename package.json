@@ -44,6 +44,7 @@
     "worker:reactive:check": "node script/worker-reactive-check.mjs",
     "worker:stats:check": "node --test script/worker-status-counter-check.mjs",
     "marketing:fixture:check": "node --test script/marketing-fixture-check.mjs",
+    "oauth:check": "node --test script/oauth-crypto-check.mjs script/oauth-permissions-check.mjs script/oauth-discovery-check.mjs script/oauth-invocation-check.mjs",
     "memory:check": "node script/chat-memory-check.mjs",
     "memory:hardening:check": "node --test script/i02-hardening-check.mjs",
     "blueprint:check": "node script/blueprint-check.mjs",

@@ -1144,8 +1144,10 @@ export default defineSchema({
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
     defaultCredentialRef: v.optional(v.string()),
-    /** Preparado para credenciales por organización; V1 solo none/api_key. */
-    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'))),
+    /** Modo de autenticación saliente. `oauth` usa una conexión por organización. */
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('oauth'))),
+    /** Proveedor OAuth de la conexión (p. ej. 'digitalocean'). Solo con authMode=oauth. */
+    authProvider: v.optional(v.string()),
     authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     createdBy: v.string(),
@@ -1322,4 +1324,63 @@ export default defineSchema({
   })
     .index('by_org_profile_version', ['organizationId', 'profileId', 'version'])
     .index('by_org', ['organizationId']),
+
+  /**
+   * Conexiones OAuth por organización.
+   *
+   * El token se guarda cifrado con AES-256-GCM; la clave vive solo en el
+   * servidor (`OAUTH_TOKEN_ENCRYPTION_KEY`) y nunca llega a Convex. Aquí no hay
+   * plaintext: solo IV, tag y ciphertext de access/refresh token.
+   *
+   * El ámbito es la organización; `ownerAddress` se conserva para auditoría.
+   * La autorización real se resuelve con `memberships` (admin para conectar y
+   * desconectar, operator para usar la capacidad vía Extensions).
+   */
+  oauthConnections: defineTable({
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+    status: v.union(v.literal('active'), v.literal('error'), v.literal('revoked')),
+    /** Wallet que autorizó el consentimiento. Trazabilidad, no control de acceso. */
+    ownerAddress: v.string(),
+    externalAccountId: v.optional(v.string()),
+    externalTeamId: v.optional(v.string()),
+    accountLabel: v.optional(v.string()),
+    scope: v.string(),
+    /** Endpoint MCP al que se envía el token. Debe pertenecer al proveedor. */
+    endpointUrl: v.string(),
+    accessTokenIv: v.string(),
+    accessTokenTag: v.string(),
+    accessTokenCiphertext: v.string(),
+    refreshTokenIv: v.optional(v.string()),
+    refreshTokenTag: v.optional(v.string()),
+    refreshTokenCiphertext: v.optional(v.string()),
+    expiresAt: v.number(),
+    /** Lease de refresh: evita que dos procesos canjeen el mismo refresh token. */
+    refreshLeaseId: v.optional(v.string()),
+    refreshLeaseExpiresAt: v.optional(v.number()),
+    lastRefreshedAt: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    createdBy: v.string(),
+    updatedBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_org_provider', ['organizationId', 'provider'])
+    .index('by_org', ['organizationId']),
+
+  /**
+   * States OAuth de un solo uso. Se guarda solo el hash SHA-256; el state y el
+   * code_verifier viajan cifrados en una cookie HttpOnly.
+   */
+  oauthStates: defineTable({
+    stateHash: v.string(),
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+    actorAddress: v.string(),
+    redirectUri: v.string(),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index('by_state_hash', ['stateHash'])
+    .index('by_expires_at', ['expiresAt']),
 });

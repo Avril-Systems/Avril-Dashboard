@@ -410,7 +410,8 @@ export async function upsertExtension(input: {
   name: string;
   type: 'mcp' | 'api' | 'tool' | 'skill';
   endpointUrl?: string;
-  authMode?: 'none' | 'api_key';
+  authMode?: 'none' | 'api_key' | 'oauth';
+  authProvider?: string;
   authHeaderName?: string;
   tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
   defaultCredentialRef?: string;
@@ -428,6 +429,7 @@ export async function upsertExtension(input: {
     type: input.type,
     ...(input.endpointUrl ? { endpointUrl: input.endpointUrl } : {}),
     ...(input.authMode ? { authMode: input.authMode } : {}),
+    ...(input.authMode === 'oauth' && input.authProvider ? { authProvider: input.authProvider } : {}),
     ...(input.authHeaderName ? { authHeaderName: input.authHeaderName } : {}),
     tools: input.tools,
     ...(input.defaultCredentialRef ? { defaultCredentialRef: input.defaultCredentialRef } : {}),

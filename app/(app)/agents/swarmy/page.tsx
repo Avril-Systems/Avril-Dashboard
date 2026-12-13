@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import SessionTimeline from '@/src/components/office/SessionTimeline';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel, OriginPill, Pill } from '@/src/components/office/SwarmyPanels';
 import { ActivityAssignPanel, ActivityResultsPanel } from '@/src/components/office/HarnessActivityPanel';
+import OAuthConnectionPanel from '@/src/components/office/OAuthConnectionPanel';
 import type { HarnessActivityItem } from '@/src/components/office/HarnessActivityPanel';
 import type { SwarmyEvent } from '@/src/components/office/SwarmyPanels';
 import type { AgentRow } from '@/src/lib/harnessStatus';
@@ -344,7 +345,16 @@ function RunDetail({ runId }: { runId: string }) {
 
 function SwarmyConsole() {
   const router = useRouter();
-  const runId = useSearchParams().get('runId')?.trim() || '';
+  const searchParams = useSearchParams();
+  const runId = searchParams.get('runId')?.trim() || '';
+  const oauthResult = searchParams.get('oauth');
+  const oauthReason = searchParams.get('reason');
+  const oauthNotice =
+    oauthResult === 'connected'
+      ? { kind: 'ok' as const, text: 'Cuenta del proveedor conectada para esta organización.' }
+      : oauthResult === 'error'
+        ? { kind: 'error' as const, text: `No se pudo conectar la cuenta (${oauthReason ?? 'error'}).` }
+        : null;
 
   return (
     <div className="space-y-4 font-sans">
@@ -356,6 +366,7 @@ function SwarmyConsole() {
           Los eventos MOCK se marcan siempre; un estado solo cambia cuando el backend lo confirma.
         </p>
       </div>
+      <OAuthConnectionPanel key={oauthResult ?? 'idle'} notice={oauthNotice} />
       <ActivityAssignPanel onAssigned={(runId) => router.push(`/agents/swarmy?runId=${encodeURIComponent(runId)}`)} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         <RunsList activeRunId={runId} onSelect={(id) => router.push(`/agents/swarmy?runId=${encodeURIComponent(id)}`)} />
