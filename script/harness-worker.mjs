@@ -21,6 +21,7 @@ import { hostname } from 'node:os';
 import { HARNESS_TYPES, isHarnessType } from '../convex/lib/harnessActivities.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
 import { ACTIVITY_ADAPTERS } from './harness-activity-adapters.mjs';
+import { createWorkerStats, recordFinishedStatus } from './harness-worker-stats.mjs';
 
 // Cargar .env.local desde la raíz del repo (Node >= 20.12 / 22+).
 try {
@@ -168,17 +169,7 @@ let headsSubscription = null;
 let connectionSubscription = null;
 const pendingHarnesses = new Set();
 let wakeResolvers = [];
-const stats = {
-  claims: 0,
-  claimHits: 0,
-  heartbeats: 0,
-  notifications: 0,
-  reconciles: 0,
-  requeues: 0,
-  blocked: 0,
-  completed: 0,
-  errors: 0,
-};
+const stats = createWorkerStats();
 
 function log(harness, message, activityId) {
   const suffix = activityId ? ` ${activityId}` : '';
@@ -498,7 +489,7 @@ async function finish(activity, status, result, error) {
     ...(result !== undefined ? { result } : {}),
     ...(error ? { error } : {}),
   });
-  stats.completed += 1;
+  recordFinishedStatus(stats, status);
   return outcome;
 }
 

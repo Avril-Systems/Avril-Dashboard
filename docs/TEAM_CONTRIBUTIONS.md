@@ -9,6 +9,13 @@
 > `requestId`), la normalización de errores, el backoff 429 y las pruebas de vista
 > de PR #8/#10. El resto del inventario sigue vigente. Detalle en
 > `docs/KEVIN_S01_RECOVERY.md`.
+>
+> **Actualización 2026-12-13 (fase 1 de consolidación):** se recuperó la documentación
+> final de las cuatro entregas, se preservaron los README originales de los arneses, se
+> corrigió el contador de estados del worker y se añadieron dos pruebas de regresión. No se
+> mergearon ramas antiguas, no se recuperó el stack S01 (`swarmyExtensions`,
+> `sharedMcp*`, `AgentNodeDetail`, rutas `/swarmy/extensions`) y no se integraron
+> DigitalOcean OAuth ni Venice MCP. Detalle en la sección 10.
 
 La integración no fue un merge literal de los PR. En varios casos se conservó el código original; en otros se reimplementó la funcionalidad sobre la arquitectura actual (Convex + worker + extensiones nativas). Esta es la trazabilidad de qué queda de cada aporte.
 
@@ -221,3 +228,65 @@ Los arneses son prototipos acotados: si falta una dependencia o llave, la activi
 ## 9. Nota
 
 Este documento no modifica el comportamiento del producto. Su objetivo es reconocer el trabajo original y dejar claro qué se conservó, qué se reimplementó y qué se descartó, para que la autoría y las decisiones técnicas sean auditables.
+
+---
+
+## 10. Consolidación fase 1 — documentación y observabilidad (2026-12-13)
+
+**Base:** `main` @ `92cc051`. **Sin merges de ramas antiguas.** Se recuperó únicamente
+documentación y evidencia, más una corrección de observabilidad del worker.
+
+### 10.1 Qué se recuperó, por autor
+
+| Autor | Aporte recuperado | Dónde quedó |
+|---|---|---|
+| **Kevin** | Contrato detallado de las dos actividades, límites y la revalidación E2E del 2026-12-11 (`kevin-e2e-main` @ `a01a725`) | `docs/SOPORTE_HARNESS_VALIDATION.md` (secciones 2, 6 y 7). No se creó un segundo documento. |
+| **Alejandro** | Contrato de las tres actividades de prospección, flujo worker/Hermes y matriz de pruebas (`f33967a`) | `harness/original/prospecting/DASHBOARD.md` + `docs/PROSPECTING_AND_HERMES_INTEGRATION.md`. El `README.md` original del prototipo **se preserva intacto**. |
+| **Valeria** | Matriz B2B, contrato de siete puntos, límites de Action Gateway y diseño de Trello (`6478a03`) | `docs/B2B_ACTION_GATEWAY_CLOSEOUT.md` + `docs/TRELLO_ACTION_GATEWAY_READ_ONLY.md`. Rutas de Extensions corregidas y evidencia marcada como histórica. |
+| **Iván** | Contrato de integración de Marketing, fixture reproducible y reporte de QA (`560f2bd`) | `harness/original/marketing/README.md`, `harness/original/marketing/briefing_swarmy_s01.json`, `docs/QA-MARKETING-VENICE-S01.md`. |
+
+### 10.2 Correcciones aplicadas
+
+- **Contador de estados del worker.** `finish()` incrementaba `completed` para cualquier
+  estado, así que una actividad `blocked` se reportaba como `completed`. Ahora cada
+  desenlace suma en su contador (`completed`, `failed`, `blocked`; un estado desconocido
+  suma en `errors`). Lógica pura en `script/harness-worker-stats.mjs`, usada por
+  `script/harness-worker.mjs`.
+- **Rutas obsoletas de Valeria.** `/api/orchestration/swarmy/extensions[/invoke]` se
+  reemplazaron por el modelo real de `main`: `GET/POST /api/orchestration/extensions`,
+  `/discover`, `/toggle`, `/runs` y la invocación por `invoke_extension` →
+  `extension_invoke` en la cola.
+- **Afirmaciones no reproducibles.** Se retiraron las que dependían de código no versionado
+  (`trelloReadTools.ts`, `trello-live-check.mjs`) o de rutas inexistentes. Trello quedó como
+  diseño explícito, no como capacidad.
+- **Evidencia histórica vs vigente.** Las pruebas de diciembre se etiquetaron como
+  reportadas en su fecha y entorno; no se presentan como revalidadas el 2026-12-13.
+- **READMEs originales.** El README de prospección se preserva intacto y el contrato vive en
+  `DASHBOARD.md`. El de marketing lo actualiza su propio autor (Iván): conserva la estructura
+  y el contenido original y añade el contrato de integración, además de ajustar la
+  instalación al repo.
+
+### 10.3 Pruebas añadidas
+
+- `script/worker-status-counter-check.mjs` (`npm run worker:stats:check`): 8 casos, incluida
+  la regresión `blocked` ≠ `completed` y la secuencia del E2E de Kevin.
+- `script/marketing-fixture-check.mjs` (`npm run marketing:fixture:check`): 8 casos que
+  validan la fixture contra `normalizeActivityInput` real de `main`.
+
+### 10.4 No recuperado en esta fase
+
+- Código del stack S01 (`swarmyExtensions.ts`, `sharedMcpExecutor`, `sharedMcpToolExecutor`,
+  `AgentNodeDetail`, rutas `/swarmy/extensions`, `src/lib/mcpClient.ts` de la rama).
+- `src/lib/mcpClient.ts` y `script/mcp-client-tests.mjs` de `feat/s01-mcp`: `main` conserva
+  la versión endurecida.
+- `docs/Specs/AVRIL-SWARMY-S01.md`: especificación de coordinación ya superada.
+- **DigitalOcean OAuth** (PR #14) y **Venice MCP** (PR #12): siguen fuera de `main` por
+  decisión de alcance. Sus documentos quedan referenciados, no integrados.
+
+### 10.5 Pendientes para la siguiente sesión
+
+1. Decisión propietario↔organización y almacenamiento de tokens para DigitalOcean OAuth.
+2. Decisión de arquitectura para Venice MCP (capacidad nativa vs MCP HTTP) y modo `live`
+   obligatorio.
+3. Conector Enterprise de staging para validar conectar/desconectar agentes.
+4. Revalidar en staging las rutas de Extensions con el modelo actual.

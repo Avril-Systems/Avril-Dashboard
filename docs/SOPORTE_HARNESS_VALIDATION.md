@@ -3,8 +3,11 @@
 **Autor original:** Kevin (`Kevin-vk1614`, rama `prueba-s01-final` @ `6277736`/`3ac1af4`).
 **Consolidado en main:** `support_ticket_triage` e `incident_triage` viven en
 `convex/lib/harnessActivities.ts` y se ejecutan con el arnés vendorizado
-(`harness/original/support/`) vía `script/harness-original-adapters.mjs`.
+(`harness/original/support/`, ver `SOURCE.md`) vía `script/harness-original-adapters.mjs`.
 **Revalidado el 2026-12-10** sobre `main` @ `8849d22`.
+**Ampliado el 2026-12-13** con el contrato detallado de Kevin y su revalidación E2E en
+entorno dev (`kevin-e2e-main` @ `a01a725`). La evidencia de las secciones 4 y 6 es
+**histórica**: se reportó en esas fechas y no se re-ejecutó en esta consolidación.
 
 ## 1. Qué hace
 
@@ -19,10 +22,62 @@ Es determinista: sin red, sin llaves y sin modelos.
 
 ## 2. Contrato
 
-- **Entrada** `support_ticket_triage`: campo `ticket` (objeto o arreglo). Máx. 20 tickets y 60 000 caracteres; cada uno con `message` y `ticketId` (o el alias `id`). Validación en `src/lib/harnessInput.ts`.
-- **Entrada** `incident_triage`: `lookbackHours` (1–168, default 24) y `severity` opcional.
-- **Salida** `support_ticket_triage`: `category`, `severity`, `mustEscalate`, `escalationReasons`, `handoffSummary`, `devHandoff`, `publicReplyDraft` (solo FAQ confirmada, `sendStatus: NOT_SENT`), `followUpProposal`, `redactions`.
-- **Salida** `incident_triage`: `summary { windowHours, severity, errorEvents, failedActivities, blockedActivities, groups, latestAt, scannedEvents }`, `items[]`, `findings[]`. Ventana vacía ⇒ listas vacías (no inventa).
+El catálogo vive en `convex/lib/harnessActivities.ts` y lo comparten UI, API y Convex.
+Una actividad solo existe si tiene ejecutor real en `script/harness-activity-adapters.mjs`.
+
+### 2.1 Entradas
+
+**`support_ticket_triage`** — campo `ticket` (JSON, objeto o arreglo). Ejemplo
+sintético del formato aceptado:
+
+```json
+{
+  "scope": "avril.lab.support_ticket",
+  "ticketId": "LAB-20261125-A001",
+  "createdAt": "2026-11-25T12:00:00.000Z",
+  "email": "buyer@example.com",
+  "category": "not_ready",
+  "message": "Pagué el trial hace 40 minutos y sigue en espera, no está listo mi agente.",
+  "stripeSessionId": "cs_test_example",
+  "labSlug": null,
+  "locale": "es",
+  "clientIp": "203.0.113.10"
+}
+```
+
+Validación en `src/lib/harnessInput.ts` (`normalizeActivityInput`): máximo 20 tickets y
+60 000 caracteres; cada ticket debe ser un objeto con `message` no vacío y `ticketId`
+(o el alias legado `id`). Si falla, la API rechaza la actividad con `HarnessInputError`.
+
+**`incident_triage`**
+
+| Campo | Tipo | Default | Rango |
+|---|---|---|---|
+| `lookbackHours` | número | 24 | 1–168 |
+| `severity` | texto (opcional) | — | filtra por `payload.severity` |
+
+### 2.2 Salidas
+
+**`support_ticket_triage`** (esquema `avril.support-triage/v1`, uno por ticket):
+
+| Campo | Significado |
+|---|---|
+| `category` / `severity` | p. ej. `paid_not_ready`, `refund`, `secrets_exposed`, `faq`, `no_match` |
+| `mustEscalate` + `escalationReasons` | `true` siempre que no sea FAQ confirmada |
+| `handoffSummary` | texto corto para "Handoff a dev" |
+| `devHandoff` | síntoma redactado, `stripeSessionId`/`labSlug`, faltantes, hipótesis, siguiente paso, runbook |
+| `publicReplyDraft` | solo FAQ confirmada; `requiresHumanApproval: true`, `sendStatus: "NOT_SENT"` |
+| `followUpProposal` | propuesta de fila de seguimiento; nunca se escribe en Lab |
+| `redactions` / `safety` | secretos enmascarados y banderas de seguridad |
+
+Envoltorio del adaptador (lo que se guarda en Convex): `kind: "support_original"`,
+`summary { tickets, valid, errors, escalated, faqResolved, critical, high, durationMs }`,
+`items[]` y `logs`.
+
+**`incident_triage`**: `kind: "support"`,
+`summary { windowHours, severity, errorEvents, failedActivities, blockedActivities, groups, latestAt, scannedEvents }`,
+`items[]` (grupos con `key`, `count`, `lastAt`, `examples`) y `findings[]`. Con una
+ventana sin incidentes, `items` y `findings` quedan vacíos (no inventa).
 
 ## 3. Cadena real
 
@@ -58,27 +113,64 @@ Evidencia previa equivalente: `run_support_mwwspamo_7dqn7g` (2026-11-25), citada
 - Los endpoints de conectar/desconectar **sí existen** en main (`agents/available`,
   `agents/connect`, `agents/disconnect` + `AddAgentDialog`), pero el bloqueo persiste:
   sin conector Enterprise configurado devuelven `CONNECTOR_NOT_CONFIGURED` (503).
-- El **E2E con worker no se re-ejecutó** en esta integración: requiere un deployment
+- El **E2E con worker no se re-ejecutó** en esa integración: requiere un deployment
   con el esquema de main y sesión de wallet. Procedimiento en `docs/KEVIN_S01_RECOVERY.md` §6.
 
-## 6. Límites y riesgos vigentes
+## 6. Revalidación E2E en entorno dev (2026-12-11, histórica)
+
+Ejecutada por Kevin el 2026-12-11 sobre `kevin-e2e-main` contra el deployment dev
+`dev:resilient-bat-513` (tenant `kevin-s01-dev`, workspace `ws_kevin_01`), con datos
+sintéticos. **No se repitió en esta consolidación.**
+
+| Prueba | Actividad / Run | Resultado reportado | Observación |
+|---|---|---|---|
+| `incident_triage` (ventana vacía) | `act_mxi9dlfc_ve4r4r` | PASS | 5 eventos leídos, 0 bloqueadas, 0 errores, 0 grupos. No inventó incidentes. |
+| Falla controlada (`marketing_campaign` sin `NVIDIA_API_KEY`) | `act_mxi9ilqw_zcfwq4` | PASS (bloqueo esperado) | La actividad quedó `blocked` en Convex y en Runs. |
+| `incident_triage` (datos conocidos) | `act_mxi9jaui_45xwqv` | PASS | 11 eventos, 1 bloqueada, 1 grupo (`marketing: marketing_campaign`). |
+| `support_ticket_triage` (ticket sintético) | `act_mxi9koxp_q8wjej` | PASS | `PAID_NOT_READY`, `HIGH`, `mustEscalate: true`; contacto enmascarado; `publicReplyDraft: null`; `safety` con envío autónomo y llamadas externas en `false`. |
+| Conectar / desconectar agentes | — | BLOQUEADO | Sin `ENTERPRISE_CONNECTOR_URL`/`_TOKEN`; la UI solo mostró el equipo nativo. |
+
+**Anomalía de observabilidad detectada y corregida.** El resumen de
+`harness-worker.mjs --once` reportó `blocked: 0, completed: 1` aunque la actividad
+quedó correctamente en `blocked`. Causa: `finish()` incrementaba `stats.completed`
+sin mirar el estado. Corregido el 2026-12-13 en `script/harness-worker.mjs` con la
+lógica pura de `script/harness-worker-stats.mjs` y regresión en
+`script/worker-status-counter-check.mjs`.
+
+## 7. Límites y riesgos vigentes
 
 - **El input de la actividad se guarda y se muestra sin enmascarar.** Solo deben asignarse tickets sintéticos o anonimizados; para reales, anonimizar antes (`scripts/anonymize-jsonl.js`). Es el riesgo más relevante para producción.
 - El worker no se arranca desde el navegador.
 - El arnés original no escribe en Lab, no envía correos y no procesa pagos.
 - Los borradores FAQ requieren aprobación humana; `locale: en` marca `needsTranslation`.
-- `incident_triage` lee como máximo 500 eventos y 100 actividades por estado.
+- La base FAQ cubre 6 temas; todo lo demás escala (comportamiento intencional).
+- `incident_triage` lee como máximo 500 eventos y 100 actividades `failed` y 100 `blocked`.
 - No hay cancelación de una actividad `running`: si el worker muere, queda `running` hasta reasignar o reiniciar.
-- Conectar/desconectar depende de un servicio externo (otro repo): no es funcional sin él.
+- Conectar/desconectar depende de un servicio externo (otro repo): no es funcional sin él. El diálogo *Add Agent* muestra el mismo texto ("No hay seats Enterprise listos") cuando falta configuración y cuando no hay seats; conviene distinguirlos.
+- Avril Lab MCP (opcional) no está implementado.
 
-## 7. Reproducir
+## 8. Reproducir
 
 ```bash
 npm install
-npm run harness:check                     # catálogo y validación (15/15)
-cd harness/original/support && npm test   # lógica del arnés (60/60)
+npm run harness:check                          # catálogo y validación (15/15)
+cd harness/original/support && npm test        # lógica del arnés (60/60)
 
 # Worker contra el deployment configurado (.env.local)
 npm run harness:worker:once
 node script/harness-worker.mjs --once --harness=support
+
+# Un ticket suelto, sin Dashboard
+cd harness/original/support && node src/cli.js fixtures/example-ticket.json
 ```
+
+## 9. Pendientes
+
+1. **Conectar/desconectar agentes** sigue bloqueado por el conector Enterprise: requiere
+   `ENTERPRISE_CONNECTOR_URL` y `ENTERPRISE_CONNECTOR_TOKEN` de un conector de staging
+   autorizado (servicio aparte, repo LaunchHermes). Sin esas variables, `connect`
+   responde 503.
+2. Repetir el E2E de la sección 6 contra el `main` actual cuando exista un deployment
+   con el esquema vigente y sesión de wallet.
+3. Decidir si el input de Soporte se enmascara también al persistirse (hoy solo se
+   enmascara en la salida del arnés).
