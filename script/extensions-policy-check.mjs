@@ -1,6 +1,8 @@
+import './ts-resolver.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
+
+const {
   ALLOWED_MCP_ENDPOINTS,
   ALLOWED_MCP_TOOLS,
   decideExtensionInvocation,
@@ -11,7 +13,7 @@ import {
   normalizeEndpoint,
   sanitizeAllowedTools,
   validateExtensionDefinition,
-} from '../convex/lib/extensionPolicy.ts';
+} = await import('../convex/lib/extensionPolicy.ts');
 
 const searchTool = { name: 'you-search', permission: 'read', requiresHumanApproval: false };
 const extractTool = { name: 'you-extract', permission: 'read', requiresHumanApproval: false };

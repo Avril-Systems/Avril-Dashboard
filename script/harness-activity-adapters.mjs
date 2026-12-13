@@ -3,6 +3,7 @@ import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/m
 import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
+import { buildGatewayHeaders, getGatewayServiceToken } from '../src/lib/gateway/digitalOceanGateway.ts';
 import { MonidBlocked, runMonidTool } from '../src/lib/monid.ts';
 import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
@@ -52,6 +53,7 @@ function extensionProviderOf(plan) {
     if (!host) return null;
     if (host === 'api.you.com' || host.endsWith('.you.com')) return 'you.com';
     if (host.endsWith('exa.ai')) return 'exa';
+    if (host === 'actions.do-ai.run') return 'digitalocean';
     return host;
   } catch {
     return null;
@@ -267,9 +269,30 @@ async function runExtensionInvocation(input, ctx) {
     });
   }
 
-  ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}`);
+  // Gateway gestionado por Avril: token de servicio + actor del endpoint.
+  // El cliente nunca ve este token; solo viaja en la cabecera Authorization.
+  let gatewayHeaders;
+  if (plan.authMode === 'gateway') {
+    try {
+      const token = getGatewayServiceToken();
+      gatewayHeaders = buildGatewayHeaders({ token, actorId: String(plan.authActorId ?? '') });
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'gateway_unavailable';
+      throw extensionFailure(`gateway_unavailable:${code}`, {
+        code,
+        errorSource: 'gateway',
+        provider: String(plan.authProvider ?? 'gateway'),
+      });
+    }
+  }
+
+  ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}${plan.authMode === 'gateway' ? ' (gateway)' : ''}`);
   const provider = extensionProviderOf(plan);
-  const connection = await connectMcp(plan.endpointUrl);
+  const connection = await connectMcp(
+    plan.endpointUrl,
+    undefined,
+    gatewayHeaders ? { headers: gatewayHeaders } : {},
+  );
   if (!connection.ok) {
     throw extensionFailure(`mcp_initialize_failed:${connection.kind ?? 'error'}`, {
       errorKind: connection.kind,

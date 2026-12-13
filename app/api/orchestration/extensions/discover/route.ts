@@ -1,13 +1,21 @@
 import { NextResponse } from 'next/server';
 import { readSession } from '@/src/lib/sessionAuth';
 import { connectMcp } from '@/src/lib/mcpClient';
-import { upsertExtension } from '@/src/lib/swarmyServer';
+import { assertExtensionAdmin, upsertExtension } from '@/src/lib/swarmyServer';
+import { isGatewayProviderId } from '@/convex/lib/gatewayProviders';
+import {
+  GatewayConfigError,
+  GatewayRuntimeError,
+  discoverGatewayTools,
+} from '@/src/lib/gateway/digitalOceanGateway';
 
 type Body = {
   key?: string;
   name?: string;
   endpointUrl?: string;
-  authMode?: 'none' | 'api_key';
+  authMode?: 'none' | 'api_key' | 'gateway';
+  authProvider?: string;
+  authActorId?: string;
   authHeaderName?: string;
 };
 
@@ -46,6 +54,15 @@ export async function POST(req: Request) {
     );
   }
   const authMode = body.authMode ?? 'none';
+  if (authMode === 'gateway') {
+    return discoverGatewayExtension(body, {
+      key,
+      name,
+      endpointUrl,
+      organizationId: session.organizationId,
+      actorAddress: session.address,
+    });
+  }
   if (authMode === 'api_key') {
     return NextResponse.json(
       {
@@ -129,6 +146,116 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { ok: false, error: { code: forbidden ? 'FORBIDDEN' : 'MCP_REGISTER_FAILED', message: message.slice(0, 300) } },
       { status: forbidden ? 403 : 400 },
+    );
+  }
+}
+
+/**
+ * Descubrimiento con gateway gestionado por Avril.
+ *
+ * No acepta credenciales del cliente: usa el token de servicio del servidor y
+ * el actor del endpoint. Solo registra tools read-only (los meta-tools de
+ * invocación/ejecución quedan fuera).
+ */
+async function discoverGatewayExtension(
+  body: Body,
+  context: { key: string; name: string; endpointUrl: string; organizationId: string; actorAddress: string },
+) {
+  const provider = body.authProvider?.trim() ?? '';
+  const actorId = body.authActorId?.trim() ?? '';
+  if (!isGatewayProviderId(provider)) {
+    return NextResponse.json(
+      { ok: false, error: { code: 'UNSUPPORTED_PROVIDER', message: 'Proveedor de gateway no soportado.' } },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await assertExtensionAdmin(context.organizationId, context.actorAddress);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const forbidden = /forbidden|Rol insuficiente|no pertenece/i.test(message);
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: forbidden ? 'FORBIDDEN' : 'GATEWAY_ADMIN_CHECK_FAILED',
+          message: forbidden ? 'Tu rol no permite descubrir capacidades.' : 'No se pudo validar el rol.',
+        },
+      },
+      { status: forbidden ? 403 : 400 },
+    );
+  }
+
+  let discovered;
+  try {
+    discovered = await discoverGatewayTools({
+      provider,
+      endpointUrl: context.endpointUrl,
+      actorId,
+      timeoutMs: 15_000,
+    });
+  } catch (error) {
+    if (error instanceof GatewayConfigError) {
+      const status = error.code === 'missing_service_token' ? 503 : 400;
+      return NextResponse.json(
+        { ok: false, error: { code: error.code.toUpperCase(), message: 'Configuración del gateway inválida.' } },
+        { status },
+      );
+    }
+    if (error instanceof GatewayRuntimeError) {
+      return NextResponse.json(
+        { ok: false, error: { code: 'GATEWAY_DISCOVERY_FAILED', message: 'No se pudo descubrir el catálogo.' } },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json(
+      { ok: false, error: { code: 'GATEWAY_DISCOVERY_FAILED', message: 'No se pudo descubrir el catálogo.' } },
+      { status: 502 },
+    );
+  }
+
+  if (!discovered.tools.length) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: 'MCP_NO_READ_ONLY_TOOLS',
+          message: `El gateway expuso ${discovered.total} tools y ninguna es read-only.`,
+        },
+      },
+      { status: 422 },
+    );
+  }
+
+  try {
+    const saved = await upsertExtension({
+      organizationId: context.organizationId,
+      key: context.key,
+      name: context.name,
+      type: 'mcp',
+      endpointUrl: discovered.endpointUrl,
+      authMode: 'gateway',
+      authProvider: provider,
+      authActorId: actorId,
+      tools: discovered.tools,
+      enabled: true,
+      actorAddress: context.actorAddress,
+    });
+    return NextResponse.json({
+      ok: true,
+      extensionId: saved.extensionId,
+      created: saved.created,
+      endpointUrl: discovered.endpointUrl,
+      provider,
+      tools: discovered.tools,
+      discovered: discovered.total,
+      note: 'Solo se registraron tools read-only del gateway. Asígnalas a un agente con el toggle existente.',
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { ok: false, error: { code: 'MCP_REGISTER_FAILED', message: 'No se pudo registrar la capacidad.' } },
+      { status: 400 },
     );
   }
 }

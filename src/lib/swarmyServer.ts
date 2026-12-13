@@ -410,7 +410,9 @@ export async function upsertExtension(input: {
   name: string;
   type: 'mcp' | 'api' | 'tool' | 'skill';
   endpointUrl?: string;
-  authMode?: 'none' | 'api_key';
+  authMode?: 'none' | 'api_key' | 'gateway';
+  authProvider?: string;
+  authActorId?: string;
   authHeaderName?: string;
   tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
   defaultCredentialRef?: string;
@@ -428,12 +430,25 @@ export async function upsertExtension(input: {
     type: input.type,
     ...(input.endpointUrl ? { endpointUrl: input.endpointUrl } : {}),
     ...(input.authMode ? { authMode: input.authMode } : {}),
+    ...(input.authMode === 'gateway' && input.authProvider ? { authProvider: input.authProvider } : {}),
+    ...(input.authMode === 'gateway' && input.authActorId ? { authActorId: input.authActorId } : {}),
     ...(input.authHeaderName ? { authHeaderName: input.authHeaderName } : {}),
     tools: input.tools,
     ...(input.defaultCredentialRef ? { defaultCredentialRef: input.defaultCredentialRef } : {}),
     enabled: input.enabled,
     actor: input.actorAddress.toLowerCase(),
   })) as { extensionId: string; created: boolean };
+}
+
+/** Falla si el actor no es admin de la organización (antes de operaciones con red). */
+export async function assertExtensionAdmin(organizationId: string, actorAddress: string): Promise<void> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  await client.query(anyApi.extensions.assertExtensionAdminServer, {
+    serverSecret: c.serverSecret,
+    organizationId,
+    actorAddress,
+  });
 }
 
 export async function assignExtensionToAgent(input: {

@@ -13,6 +13,8 @@
  * - `decideExtensionInvocation` no ejecuta nada: solo decide.
  */
 
+import { isGatewayActorId, isGatewayEndpoint, isGatewayProviderId } from './gatewayProviders';
+
 export const EXTENSION_TYPES = ['mcp', 'api', 'tool', 'skill'] as const;
 export type ExtensionType = (typeof EXTENSION_TYPES)[number];
 
@@ -31,8 +33,8 @@ export const ALLOWED_MCP_ENDPOINTS = ['https://api.you.com/mcp/free'] as const;
 /** Restricción de tools heredada de `sharedMcpToolExecutor` (S01). */
 export const ALLOWED_MCP_TOOLS = ['you-search', 'you-extract', 'you-discover'] as const;
 
-/** Modos de autenticación preparados para P2. El gestor de secretos es posterior. */
-export const MCP_AUTH_MODES = ['none', 'api_key'] as const;
+/** Modos de autenticación saliente. `gateway` usa el token de servicio de Avril. */
+export const MCP_AUTH_MODES = ['none', 'api_key', 'gateway'] as const;
 export type McpAuthMode = (typeof MCP_AUTH_MODES)[number];
 
 const SAFE_HEADER_NAME = /^[A-Za-z][A-Za-z0-9-]{1,63}$/;
@@ -75,6 +77,11 @@ export type ExtensionDefinition = {
   type: ExtensionType;
   endpointUrl?: string;
   tools: ExtensionTool[];
+  authMode?: McpAuthMode;
+  /** Proveedor de gateway cuando authMode='gateway' (p. ej. 'digitalocean'). */
+  authProvider?: string;
+  /** Actor del endpoint de gateway; deriva de la organización, no del cliente. */
+  authActorId?: string;
 };
 
 export type ExtensionRecord = ExtensionDefinition & { enabled: boolean; organizationId: string };
@@ -109,7 +116,10 @@ export type InvocationDecision = {
     | 'assignment_disabled'
     | 'tool_not_registered'
     | 'tool_not_allowed'
-    | 'endpoint_not_allowed';
+    | 'endpoint_not_allowed'
+    | 'gateway_provider_missing'
+    | 'gateway_actor_missing'
+    | 'gateway_write_not_allowed';
   requiresProposal: boolean;
   tool?: ExtensionTool;
 };
@@ -167,6 +177,8 @@ export function validateExtensionDefinition(input: {
   endpointUrl?: unknown;
   tools: unknown;
   authMode?: unknown;
+  authProvider?: unknown;
+  authActorId?: unknown;
   authHeaderName?: unknown;
 }): ValidationResult {
   const errors: string[] = [];
@@ -205,6 +217,18 @@ export function validateExtensionDefinition(input: {
       if (!isSafeAuthHeader(input.authHeaderName)) {
         errors.push('authHeaderName: header inválido para api_key');
       }
+    } else if (authMode === 'gateway') {
+      if (!isGatewayProviderId(input.authProvider)) {
+        errors.push('authProvider: proveedor de gateway desconocido');
+      } else if (!isGatewayEndpoint(input.authProvider, input.endpointUrl)) {
+        errors.push('endpointUrl: no pertenece al proveedor de gateway');
+      }
+      if (!isGatewayActorId(input.authActorId)) {
+        errors.push('authActorId: actor de gateway inválido');
+      }
+      if (input.authHeaderName !== undefined && input.authHeaderName !== null) {
+        errors.push('authHeaderName: no aplica a authMode=gateway');
+      }
     } else if (input.authHeaderName !== undefined && input.authHeaderName !== null) {
       errors.push('authHeaderName: solo aplica a authMode=api_key');
     }
@@ -239,6 +263,9 @@ export function validateExtensionDefinition(input: {
     }
     if (tool.permission === 'write' && tool.requiresHumanApproval !== true) {
       errors.push(`tools[${name}]: una tool write exige requiresHumanApproval=true`);
+    }
+    if ((input.authMode ?? 'none') === 'gateway' && tool.permission !== 'read') {
+      errors.push(`tools[${name}]: una capacidad de gateway solo admite tools read`);
     }
       if (input.type === 'tool' && !(ALLOWED_NATIVE_TOOLS as readonly string[]).includes(name)) {
       errors.push(`tools[${name}]: tool nativa no permitida (${ALLOWED_NATIVE_TOOLS.join(', ')})`);
@@ -301,6 +328,20 @@ export function decideExtensionInvocation(input: {
   }
   if (!assignment.allowedTools.includes(tool.name)) {
     return { allowed: false, code: 'tool_not_allowed', requiresProposal: false };
+  }
+  if (extension.type === 'mcp' && extension.authMode === 'gateway') {
+    if (!isGatewayProviderId(extension.authProvider)) {
+      return { allowed: false, code: 'gateway_provider_missing', requiresProposal: false };
+    }
+    if (!isGatewayActorId(extension.authActorId)) {
+      return { allowed: false, code: 'gateway_actor_missing', requiresProposal: false };
+    }
+    if (!isGatewayEndpoint(extension.authProvider, extension.endpointUrl)) {
+      return { allowed: false, code: 'endpoint_not_allowed', requiresProposal: false };
+    }
+    if (tool.permission !== 'read') {
+      return { allowed: false, code: 'gateway_write_not_allowed', requiresProposal: false };
+    }
   }
   if (extension.type === 'mcp' && !isAllowedEndpoint(extension.endpointUrl)) {
     return { allowed: false, code: 'endpoint_not_allowed', requiresProposal: false };

@@ -65,7 +65,9 @@ export const upsertExtensionServer = mutation({
     config: v.optional(v.any()),
     tools: v.array(extensionToolValidator),
     defaultCredentialRef: v.optional(v.string()),
-    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'))),
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('gateway'))),
+    authProvider: v.optional(v.string()),
+    authActorId: v.optional(v.string()),
     authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     actor: v.string(),
@@ -81,6 +83,8 @@ export const upsertExtensionServer = mutation({
       endpointUrl: args.endpointUrl,
       tools: args.tools,
       authMode: args.authMode,
+      authProvider: args.authProvider,
+      authActorId: args.authActorId,
       authHeaderName: args.authHeaderName,
     });
     if (!validation.ok) {
@@ -115,6 +119,8 @@ export const upsertExtensionServer = mutation({
         tools: args.tools,
         defaultCredentialRef: args.defaultCredentialRef,
         authMode: args.authMode ?? 'none',
+        authProvider: args.authMode === 'gateway' ? args.authProvider : undefined,
+        authActorId: args.authMode === 'gateway' ? args.authActorId : undefined,
         authHeaderName: args.authHeaderName,
         enabled: args.enabled,
         updatedAt: timestamp,
@@ -132,6 +138,8 @@ export const upsertExtensionServer = mutation({
       tools: args.tools,
       defaultCredentialRef: args.defaultCredentialRef,
       authMode: args.authMode ?? 'none',
+      authProvider: args.authMode === 'gateway' ? args.authProvider : undefined,
+      authActorId: args.authMode === 'gateway' ? args.authActorId : undefined,
       authHeaderName: args.authHeaderName,
       enabled: args.enabled,
       createdBy: args.actor,
@@ -166,11 +174,27 @@ export const listExtensionsServer = query({
       type: row.type,
       endpointUrl: row.endpointUrl,
       authMode: row.authMode ?? 'none',
+      authProvider: row.authProvider ?? null,
+      authActorId: row.authActorId ?? null,
       authHeaderName: row.authHeaderName ?? null,
       tools: row.tools,
       enabled: row.enabled,
       updatedAt: row.updatedAt,
     }));
+  },
+});
+
+/** Comprueba rol admin antes de una operación con red (descubrimiento). */
+export const assertExtensionAdminServer = query({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    actorAddress: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const role = await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'admin');
+    return { ok: true as const, role };
   },
 });
 
@@ -399,6 +423,9 @@ export const authorizeExtensionInvocationServer = query({
         type: extension.type,
         endpointUrl: extension.endpointUrl,
         tools: extension.tools,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider,
+        authActorId: extension.authActorId,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -485,6 +512,9 @@ export const enqueueExtensionInvocationServer = mutation({
         type: extension.type,
         endpointUrl: extension.endpointUrl,
         tools: extension.tools,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider,
+        authActorId: extension.authActorId,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -664,6 +694,9 @@ export const resolveExtensionInvocationServer = query({
         type: extension.type,
         endpointUrl: extension.endpointUrl,
         tools: extension.tools,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider,
+        authActorId: extension.authActorId,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -695,6 +728,8 @@ export const resolveExtensionInvocationServer = query({
       extensionName: extension.name,
       endpointUrl: extension.endpointUrl ?? null,
       authMode: extension.authMode ?? 'none',
+      authProvider: extension.authProvider ?? null,
+      authActorId: extension.authActorId ?? null,
       authHeaderName: extension.authHeaderName ?? null,
       credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
       toolId: args.toolId,

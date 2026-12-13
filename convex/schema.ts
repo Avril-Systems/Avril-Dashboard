@@ -1144,8 +1144,12 @@ export default defineSchema({
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
     defaultCredentialRef: v.optional(v.string()),
-    /** Preparado para credenciales por organización; V1 solo none/api_key. */
-    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'))),
+    /** Modo de autenticación saliente. `gateway` usa el token de servicio de Avril. */
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('gateway'))),
+    /** Proveedor del gateway (p. ej. 'digitalocean'). Solo con authMode=gateway. */
+    authProvider: v.optional(v.string()),
+    /** Actor del endpoint de gateway; se deriva de la organización. */
+    authActorId: v.optional(v.string()),
     authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     createdBy: v.string(),
