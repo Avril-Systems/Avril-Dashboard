@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
-import { canonicalJson } from '../convex/lib/extensionApproval.ts';
+const { canonicalJson } = await import('../convex/lib/extensionApproval.ts');
+const { buildQuoteToolArgs } = await import('../convex/lib/extensionCosts.ts');
 
 process.loadEnvFile('.env.local');
 
@@ -41,6 +42,16 @@ const fail = (name, error) => {
   results.push({ name, ok: false });
   console.log(`FAIL  ${name} — ${String(error?.message ?? error)}`);
 };
+async function expectRejected(name, promise, pattern) {
+  try {
+    await promise;
+    fail(name, new Error('se esperaba rechazo y la operación pasó'));
+  } catch (error) {
+    const text = String(error?.message ?? error);
+    if (pattern && !text.includes(pattern)) fail(name, new Error(`rechazo inesperado: ${text.slice(0, 200)}`));
+    else ok(name, text.replace(/\s+/g, ' ').slice(0, 120));
+  }
+}
 function runWorkerOnce() {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['script/harness-worker.mjs', '--once', `--harness=${HARNESS}`], {
@@ -117,6 +128,7 @@ try {
         cost: 'metered',
         quoteToolId: 'venice_estimate_cost',
         quoteArgKeys: ['model', 'width', 'height'],
+        quoteArgs: { media_type: 'image' },
       },
       {
         name: 'venice_queue_video',
@@ -125,6 +137,7 @@ try {
         cost: 'metered',
         quoteToolId: 'venice_estimate_cost',
         quoteArgKeys: ['model', 'duration', 'resolution', 'aspect_ratio'],
+        quoteArgs: { media_type: 'video' },
       },
       { name: 'venice_retrieve_video', permission: 'read', requiresHumanApproval: false },
     ],
@@ -157,9 +170,19 @@ try {
   process.exit(2);
 }
 
-async function quote(mediaType, targetToolId, targetArgs, quoteKeys) {
-  const quoteArgs = { media_type: mediaType };
-  for (const key of quoteKeys) quoteArgs[key] = targetArgs[key];
+const QUOTE_META = {
+  venice_generate_image: {
+    quoteArgKeys: ['model', 'width', 'height', 'resolution', 'aspect_ratio'],
+    quoteArgs: { media_type: 'image' },
+  },
+  venice_queue_video: {
+    quoteArgKeys: ['model', 'duration', 'resolution', 'aspect_ratio', 'audio'],
+    quoteArgs: { media_type: 'video' },
+  },
+};
+
+async function quote(targetToolId, targetArgs) {
+  const quoteArgs = buildQuoteToolArgs(QUOTE_META[targetToolId], targetArgs);
   const queued = await client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
     serverSecret: SECRET,
     actorAddress: ADMIN,
@@ -227,11 +250,7 @@ const imageArgs = {
   height: 1024,
   format: 'png',
 };
-const imageQuote = await quote('image', 'venice_generate_image', imageArgs, [
-  'model',
-  'width',
-  'height',
-]);
+const imageQuote = await quote('venice_generate_image', imageArgs);
 ok('cotización de imagen', `$${imageQuote.amount}`);
 const imageProposal = await proposeAndClaim('venice_generate_image', imageArgs, imageQuote.quoteActivityId);
 const imageQueued = await enqueueWrite(
@@ -274,6 +293,32 @@ assert.equal(Number(imageRun.settledUsd), imageQuote.amount);
 assert.equal(imageRun.settlementState, 'settled');
 ok('Runs expone costo y artefacto de la generación');
 
+// Una cotización de imagen no autoriza un video.
+const crossArgs = {
+  prompt: 'Camera pan over a modern hardware lab',
+  model: 'mock-video',
+  duration: '5s',
+  resolution: '720p',
+  aspect_ratio: '16:9',
+};
+const crossProposal = await proposeAndClaim(
+  'venice_queue_video',
+  crossArgs,
+  imageQuote.quoteActivityId,
+);
+await expectRejected(
+  'cotización de imagen no autoriza video',
+  enqueueWrite('venice_queue_video', crossArgs, imageQuote.quoteActivityId, crossProposal),
+  'quote_operation_mismatch',
+);
+try {
+  await client.mutation(anyApi.serverAgentChats.finishAgentToolProposalServer, {
+    serverSecret: SECRET,
+    proposalId: crossProposal,
+    status: 'failed',
+  });
+} catch {}
+
 // 2. Video: cotización → aprobación → queue → jobId → retrieve → artefacto.
 const videoArgs = {
   prompt: 'Camera pan over a modern hardware lab',
@@ -282,12 +327,7 @@ const videoArgs = {
   resolution: '720p',
   aspect_ratio: '16:9',
 };
-const videoQuote = await quote('video', 'venice_queue_video', videoArgs, [
-  'model',
-  'duration',
-  'resolution',
-  'aspect_ratio',
-]);
+const videoQuote = await quote('venice_queue_video', videoArgs);
 ok('cotización de video', `$${videoQuote.amount}`);
 const videoProposal = await proposeAndClaim('venice_queue_video', videoArgs, videoQuote.quoteActivityId);
 const videoQueued = await enqueueWrite(

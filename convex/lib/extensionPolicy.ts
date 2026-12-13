@@ -89,6 +89,8 @@ export type ExtensionTool = {
   quoteArgKeys?: string[];
   /** `false` permite invocarla sin credencial (catálogo/cotización pública). */
   requiresCredential?: boolean;
+  /** Args estáticos para la tool de cotización, derivados de esta operación. */
+  quoteArgs?: Record<string, unknown>;
 };
 
 export type ExtensionDefinition = {
@@ -364,6 +366,21 @@ export function validateExtensionDefinition(input: {
     }
     if (tool.requiresCredential !== undefined && typeof tool.requiresCredential !== 'boolean') {
       errors.push(`tools[${name}].requiresCredential: debe ser boolean`);
+    }
+    if (tool.quoteArgs !== undefined) {
+      if (tool.cost !== 'metered') {
+        errors.push(`tools[${name}]: quoteArgs solo aplica a cost=metered`);
+      } else if (!tool.quoteArgs || typeof tool.quoteArgs !== 'object' || Array.isArray(tool.quoteArgs)) {
+        errors.push(`tools[${name}].quoteArgs: debe ser un objeto`);
+      } else {
+        try {
+          if (JSON.stringify(tool.quoteArgs).length > 2_000) {
+            errors.push(`tools[${name}].quoteArgs: excede 2k caracteres`);
+          }
+        } catch {
+          errors.push(`tools[${name}].quoteArgs: no serializable`);
+        }
+      }
     }
     if (tool.inputSchema !== undefined && tool.inputSchema !== null) {
       if (typeof tool.inputSchema !== 'object' || Array.isArray(tool.inputSchema)) {

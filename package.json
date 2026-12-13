@@ -42,6 +42,7 @@
     "extensions:artifacts:purge": "node script/extensions-artifacts-purge.mjs",
     "extensions:jobs:live": "node script/extensions-async-jobs-e2e.mjs",
     "venice:mock:live": "node script/venice-mock-e2e.mjs",
+    "venice:quote:executor": "node script/venice-executor-quote-e2e.mjs",
     "venice:register": "node script/register-venice-extension.mjs",
     "extensions:write:live": "node script/extensions-write-check.mjs",
     "extensions:cost:live": "node script/extensions-cost-check.mjs",

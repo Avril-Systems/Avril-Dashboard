@@ -56,6 +56,7 @@ export const VENICE_EXTENSION = {
       cost: 'metered',
       quoteToolId: 'venice_estimate_cost',
       quoteArgKeys: ['model', 'width', 'height', 'resolution', 'aspect_ratio'],
+      quoteArgs: { media_type: 'image' },
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -80,6 +81,7 @@ export const VENICE_EXTENSION = {
       cost: 'metered',
       quoteToolId: 'venice_estimate_cost',
       quoteArgKeys: ['model', 'duration', 'resolution', 'aspect_ratio', 'audio'],
+      quoteArgs: { media_type: 'video' },
       inputSchema: {
         type: 'object',
         additionalProperties: false,

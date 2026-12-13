@@ -277,6 +277,7 @@ export type SessionExtensionTool = {
   quoteToolId?: string;
   quoteArgKeys?: string[];
   requiresCredential?: boolean;
+  quoteArgs?: Record<string, unknown>;
 };
 
 export type SessionExtensionRow = {
@@ -499,6 +500,7 @@ export async function upsertExtension(input: {
     quoteToolId?: string;
     quoteArgKeys?: string[];
     requiresCredential?: boolean;
+    quoteArgs?: Record<string, unknown>;
   }>;
   defaultCredentialRef?: string;
   enabled: boolean;

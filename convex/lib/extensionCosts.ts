@@ -137,6 +137,21 @@ export function pickQuoteArgs(args: unknown, keys: unknown): Record<string, unkn
   return out;
 }
 
+/**
+ * Construye los args de la tool de cotización desde la operación autorizada:
+ * proyecta los args declarados y añade los estáticos del registro (p. ej.
+ * `media_type`), que siempre ganan para que el modelo no pueda cambiarlos.
+ */
+export function buildQuoteToolArgs(
+  targetTool: { quoteArgKeys?: string[]; quoteArgs?: Record<string, unknown> },
+  args: unknown,
+): Record<string, unknown> {
+  return {
+    ...pickQuoteArgs(args, targetTool.quoteArgKeys),
+    ...(targetTool.quoteArgs ?? {}),
+  };
+}
+
 export function quoteExpiresAt(quote: CostQuote, finishedAt: string | undefined): number {
   if (quote.expiresAt !== undefined) return quote.expiresAt;
   const finished = finishedAt ? Date.parse(finishedAt) : NaN;

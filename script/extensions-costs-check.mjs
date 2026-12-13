@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 process.env.EXTENSION_ENABLE_TEST_SERVERS = '1';
 
 const {
+  buildQuoteToolArgs,
   decideBudgetReservation,
   extractActualCost,
   extractCommercialPrice,
@@ -68,6 +69,33 @@ test('costos: real del proveedor y precio comercial son campos distintos', () =>
   assert.equal(extractCommercialPrice({ structured: {} }), null);
 });
 
+test('quote: media_type se deriva de la operación, no del modelo', () => {
+  const imageTool = {
+    quoteArgKeys: ['model', 'width', 'height'],
+    quoteArgs: { media_type: 'image' },
+  };
+  const videoTool = {
+    quoteArgKeys: ['model', 'duration', 'resolution'],
+    quoteArgs: { media_type: 'video' },
+  };
+  assert.deepEqual(buildQuoteToolArgs(imageTool, { model: 'm', width: 1024, height: 1024, prompt: 'x' }), {
+    model: 'm',
+    width: 1024,
+    height: 1024,
+    media_type: 'image',
+  });
+  assert.equal(
+    buildQuoteToolArgs(videoTool, { model: 'v', duration: '5s', resolution: '720p' }).media_type,
+    'video',
+  );
+  // Un media_type inyectado en los args de la operación no puede sobrescribir
+  // el de la herramienta autorizada.
+  assert.equal(
+    buildQuoteToolArgs(imageTool, { model: 'm', width: 1024, height: 1024, media_type: 'video' }).media_type,
+    'image',
+  );
+});
+
 test('quote: proyección de args declarada', () => {
   assert.deepEqual(pickQuoteArgs({ units: 2, prompt: 'x' }, ['units']), { units: 2 });
   assert.deepEqual(pickQuoteArgs({ units: 2 }, undefined), { units: 2 });
@@ -123,4 +151,16 @@ test('política: metered exige una tool read de cotización', () => {
     tools: tools({ quoteToolId: 'nope' }),
   });
   assert.equal(unknown.ok, false);
+
+  const quoteArgs = validateExtensionDefinition({
+    ...baseExtension,
+    tools: tools({ quoteArgs: { media_type: 'image' } }),
+  });
+  assert.equal(quoteArgs.ok, true);
+
+  const badQuoteArgs = validateExtensionDefinition({
+    ...baseExtension,
+    tools: tools({ quoteArgs: ['no'] }),
+  });
+  assert.equal(badQuoteArgs.ok, false);
 });

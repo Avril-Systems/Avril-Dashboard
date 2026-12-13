@@ -61,7 +61,7 @@ import {
   setSessionStrategy,
 } from '@/src/lib/convexServer';
 import { HarnessInputError, normalizeActivityInput } from '@/src/lib/harnessInput';
-import { extractCostQuote, pickQuoteArgs, quoteArgsCanonical } from '@/convex/lib/extensionCosts';
+import { buildQuoteToolArgs, extractCostQuote, quoteArgsCanonical } from '@/convex/lib/extensionCosts';
 import {
   assignHarnessActivity,
   enqueueExtensionInvocation,
@@ -1112,7 +1112,7 @@ export async function executeAgentTool(
           };
         }
         const targetArgs = (call.args.args as Record<string, unknown>) ?? {};
-        const projectedArgs = pickQuoteArgs(targetArgs, targetTool.quoteArgKeys);
+        const projectedArgs = buildQuoteToolArgs(targetTool, targetArgs);
         const queued = await enqueueExtensionInvocation({
           sessionId: context.sessionId,
           agentKey: context.agentKey ?? 'agent',

@@ -64,6 +64,7 @@ const extensionToolValidator = v.object({
   quoteToolId: v.optional(v.string()),
   quoteArgKeys: v.optional(v.array(v.string())),
   requiresCredential: v.optional(v.boolean()),
+  quoteArgs: v.optional(v.any()),
 });
 
 function nowIso() {

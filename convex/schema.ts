@@ -1198,6 +1198,11 @@ export default defineSchema({
         quoteArgKeys: v.optional(v.array(v.string())),
         /** `false` permite invocar sin credencial (p. ej. catálogo público). */
         requiresCredential: v.optional(v.boolean()),
+        /**
+         * Args estáticos que el servidor añade a la tool de cotización,
+         * derivados de la operación autorizada (p. ej. media_type).
+         */
+        quoteArgs: v.optional(v.any()),
       })
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */

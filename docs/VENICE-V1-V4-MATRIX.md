@@ -17,6 +17,17 @@
 | G4 | Reservas inciertas y sobrecostos visibles en Runs | **Funcional** | `toExtensionRunView` + UI; no se liberan automáticamente. |
 | — | Credencial administrada por Avril | **Pendiente de provisión** | `VENICE_API_KEY` ausente; generación/queue quedan `blocked`. |
 
+## Corrección 2026-12-13 — media_type de la cotización
+
+`quote_extension_action` proyectaba solo `quoteArgKeys` y omitía `media_type`,
+que `venice_estimate_cost` exige. La actividad de producción
+`act_mxlzd643_cflbwd` falló con `media_type es obligatorio`. Ahora los args
+estáticos de la cotización (`quoteArgs: { media_type }`) viven en el registro
+de la tool metered y los añade el servidor al construir la cotización; el
+modelo no puede sobrescribirlos. Una cotización de imagen queda vinculada a
+`venice_generate_image` y no autoriza `venice_queue_video`
+(`quote_operation_mismatch`). El e2e ya no inyecta `media_type` a mano.
+
 ## Contrato operativo
 
 - **Cotización:** `venice_estimate_cost` devuelve `cost_quote`; el encolado metered exige `approvalProposalId` + `quoteActivityId`. La cotización se revalida (vigencia, args canónicos, tool/operación).
