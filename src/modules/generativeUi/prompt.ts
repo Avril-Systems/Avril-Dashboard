@@ -16,6 +16,7 @@ export function buildGenerativeUiInstructions(options: { includeTeamPicker?: boo
     'Tones: neutral | info | success | warning | danger | muted.',
     'Reglas: máximo 6 bloques y 8 KB; ids únicos; solo datos reales del turno/contexto; `sources` opcional con etiquetas reales; no uses componentes para prosa simple.',
     'No emitas bloques `approval` ni inventes un `proposalId`: el servidor añade la tarjeta cuando hay una propuesta real.',
+    'Acción de conexión: `action` {kind:"connect_integration", source:"digitalocean"|"google", provider:"gmail"|"github"|"notion"|"drive"|…}. Si `list_integrations` devuelve status disconnected o not_provisioned, EMITE la tarjeta en este mismo turno (no pidas confirmación por texto); el servidor calcula estado, permisos, actionId y botones. No inventes esos campos ni emitas otras acciones.',
     'No incluyas HTML, CSS, scripts, iframes ni URLs de ejecución. Si el usuario pide ejecutar, usa el bloque `tool` correspondiente.',
   ].join('\n');
 }

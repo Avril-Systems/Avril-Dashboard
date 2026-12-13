@@ -132,10 +132,11 @@ import { parseAvrilAssistantReply } from '@/src/modules/avril/parseAvrilAssistan
 import { extractDraftFromArchitectPayload } from '@/src/modules/avril/extractDraftFromArchitectPayload';
 import { extractGenUi, hasGenUiFence, stripGenUiBlocks } from '@/src/modules/generativeUi/protocol';
 import { buildTurnGenUi, canDecideProposals } from '@/src/modules/generativeUi/turn';
+import { enrichActionBlocks } from '@/src/lib/integrations/actions';
 import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
 import { recommendHarnesses } from '@/src/modules/team/recommendation';
 import { HARNESS_CATALOG } from '@/convex/lib/harnessActivities';
-import type { GenUiModelBlock } from '@/src/modules/generativeUi/schema';
+import type { GenUiBlock, GenUiModelBlock } from '@/src/modules/generativeUi/schema';
 import { isFolderAgentBriefMessage } from '@/src/lib/orchestrationSwarmGuardrails';
 
 /** El contexto se decide por presupuesto de tokens (ver `src/modules/memory/`). */
@@ -2749,6 +2750,7 @@ export async function POST(req: Request): Promise<NextResponse> {
               agentKey: agentAuthorId ?? 'agent',
               actorAddress,
               organizationId: org.organizationId,
+              actorRole: org.role,
               loadedTools: [...loadedToolNames],
               recentTools: (recentToolCalls ?? []).map((toolCall) => toolCall.tool),
             });
@@ -3227,6 +3229,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             agentKey: agentAuthorId ?? 'agent',
             actorAddress,
             organizationId: org.organizationId,
+            actorRole: org.role,
             loadedTools: [...loadedToolNames],
             recentTools: (recentToolCalls ?? []).map((toolCall) => toolCall.tool),
           });
@@ -3701,6 +3704,21 @@ export async function POST(req: Request): Promise<NextResponse> {
     const modelUiBlocks = [...uiExtraction.blocks, ...proposalUiBlocks].filter(
       (block, index, all) => all.findIndex((candidate) => candidate.id === block.id) === index
     );
+    const lastActivity = [...toolCalls].reverse().find((entry) => typeof entry.activityId === 'string' && entry.activityId);
+    const lastRun = [...toolCalls].reverse().find((entry) => typeof entry.runId === 'string' && entry.runId);
+    const continuation = {
+      ...(lastActivity?.activityId ? { activityId: lastActivity.activityId } : {}),
+      ...(lastRun?.runId ? { runId: lastRun.runId } : {}),
+    };
+    const enrichedUi = mode === 'agent'
+      ? await enrichActionBlocks({
+          blocks: modelUiBlocks,
+          organizationId: org.organizationId,
+          actorAddress: actorAddress ?? '',
+          role: org.role,
+          ...(Object.keys(continuation).length ? { continuation } : {}),
+        })
+      : { blocks: [] as GenUiBlock[], rejected: 0 };
     const hadUiFence = mode === 'agent' && hasGenUiFence(agentFinalText);
     const activeHarnessKeysForUi = activeHarnessKeysFromAgents(activeSessionAgents ?? []);
     const needsServerTeamPicker =
@@ -3729,9 +3747,9 @@ export async function POST(req: Request): Promise<NextResponse> {
     const turnGenUi =
       mode === 'agent'
         ? buildTurnGenUi({
-            blocks: modelUiBlocks,
+            blocks: enrichedUi.blocks,
             ...(serverTeamPicker ? { teamPicker: serverTeamPicker } : {}),
-            rejected: uiExtraction.rejected,
+            rejected: uiExtraction.rejected + enrichedUi.rejected,
             proposal: pendingProposal
               ? {
                   id: pendingProposal.id,

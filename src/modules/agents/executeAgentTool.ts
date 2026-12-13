@@ -85,6 +85,7 @@ import { getAgentTool, toolsForAgent } from './toolCatalog';
 import { baseToolNamesForRole, MAX_LOADED_TOOLS, selectAgentTools } from './toolSelection.ts';
 import { toolInputSchema } from './toolSchema';
 import { readToolArtifact } from '../memory/toolArtifacts.ts';
+import { listIntegrationStates } from '../../lib/integrations/status.ts';
 import type { ToolCall } from './toolProtocol';
 
 export type AgentToolOutcome =
@@ -593,6 +594,7 @@ export async function executeAgentTool(
     agentKey?: string;
     actorAddress?: string | null;
     organizationId?: string | null;
+    actorRole?: string;
     /** Tools que el turno ya cargó con `load_tools`; se suman a las base. */
     loadedTools?: string[];
     /** Tools usadas recientemente en el hilo; también forman parte del set efectivo. */
@@ -716,6 +718,34 @@ export async function executeAgentTool(
               })),
             },
           };
+      }
+      case 'list_integrations': {
+        if (!context.organizationId || !context.actorAddress) {
+          return { tool: call.tool, ok: false, error: 'Esta herramienta requiere organización y sesión verificadas.' };
+        }
+        const query = asString(call.args.provider, 80)?.toLowerCase();
+        const states = await listIntegrationStates({
+          organizationId: context.organizationId,
+          actorAddress: context.actorAddress,
+          role: (context.actorRole as any) ?? 'viewer',
+          ...(query ? { query } : {}),
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            integrations: states.map((state) => ({
+              source: state.source,
+              provider: state.provider,
+              displayName: state.displayName,
+              status: state.status,
+              canConnect: state.canConnect,
+              canRequest: state.canRequest,
+              requiresRole: state.requiresRole,
+              ...(state.reason ? { reason: state.reason } : {}),
+            })),
+          },
+        };
       }
       case 'list_extension_tools':
         return {

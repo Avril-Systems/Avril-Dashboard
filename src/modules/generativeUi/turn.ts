@@ -13,7 +13,7 @@ import {
   genUiByteLength,
   genUiDocumentSchema,
 } from './schema.ts';
-import type { GenUiBlock, GenUiDocument, GenUiModelBlock } from './schema.ts';
+import type { GenUiBlock, GenUiDocument } from './schema.ts';
 
 export type TurnProposalForUi = {
   id: string;
@@ -52,7 +52,7 @@ function uniqueApprovalId(blocks: GenUiBlock[]): string {
  * respeta los topes y devuelve un documento listo para `messages.meta.genui`.
  */
 export function buildTurnGenUi(input: {
-  blocks: GenUiModelBlock[];
+  blocks: GenUiBlock[];
   proposal?: TurnProposalForUi | null;
   /** C4 — tarjeta de equipo inyectada por estado cuando el modelo no la emitió. */
   teamPicker?: {

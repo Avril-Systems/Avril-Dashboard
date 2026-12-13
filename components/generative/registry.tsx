@@ -1,4 +1,5 @@
 import type { GenUiBlock } from '@/src/modules/generativeUi/schema';
+import { ActionCard } from './action-card';
 import { ApprovalCard } from './approval';
 import { Chart } from './chart';
 import { DataTable } from './data-table';
@@ -25,6 +26,8 @@ export function BlockView({ block }: { block: GenUiBlock }) {
       return <Steps block={block} />;
     case 'team_picker':
       return <TeamPicker block={block} />;
+    case 'action':
+      return <ActionCard block={block} />;
     case 'approval':
       return <ApprovalCard block={block} />;
     default:

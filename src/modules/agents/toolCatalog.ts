@@ -27,6 +27,7 @@ export type AgentToolName =
   | 'set_harness_intention'
   | 'set_my_intention'
   | 'list_extensions'
+  | 'list_integrations'
   | 'list_extension_tools'
   | 'invoke_extension'
   | 'get_company_blueprint'
@@ -166,6 +167,19 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     description:
       'Capacidades (MCP/tools) asignadas a este agente en esta sesión. Devuelve key, tipo, tools permitidas y si están habilitadas. Solo lectura.',
     args: [],
+  },
+  {
+    name: 'list_integrations',
+    kind: 'read',
+    description:
+      'Estado real de las integraciones externas (DigitalOcean Action Gateway y Google Workspace): proveedor, si está conectado, pendiente o sin conectar, permisos y rol necesario. Úsala antes de proponer conectar un servicio. Solo lectura; no devuelve tokens.',
+    args: [
+      {
+        name: 'provider',
+        type: 'string',
+        description: 'Filtra por proveedor (gmail, github, notion, drive, calendar…). Si se omite, devuelve un resumen.',
+      },
+    ],
   },
   {
     name: 'list_extension_tools',
@@ -768,6 +782,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   // Capacidades asignadas al agente: cada arnés puede descubrirlas e invocarlas
   // (solo lectura). El servidor revalida que la asignación sea de ese agente.
   'list_extensions',
+  'list_integrations',
   'list_extension_tools',
   'invoke_extension',
   'get_company_blueprint',

@@ -19,6 +19,8 @@ import Card from '@/src/components/ui/Card';
 import SectionTitle from '@/src/components/ui/SectionTitle';
 import AgenticWalletLayerPanel from '@/src/components/AgenticWalletLayerPanel';
 import { FounderChatStepper } from '@/components/founder/FounderChatStepper';
+import { GeneratedBlocks } from '@/components/generative/generated-blocks';
+import { GenUiActionsProvider } from '@/components/generative/actions-context';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
 
@@ -37,6 +39,7 @@ type Msg = {
   authorId: string;
   content: string;
   createdAt: string;
+  meta?: { genui?: unknown };
 };
 
 type ModelChoice = 'auto' | 'openai' | 'codex' | 'opus' | 'venice';
@@ -277,6 +280,50 @@ export default function ChatsPage() {
     }
     await sleep(120);
     setStreamingText('');
+  }
+
+  async function runChatAction(messageId: string, actionId: string, intent: 'connect' | 'request') {
+    if (!selectedChatId) {
+      return { ok: false, error: { code: 'CHAT_MISSING', message: 'Selecciona un chat.' } };
+    }
+    const response = await fetch('/api/chat/actions', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ chatId: selectedChatId, messageId, actionId, intent }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.ok !== true) {
+      return {
+        ok: false,
+        error: payload?.error ?? { code: 'ACTION_FAILED', message: 'No se pudo ejecutar la acción.' },
+      };
+    }
+    return payload;
+  }
+
+  async function continueAfterAction(
+    messageId: string,
+    actionId: string,
+    continuation?: { activityId?: string; runId?: string },
+  ) {
+    if (!selectedChatId || sending) return;
+    setSending(true);
+    try {
+      const response = await fetch('/api/chat/respond', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          chatId: selectedChatId,
+          message: `La integración ya está conectada (acción ${actionId}). Continúa la actividad original.`,
+          model,
+        }),
+      });
+      if (response.ok) await loadState(selectedChatId);
+    } finally {
+      setSending(false);
+    }
   }
 
   async function handleSend(e: FormEvent) {
@@ -736,6 +783,20 @@ export default function ChatsPage() {
         )}
 
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
+          <GenUiActionsProvider
+            value={{
+              pendingProposalIds: null,
+              busyProposalId: null,
+              onConfirmProposal: () => undefined,
+              onCancelProposal: () => undefined,
+              sessionId: null,
+              activeAgentKeys: [],
+              onTeamActivated: () => undefined,
+              onAction: (messageId, actionId, intent) => runChatAction(messageId, actionId, intent),
+              onContinue: (messageId, actionId, continuation) =>
+                void continueAfterAction(messageId, actionId, continuation),
+            }}
+          >
           {messages.map((m) => (
             <div key={m._id} className={`flex flex-col ${m.authorType === 'agent' ? 'items-start' : 'items-end'}`}>
               <div
@@ -757,9 +818,13 @@ export default function ChatsPage() {
                 ) : (
                   <span className="whitespace-pre-wrap">{m.content}</span>
                 )}
+                {m.authorType === 'agent' && m.meta?.genui ? (
+                  <GeneratedBlocks doc={m.meta.genui} messageId={m._id} />
+                ) : null}
               </div>
             </div>
           ))}
+          </GenUiActionsProvider>
 
           {streamingText && (
             <div className="flex flex-col items-start">

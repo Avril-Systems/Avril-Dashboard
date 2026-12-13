@@ -13,7 +13,7 @@
     "office:intention:check": "node script/office-intention-check.mjs",
     "tools:check": "node script/tools-capabilities-check.mjs",
     "chat:ui:check": "node script/chat-ui-check.mjs",
-    "genui:check": "node --test script/genui-check.mjs",
+    "genui:check": "node --test script/genui-action-check.mjs",
     "orchestrator:check": "node --test script/orchestrator-coherence-check.mjs",
     "genui:ui:check": "node script/genui-ui-check.mjs",
     "siwe:domain:check": "node --test script/siwe-domain-check.mjs",

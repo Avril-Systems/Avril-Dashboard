@@ -1322,6 +1322,40 @@ export default function OfficeAgentChat({
               onTeamActivated: (keys) => {
                 void sendText(buildTeamContinuationMessage(keys));
               },
+              onAction: async (messageId, actionId, intent) => {
+                if (!chatId) {
+                  return { ok: false, error: { code: 'CHAT_MISSING', message: 'El chat aún no está listo.' } };
+                }
+                const response = await fetch('/api/chat/actions', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    chatId,
+                    messageId,
+                    actionId,
+                    intent,
+                    ...(sessionId ? { sessionId } : {}),
+                    ...(activeAgentKey ? { agentKey: activeAgentKey } : {}),
+                  }),
+                });
+                const payload = await response.json().catch(() => null);
+                if (!response.ok || payload?.ok !== true) {
+                  return {
+                    ok: false,
+                    error: payload?.error ?? { code: 'ACTION_FAILED', message: 'No se pudo ejecutar la acción.' },
+                  };
+                }
+                return payload;
+              },
+              onContinue: (_messageId, actionId, continuation) => {
+                const scope = continuation?.activityId
+                  ? ` Continúa la actividad ${continuation.activityId}.`
+                  : continuation?.runId
+                    ? ` Continúa el run ${continuation.runId}.`
+                    : ' Continúa la actividad original.';
+                void sendText(`La integración ya está conectada (acción ${actionId}).${scope}`);
+              },
             }}
           >
           <div className="mx-auto w-full max-w-3xl space-y-4">
@@ -1372,7 +1406,7 @@ export default function OfficeAgentChat({
                       </p>
                     )}
                     <MarkdownBody content={message.content} />
-                    {!isHuman && message.meta?.genui && <GeneratedBlocks doc={message.meta.genui} />}
+                    {!isHuman && message.meta?.genui && <GeneratedBlocks doc={message.meta.genui} messageId={message._id} />}
                     {message.mentions && message.mentions.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         {message.mentions.map((mention) => (

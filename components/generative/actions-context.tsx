@@ -2,6 +2,17 @@
 
 import { createContext, useContext } from 'react';
 
+export type ChatActionIntent = 'connect' | 'request';
+
+export type ChatActionResult = {
+  ok: boolean;
+  status?: string;
+  connectUrl?: string | null;
+  verificationCode?: string | null;
+  message?: string;
+  error?: { code?: string; message?: string };
+};
+
 export type GenUiActions = {
   /** null = todavía no sabemos qué propuestas siguen pendientes. */
   pendingProposalIds: Set<string> | null;
@@ -14,6 +25,10 @@ export type GenUiActions = {
   activeAgentKeys: string[];
   /** Tras activar, el chat continúa con intenciones y planificación. */
   onTeamActivated: (keys: string[]) => void;
+  /** Acciones estructuradas del chat (connect_integration y futuras). */
+  onAction?: (messageId: string, actionId: string, intent: ChatActionIntent) => Promise<ChatActionResult>;
+  /** Continuación explícita después de completar una acción. */
+  onContinue?: (messageId: string, actionId: string, continuation?: { activityId?: string; runId?: string }) => void;
 };
 
 const GenUiActionsContext = createContext<GenUiActions | null>(null);

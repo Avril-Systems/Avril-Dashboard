@@ -242,6 +242,75 @@ export const approvalBlockSchema = z.object({
   props: approvalPropsSchema,
 });
 
+/**
+ * Acción genérica propuesta por el modelo.
+ *
+ * El modelo solo elige `kind` + datos mínimos (source/provider). El servidor
+ * valida contra el registro, calcula permisos/estado, genera `actionId` y
+ * reemplaza el bloque por `actionBlockSchema` antes de persistirlo.
+ */
+export const CONNECT_INTEGRATION_SOURCES = ['digitalocean', 'google'] as const;
+export const connectSourceSchema = z.enum(CONNECT_INTEGRATION_SOURCES);
+export const integrationProviderSlugSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9][a-z0-9._-]{1,63}$/, 'Proveedor inválido.');
+
+export const actionProposalPropsSchema = z.object({
+  kind: z.literal('connect_integration'),
+  source: connectSourceSchema,
+  provider: integrationProviderSlugSchema,
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const actionProposalBlockSchema = z.object({
+  ...blockBase,
+  type: z.literal('action'),
+  props: actionProposalPropsSchema,
+});
+
+export const ACTION_STATUSES = [
+  'connected',
+  'pending',
+  'disconnected',
+  'not_provisioned',
+  'requested',
+  'blocked',
+  'expired',
+] as const;
+export const actionStatusSchema = z.enum(ACTION_STATUSES);
+
+export const actionContinuationSchema = z.object({
+  activityId: z.string().trim().max(120).optional(),
+  runId: z.string().trim().max(120).optional(),
+});
+
+/**
+ * Acción enriquecida que sí se persiste y renderiza. Solo la genera el
+ * servidor; el modelo no puede fijar estado, permisos ni `actionId`.
+ */
+export const actionBlockPropsSchema = z.object({
+  kind: z.literal('connect_integration'),
+  source: connectSourceSchema,
+  provider: integrationProviderSlugSchema,
+  displayName: shortTextSchema,
+  status: actionStatusSchema,
+  scopes: z.array(z.string().trim().max(200)).max(20).optional(),
+  canConnect: z.boolean(),
+  canRequest: z.boolean(),
+  requiresRole: z.enum(['owner', 'admin', 'operator']),
+  actionId: z.string().trim().regex(/^act_[a-z0-9]{8,40}$/, 'actionId inválido.'),
+  expiresAt: z.number().int().positive(),
+  reason: z.string().trim().max(300).optional(),
+  continuation: actionContinuationSchema.optional(),
+});
+
+export const actionBlockSchema = z.object({
+  ...blockBase,
+  type: z.literal('action'),
+  props: actionBlockPropsSchema,
+});
+
 /** Catálogo que el modelo puede emitir (sin `approval`). */
 export const genUiModelBlockSchema = z.discriminatedUnion('type', [
   infoCardBlockSchema,
@@ -250,6 +319,7 @@ export const genUiModelBlockSchema = z.discriminatedUnion('type', [
   chartBlockSchema,
   stepsBlockSchema,
   teamPickerBlockSchema,
+  actionProposalBlockSchema,
 ]);
 
 /** Documento completo que el cliente puede renderizar (con `approval`). */
@@ -260,6 +330,7 @@ export const genUiBlockSchema = z.discriminatedUnion('type', [
   chartBlockSchema,
   stepsBlockSchema,
   teamPickerBlockSchema,
+  actionBlockSchema,
   approvalBlockSchema,
 ]);
 
@@ -292,6 +363,9 @@ export type TableBlock = z.infer<typeof tableBlockSchema>;
 export type ChartBlock = z.infer<typeof chartBlockSchema>;
 export type StepsBlock = z.infer<typeof stepsBlockSchema>;
 export type TeamPickerBlock = z.infer<typeof teamPickerBlockSchema>;
+export type ActionProposalBlock = z.infer<typeof actionProposalBlockSchema>;
+export type ActionBlock = z.infer<typeof actionBlockSchema>;
+export type ActionBlockProps = z.infer<typeof actionBlockPropsSchema>;
 export type ApprovalBlock = z.infer<typeof approvalBlockSchema>;
 
 export const GENUI_MODEL_BLOCK_TYPES = [
@@ -301,6 +375,7 @@ export const GENUI_MODEL_BLOCK_TYPES = [
   'chart',
   'steps',
   'team_picker',
+  'action',
 ] as const satisfies ReadonlyArray<GenUiModelBlock['type']>;
 
 export function genUiByteLength(value: unknown): number {

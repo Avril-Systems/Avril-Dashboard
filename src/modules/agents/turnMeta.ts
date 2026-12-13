@@ -70,6 +70,7 @@ const SOURCES: Record<string, string> = {
   assign_activity: 'Swarmy · harnessActivities (cola durable)',
   request_control: 'Swarmy · orchestratorEvents (agent.command.sent)',
   list_extensions: 'Convex · agentExtensionAssignments',
+  list_integrations: 'Integraciones · estado de conexión (DO/Google)',
   list_extension_tools: 'Capacidades · tools/list (MCP) o registro nativo',
   invoke_extension: 'Swarmy · harnessActivities (activity extension_invoke)',
   get_company_blueprint: 'Convex · workspaceBlueprints',

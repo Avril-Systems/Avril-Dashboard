@@ -43,6 +43,7 @@ export type GatewayProviderInfo = {
   name: string;
   displayName: string;
   authTypes: string[];
+  scopes: string[];
   oauthSetupUrl: string | null;
 };
 
@@ -366,7 +367,13 @@ export async function listProviders(options: {
       const oauthSetupUrl = typeof row.oauth_client_setup_url === 'string' && row.oauth_client_setup_url
         ? row.oauth_client_setup_url
         : null;
-      return { name, displayName, authTypes, oauthSetupUrl };
+      const rawScopes = Array.isArray(row.default_scopes)
+        ? row.default_scopes
+        : Array.isArray(row.scopes)
+          ? row.scopes
+          : [];
+      const scopes = rawScopes.filter((value): value is string => typeof value === 'string').slice(0, 20);
+      return { name, displayName, authTypes, scopes, oauthSetupUrl };
     })
     .filter((row): row is GatewayProviderInfo => row !== null);
 }
