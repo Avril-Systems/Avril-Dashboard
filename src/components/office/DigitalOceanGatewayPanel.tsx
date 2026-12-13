@@ -88,7 +88,11 @@ export default function DigitalOceanGatewayPanel({
         headers: authHeaders(),
       });
       const body = await response.json().catch(() => null);
-      if (!response.ok || body?.ok !== true) throw new Error(body?.error?.code ?? 'provision_failed');
+      if (!response.ok || body?.ok !== true) {
+        const code = body?.error?.code ?? 'provision_failed';
+        const reason = body?.error?.reason ? ` · ${body.error.reason}` : '';
+        throw new Error(`${code}${reason}`);
+      }
       await refresh();
       publish({
         kind: 'ok',
@@ -96,8 +100,11 @@ export default function DigitalOceanGatewayPanel({
           ? `Integración activa con ${body.tools} herramienta(s) de solo lectura.`
           : 'La integración ya estaba activa; no se crearon recursos.',
       });
-    } catch {
-      publish({ kind: 'error', text: 'No se pudo activar la integración. Revisa tu rol y el token del servidor.' });
+    } catch (error) {
+      publish({
+        kind: 'error',
+        text: `No se pudo activar: ${error instanceof Error ? error.message : 'error desconocido'}`,
+      });
     } finally {
       setBusy(false);
     }

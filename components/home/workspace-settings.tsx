@@ -28,6 +28,8 @@ import {
   Users,
 } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
+import OAuthConnectionPanel from '@/src/components/office/OAuthConnectionPanel';
+import DigitalOceanGatewayPanel from '@/src/components/office/DigitalOceanGatewayPanel';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
 
@@ -1101,6 +1103,17 @@ export default function WorkspaceSettings({
         >
           Abrir Office → Team
         </button>
+      </Section>
+
+      <Section
+        title="Herramientas y MCPs conectados"
+        description="Conecta proveedores externos y revisa las capacidades disponibles para tus agentes. Las credenciales quedan en el proveedor; nunca en el navegador."
+        icon={Plug}
+      >
+        <div className="grid gap-3 lg:grid-cols-2">
+          <OAuthConnectionPanel provider="google" label="Google Workspace" />
+          <DigitalOceanGatewayPanel />
+        </div>
       </Section>
 
       <Section

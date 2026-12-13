@@ -52,8 +52,9 @@ Cliente (empresa) ── sesión Avril ──► Avril backend ── token de s
 - `DELETE /api/integrations/digitalocean/connections?provider=...&connectionId=...`
   - Verifica que la conexión pertenezca al actor antes de borrarla en DigitalOcean.
 
-En la UI (`/agents/swarmy`): panel **DigitalOcean Action Gateway** con
-*Activar integración*, *Conectar cuenta*, *Verificar estado* y *Desconectar*.
+En la UI: **Ajustes → Herramientas y MCPs conectados** (y también en `/agents/swarmy`),
+panel **DigitalOcean Action Gateway** con *Activar integración*, *Conectar cuenta*,
+*Verificar estado* y *Desconectar*.
 
 ---
 

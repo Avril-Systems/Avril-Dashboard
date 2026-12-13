@@ -13,6 +13,7 @@ import { GATEWAY_PACK_PROVIDERS } from '../../../convex/lib/gatewayProviders.ts'
 const CONTROL_PLANE_BASE = 'https://api.digitalocean.com/v2/action-gateway';
 const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_TOOLS = 100;
+const MAX_TOOLS_PER_PROVIDER = 20;
 
 export class GatewayControlPlaneError extends Error {
   status: number;
@@ -255,17 +256,22 @@ export async function listReadOnlyCatalogTools(options: {
         throw error;
       }
       const definitions = Array.isArray(json.definitions) ? json.definitions : [];
+      let providerCount = 0;
       for (const raw of definitions) {
+        if (providerCount >= MAX_TOOLS_PER_PROVIDER) break;
         if (!raw || typeof raw !== 'object') continue;
         const tool = raw as Record<string, unknown>;
         const name = typeof tool.name === 'string' ? tool.name : '';
+        const toolSlug = typeof tool.toolSlug === 'string' ? tool.toolSlug.trim() : '';
+        const slug = toolSlug || name;
         const annotations = tool.annotations && typeof tool.annotations === 'object'
           ? (tool.annotations as Record<string, unknown>)
           : {};
-        if (!name || seen.has(name)) continue;
+        if (!slug || seen.has(slug)) continue;
         if (annotations.readOnlyHint !== true || annotations.destructiveHint === true) continue;
-        seen.add(name);
-        selected.push({ name, provider });
+        seen.add(slug);
+        selected.push({ name: slug, provider });
+        providerCount += 1;
         if (selected.length >= MAX_TOOLS) return selected;
       }
       if (definitions.length < 100) break;
