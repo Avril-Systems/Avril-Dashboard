@@ -12,6 +12,7 @@ import {
   deleteConnection,
   getConnection,
   listConnections,
+  listProviderCredentials,
   GatewayControlPlaneError,
 } from '@/src/lib/gateway/digitalOceanControlPlane';
 
@@ -62,10 +63,17 @@ export async function POST(req: Request) {
     : undefined;
 
   try {
+    const credentials = await listProviderCredentials().catch(() => []);
+    const credential = credentials.find(
+      (row) =>
+        row.provider === provider &&
+        (row.status === 'PROVIDER_CREDENTIAL_STATUS_ACTIVE' || row.status === 'active'),
+    );
     const created = await createConnection({
       provider,
       actorId: context.target.actorId,
       ...(scopes?.length ? { scopes } : {}),
+      ...(credential ? { credentialId: credential.id } : {}),
     });
     return sensitive(
       NextResponse.json({
@@ -96,6 +104,18 @@ export async function POST(req: Request) {
       );
     }
     if (error instanceof GatewayControlPlaneError) {
+      const missingClient = /team OAuth client|oauth client/i.test(error.message);
+      const needsKey = /api key|api_key/i.test(error.message);
+      if (missingClient) {
+        return oauthError(
+          409,
+          'PROVIDER_CREDENTIAL_REQUIRED',
+          'Este proveedor requiere una OAuth app registrada por Avril en DigitalOcean (credencial del equipo).',
+        );
+      }
+      if (needsKey) {
+        return oauthError(400, 'PROVIDER_NEEDS_API_KEY', 'Este proveedor requiere una API key; aún no está soportado.');
+      }
       return oauthError(502, 'GATEWAY_CONNECTION_FAILED', 'DigitalOcean no pudo crear la conexión.', {
         reason: error.code,
       });

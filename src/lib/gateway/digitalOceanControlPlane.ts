@@ -33,6 +33,19 @@ export type GatewayEndpoint = {
   actorId: string | null;
 };
 
+export type GatewayProviderCredential = {
+  id: string;
+  provider: string;
+  status: string;
+};
+
+export type GatewayProviderInfo = {
+  name: string;
+  displayName: string;
+  authTypes: string[];
+  oauthSetupUrl: string | null;
+};
+
 export type GatewayConnection = {
   id: string;
   provider: string;
@@ -183,6 +196,7 @@ export async function createConnection(input: {
   provider: string;
   actorId: string;
   scopes?: string[];
+  credentialId?: string;
   token?: string;
   fetchImpl?: FetchImpl;
 }): Promise<{
@@ -196,6 +210,9 @@ export async function createConnection(input: {
       provider: input.provider,
       user_id: input.actorId,
       ...(input.scopes?.length ? { scopes: input.scopes } : {}),
+      ...(input.credentialId
+        ? { credential: { team_credential: { credential_id: input.credentialId } } }
+        : {}),
     },
   });
   const connection = toConnection(json.connection);
@@ -294,4 +311,69 @@ export function buildGatewayPolicy(tools: string[]): {
       { tool: 'action_code', action: 'deny' },
     ],
   };
+}
+
+/** Credenciales de proveedor registradas por el equipo (sin secretos). */
+export async function listProviderCredentials(options: {
+  token?: string;
+  fetchImpl?: FetchImpl;
+} = {}): Promise<GatewayProviderCredential[]> {
+  const json = await request('GET', '/provider-credentials?per_page=100', options);
+  const rows = Array.isArray(json.credentials) ? json.credentials : [];
+  return rows
+    .map((raw) => {
+      if (!raw || typeof raw !== 'object') return null;
+      const row = raw as Record<string, unknown>;
+      const id = typeof row.id === 'string' ? row.id : '';
+      const provider = typeof row.provider === 'string' ? row.provider : '';
+      const status = typeof row.status === 'string' ? row.status : '';
+      if (!id || !provider) return null;
+      return { id, provider, status };
+    })
+    .filter((row): row is GatewayProviderCredential => row !== null);
+}
+
+/** Catálogo de proveedores activos (1,129 en el equipo actual). */
+export async function listProviders(options: {
+  token?: string;
+  fetchImpl?: FetchImpl;
+} = {}): Promise<GatewayProviderInfo[]> {
+  const json = await request('GET', '/tools/providers', options);
+  const rows = Array.isArray(json.providers) ? json.providers : [];
+  return rows
+    .map((raw) => {
+      if (!raw || typeof raw !== 'object') return null;
+      const row = raw as Record<string, unknown>;
+      const name = typeof row.name === 'string' ? row.name : '';
+      if (!name) return null;
+      const displayName = typeof row.display_name === 'string' && row.display_name ? row.display_name : name;
+      const authTypes = Array.isArray(row.auth_types)
+        ? row.auth_types.filter((value): value is string => typeof value === 'string')
+        : [];
+      const oauthSetupUrl = typeof row.oauth_client_setup_url === 'string' && row.oauth_client_setup_url
+        ? row.oauth_client_setup_url
+        : null;
+      return { name, displayName, authTypes, oauthSetupUrl };
+    })
+    .filter((row): row is GatewayProviderInfo => row !== null);
+}
+
+/** Reglas de conexión: qué proveedor puede conectarse con la infraestructura actual. */
+export function providerAvailability(
+  provider: GatewayProviderInfo,
+  credentialProviders: ReadonlySet<string>,
+): { connectable: boolean; reason: string } {
+  const types = provider.authTypes;
+  if (types.includes('oauth') || types.includes('none') || types.includes('shared_api_key')) {
+    return { connectable: true, reason: '' };
+  }
+  if (types.includes('user_oauth_app')) {
+    return credentialProviders.has(provider.name)
+      ? { connectable: true, reason: '' }
+      : { connectable: false, reason: 'requires_team_oauth_client' };
+  }
+  if (types.includes('user_token')) {
+    return { connectable: false, reason: 'requires_user_token' };
+  }
+  return { connectable: false, reason: 'unavailable' };
 }

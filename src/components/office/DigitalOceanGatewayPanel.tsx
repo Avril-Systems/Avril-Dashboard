@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
@@ -16,14 +16,28 @@ type Status = {
   endpointUrl?: string;
   connections: Connection[];
 };
+type Provider = {
+  name: string;
+  displayName: string;
+  authTypes: string[];
+  connectable: boolean;
+  reason: string;
+};
 type Notice = { kind: 'ok' | 'error' | 'info'; text: string } | null;
 type ConnectResult = { provider: string; status: string; connectUrl: string | null; verificationCode: string | null };
+
+const REASON_LABEL: Record<string, string> = {
+  requires_team_oauth_client: 'requiere OAuth app de Avril',
+  requires_user_token: 'requiere API key (próximamente)',
+  unavailable: 'no disponible',
+};
 
 /**
  * DigitalOcean Action Gateway gestionado por Avril.
  *
  * - Activa el endpoint de la organización (actor derivado server-side).
- * - Conecta proveedores externos con enlace + código; el token lo custodia DO.
+ * - Catálogo de 1,129 proveedores con búsqueda y disponibilidad real.
+ * - Conecta proveedores con enlace + código; el token lo custodia DO.
  * - Solo lectura: action_invoke y action_code están denegados por política.
  */
 export default function DigitalOceanGatewayPanel({
@@ -36,7 +50,11 @@ export default function DigitalOceanGatewayPanel({
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [provider, setProvider] = useState('gmail');
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providersMeta, setProvidersMeta] = useState({ total: 0, connectable: 0 });
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [providerQuery, setProviderQuery] = useState('');
+  const [selected, setSelected] = useState<Provider | null>(null);
   const [connectResult, setConnectResult] = useState<ConnectResult | null>(null);
   const [message, setMessage] = useState<Notice>(notice ?? null);
 
@@ -58,6 +76,9 @@ export default function DigitalOceanGatewayPanel({
       const body = await response.json().catch(() => null);
       if (!response.ok || body?.ok !== true) {
         setStatus(null);
+        if (response.status === 403) {
+          setMessage({ kind: 'error', text: 'Tu rol no permite ver esta integración.' });
+        }
         return;
       }
       setStatus({
@@ -73,9 +94,37 @@ export default function DigitalOceanGatewayPanel({
     }
   }, []);
 
+  const loadProviders = useCallback(async () => {
+    setProvidersLoading(true);
+    try {
+      const response = await fetch('/api/integrations/digitalocean/providers', {
+        cache: 'no-store',
+        credentials: 'include',
+        headers: authHeaders(),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || body?.ok !== true) return;
+      const rows = Array.isArray(body.providers) ? (body.providers as Provider[]) : [];
+      setProviders(rows);
+      setProvidersMeta({ total: body.total ?? rows.length, connectable: body.connectable ?? 0 });
+      setSelected((current) => {
+        if (current) return current;
+        return rows.find((provider) => provider.name === 'gmail' && provider.connectable)
+          ?? rows.find((provider) => provider.connectable)
+          ?? null;
+      });
+    } finally {
+      setProvidersLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (status?.active) void loadProviders();
+  }, [status?.active, loadProviders]);
 
   async function activate() {
     setBusy(true);
@@ -111,6 +160,7 @@ export default function DigitalOceanGatewayPanel({
   }
 
   async function connect() {
+    if (!selected?.connectable) return;
     setBusy(true);
     publish(null);
     setConnectResult(null);
@@ -120,10 +170,14 @@ export default function DigitalOceanGatewayPanel({
         cache: 'no-store',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ provider }),
+        body: JSON.stringify({ provider: selected.name }),
       });
       const body = await response.json().catch(() => null);
-      if (!response.ok || body?.ok !== true) throw new Error(body?.error?.code ?? 'connect_failed');
+      if (!response.ok || body?.ok !== true) {
+        const code = body?.error?.code ?? 'connect_failed';
+        const detail = body?.error?.message ? `: ${body.error.message}` : '';
+        throw new Error(`${code}${detail}`);
+      }
       setConnectResult({
         provider: body.provider,
         status: body.status,
@@ -136,8 +190,11 @@ export default function DigitalOceanGatewayPanel({
           ? { kind: 'info', text: `Ya existe una conexión de ${body.provider} (${body.status}).` }
           : { kind: 'ok', text: 'Enlace de conexión generado. Compáralo con el código antes de autorizar.' },
       );
-    } catch {
-      publish({ kind: 'error', text: 'No se pudo iniciar la conexión del proveedor.' });
+    } catch (error) {
+      publish({
+        kind: 'error',
+        text: `No se pudo conectar: ${error instanceof Error ? error.message : 'error desconocido'}`,
+      });
     } finally {
       setBusy(false);
     }
@@ -164,6 +221,17 @@ export default function DigitalOceanGatewayPanel({
       setBusy(false);
     }
   }
+
+  const filteredProviders = useMemo(() => {
+    const query = providerQuery.trim().toLowerCase();
+    const source = query
+      ? providers.filter(
+          (provider) =>
+            provider.name.toLowerCase().includes(query) || provider.displayName.toLowerCase().includes(query),
+        )
+      : providers.filter((provider) => provider.connectable);
+    return source.slice(0, 40);
+  }, [providers, providerQuery]);
 
   const active = status?.active === true;
 
@@ -194,37 +262,77 @@ export default function DigitalOceanGatewayPanel({
 
       {active ? (
         <>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-xs text-muted-foreground">
-              Proveedor
-              <input
-                value={provider}
-                onChange={(event) => setProvider(event.target.value.toLowerCase())}
-                className="ml-2 rounded-md border bg-background px-2 py-1 text-sm"
-                placeholder="gmail"
-              />
-            </label>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {providersLoading
+                  ? 'Cargando catálogo de proveedores…'
+                  : `${providersMeta.total.toLocaleString('es-MX')} servicios en DigitalOcean · ${providersMeta.connectable} conectables ahora`}
+              </span>
+              <button
+                type="button"
+                onClick={() => void refresh()}
+                disabled={busy}
+                className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
+              >
+                Verificar estado
+              </button>
+            </div>
+            <input
+              value={providerQuery}
+              onChange={(event) => setProviderQuery(event.target.value)}
+              className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+              placeholder="Buscar proveedor: gmail, github, notion, slack…"
+            />
+            <div className="max-h-40 overflow-y-auto rounded-md border border-border/60">
+              {filteredProviders.length ? (
+                filteredProviders.map((provider) => (
+                  <button
+                    key={provider.name}
+                    type="button"
+                    onClick={() => setSelected(provider)}
+                    className={`flex w-full flex-wrap items-center justify-between gap-2 border-b border-border/40 px-2 py-1.5 text-left text-xs last:border-0 hover:bg-muted/60 ${
+                      selected?.name === provider.name ? 'bg-muted' : ''
+                    }`}
+                  >
+                    <span>
+                      {provider.displayName}{' '}
+                      <span className="font-mono text-[10px] text-muted-foreground">{provider.name}</span>
+                    </span>
+                    <span className={provider.connectable ? 'text-mint-text' : 'text-muted-foreground'}>
+                      {provider.connectable ? 'conectable' : REASON_LABEL[provider.reason] ?? provider.reason}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <p className="px-2 py-2 text-xs text-muted-foreground">
+                  {providerQuery ? 'Sin resultados.' : 'Sin proveedores conectables en el catálogo.'}
+                </p>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {selected
+                ? selected.connectable
+                  ? `Seleccionado: ${selected.displayName}. Pulsa Conectar cuenta.`
+                  : `Seleccionado: ${selected.displayName} · ${REASON_LABEL[selected.reason] ?? selected.reason}.`
+                : 'Selecciona un proveedor del catálogo.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void connect()}
-              disabled={busy || !provider}
+              disabled={busy || !selected?.connectable}
               className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
               {busy ? 'Conectando…' : 'Conectar cuenta'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              disabled={busy}
-              className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            >
-              Verificar estado
             </button>
           </div>
 
           {connectResult?.connectUrl ? (
             <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
-              <p className="font-medium">Autoriza en {connectResult.provider}</p>
+              <p className="font-medium">Autoriza {connectResult.provider}</p>
               <a
                 href={connectResult.connectUrl}
                 target="_blank"

@@ -12,7 +12,10 @@ import {
   createEndpoint,
   listConnections,
   listEndpoints,
+  listProviderCredentials,
+  listProviders,
   listReadOnlyCatalogTools,
+  providerAvailability,
 } from '../src/lib/gateway/digitalOceanControlPlane.ts';
 
 const TOKEN = 'test-token';
@@ -150,4 +153,55 @@ test('la política permite solo las tools dadas y la búsqueda', () => {
     policy.rules.map((rule) => `${rule.tool}:${rule.action}`),
     ['action_search:allow', 'gmail_list_labels:allow', 'action_invoke:deny', 'action_code:deny'],
   );
+});
+
+test('lista credenciales del equipo sin secretos', async () => {
+  const fetchImpl = async () =>
+    jsonResponse({
+      credentials: [
+        { id: 'cred-1', provider: 'gmail', status: 'PROVIDER_CREDENTIAL_STATUS_ACTIVE', secret: 'no-debe-salir' },
+      ],
+    });
+  const credentials = await listProviderCredentials({ token: TOKEN, fetchImpl });
+  assert.deepEqual(credentials, [{ id: 'cred-1', provider: 'gmail', status: 'PROVIDER_CREDENTIAL_STATUS_ACTIVE' }]);
+});
+
+test('lista proveedores y calcula disponibilidad', async () => {
+  const fetchImpl = async () =>
+    jsonResponse({
+      providers: [
+        { name: 'gmail', display_name: 'Gmail', auth_types: ['user_oauth_app'], oauth_client_setup_url: 'https://console.cloud.google.com/auth/clients' },
+        { name: 'github', display_name: 'GitHub', auth_types: ['oauth', 'user_oauth_app'] },
+        { name: 'slack', display_name: 'Slack', auth_types: ['user_token'] },
+      ],
+    });
+  const providers = await listProviders({ token: TOKEN, fetchImpl });
+  assert.equal(providers.length, 3);
+  assert.equal(providers[0].displayName, 'Gmail');
+  assert.deepEqual(providerAvailability(providers[0], new Set()), { connectable: false, reason: 'requires_team_oauth_client' });
+  assert.deepEqual(providerAvailability(providers[0], new Set(['gmail'])), { connectable: true, reason: '' });
+  assert.deepEqual(providerAvailability(providers[1], new Set()), { connectable: true, reason: '' });
+  assert.deepEqual(providerAvailability(providers[2], new Set()), { connectable: false, reason: 'requires_user_token' });
+});
+
+test('la conexión usa la credencial del equipo cuando existe', async () => {
+  let body = null;
+  const fetchImpl = async (_url, init) => {
+    body = JSON.parse(init.body);
+    return jsonResponse(
+      {
+        connection: { id: 'c1', provider: 'gmail', user_id: 'org-a', status: 'pending' },
+        authorization: { connect_url: 'https://cloud.digitalocean.com/connect/abc', verification_code: '123456' },
+      },
+      201,
+    );
+  };
+  await createConnection({
+    provider: 'gmail',
+    actorId: 'org-a',
+    credentialId: 'cred-1',
+    token: TOKEN,
+    fetchImpl,
+  });
+  assert.deepEqual(body.credential, { team_credential: { credential_id: 'cred-1' } });
 });

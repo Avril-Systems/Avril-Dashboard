@@ -43,9 +43,15 @@ Cliente (empresa) ── sesión Avril ──► Avril backend ── token de s
 
 ## 3. Conexión y desconexión de proveedores
 
+- `GET /api/integrations/digitalocean/providers`
+  - Devuelve el catálogo completo de DigitalOcean (**1,129 servicios**), con
+    búsqueda y marca de conectable según `auth_types` y las credenciales del equipo.
 - `POST /api/integrations/digitalocean/connections` `{ provider, scopes? }`
   - Usa el **actor del target** (nunca el del cliente).
+  - Si el proveedor exige OAuth propio (`user_oauth_app`), reutiliza
+    automáticamente la credencial de equipo registrada en DigitalOcean (p. ej. Gmail).
   - Devuelve `connectUrl` + `verificationCode` una sola vez; Avril no los persiste.
+  - Si falta la credencial, responde `PROVIDER_CREDENTIAL_REQUIRED` con un mensaje claro.
   - Si la conexión ya existe, devuelve su estado (`existing: true`).
 - `GET /api/integrations/digitalocean/status`
   - Devuelve target y conexiones del actor: `{id, provider, status}`.
@@ -107,8 +113,9 @@ Typecheck, build, `tsc` de Convex y deploy dev: OK.
 
 - **Límite de endpoints** del equipo DO (~50 por defecto): el aprovisionamiento
   devuelve `endpoint_limit_exceeded` sin crear nada.
-- **Packs curados**: hoy se seleccionan tools read-only de 8 proveedores; ampliar
-  la lista es una constante.
+- **Packs curados**: el endpoint habilita tools read-only de 8 packs; conectar
+  un proveedor fuera de esos packs no añade sus tools hasta ampliar el endpoint.
+  El catálogo de Ajustes sí muestra los 1,129 servicios y su disponibilidad.
 - **Status admin-only**: el panel requiere rol admin; un operator no ve estado.
 - **Sin escrituras**: `action_invoke` y `action_code` permanecen denegados.
 - **Sin llamadas facturables** en la validación de esta fase.
