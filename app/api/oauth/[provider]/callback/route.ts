@@ -31,7 +31,12 @@ export async function GET(req: Request, { params }: { params: { provider: string
     target.searchParams.set('provider', provider ?? 'unknown');
     if (reason) target.searchParams.set('reason', reason);
     const response = NextResponse.redirect(target, 302);
-    if (provider) response.headers.append('Set-Cookie', clearOAuthStateCookie(oauthStateCookieName(provider), provider));
+    if (provider) {
+      response.headers.append(
+        'Set-Cookie',
+        clearOAuthStateCookie(oauthStateCookieName(provider), provider, requestUrl.protocol === 'https:'),
+      );
+    }
     return sensitive(response);
   };
 

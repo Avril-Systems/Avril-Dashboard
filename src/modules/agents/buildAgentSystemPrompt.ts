@@ -148,6 +148,11 @@ function buildAssignedCapabilitiesBlock(capabilities?: AgentPromptCapability[]):
         }`
     ),
     'Args: `list_extension_tools`; ejecuta con `invoke_extension` (workers/cola).',
+    ...(capabilities.some((capability) => capability.key.startsWith('google-'))
+      ? [
+          'Google Workspace es solo lectura en este piloto: no envíes correos, no modifiques archivos, eventos ni tareas. Si el usuario pide una escritura, dilo con claridad.',
+        ]
+      : []),
   ].join('\n');
 }
 

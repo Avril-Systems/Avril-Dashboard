@@ -184,20 +184,39 @@ export const upsertOAuthConnectionServer = mutation({
       )
       .first();
 
-    const base = {
-      status: 'active' as const,
+    /**
+     * No se envían campos `undefined` al patch: en Convex eso borra el campo.
+     * Google puede devolver `refresh_token` solo en el primer consentimiento;
+     * al reconectar sin uno nuevo hay que conservar el anterior.
+     */
+    const base: {
+      status: 'active';
+      ownerAddress: string;
+      externalAccountId?: string;
+      externalTeamId?: string;
+      accountLabel?: string;
+      scope: string;
+      endpointUrl: string;
+      accessTokenIv: string;
+      accessTokenTag: string;
+      accessTokenCiphertext: string;
+      refreshTokenIv?: string;
+      refreshTokenTag?: string;
+      refreshTokenCiphertext?: string;
+      expiresAt: number;
+      refreshLeaseId?: string;
+      refreshLeaseExpiresAt?: number;
+      lastError?: string;
+      updatedBy: string;
+      updatedAt: string;
+    } = {
+      status: 'active',
       ownerAddress: args.ownerAddress.toLowerCase(),
-      externalAccountId: args.externalAccountId,
-      externalTeamId: args.externalTeamId,
-      accountLabel: args.accountLabel,
       scope: args.scope,
       endpointUrl,
       accessTokenIv: args.accessToken.iv,
       accessTokenTag: args.accessToken.tag,
       accessTokenCiphertext: args.accessToken.ciphertext,
-      refreshTokenIv: args.refreshToken?.iv,
-      refreshTokenTag: args.refreshToken?.tag,
-      refreshTokenCiphertext: args.refreshToken?.ciphertext,
       expiresAt: args.expiresAt,
       refreshLeaseId: undefined,
       refreshLeaseExpiresAt: undefined,
@@ -205,6 +224,14 @@ export const upsertOAuthConnectionServer = mutation({
       updatedBy: args.actorAddress.toLowerCase(),
       updatedAt: timestamp,
     };
+    if (args.externalAccountId !== undefined) base.externalAccountId = args.externalAccountId;
+    if (args.externalTeamId !== undefined) base.externalTeamId = args.externalTeamId;
+    if (args.accountLabel !== undefined) base.accountLabel = args.accountLabel;
+    if (args.refreshToken) {
+      base.refreshTokenIv = args.refreshToken.iv;
+      base.refreshTokenTag = args.refreshToken.tag;
+      base.refreshTokenCiphertext = args.refreshToken.ciphertext;
+    }
 
     if (existing) {
       await ctx.db.patch(existing._id, base);
@@ -316,6 +343,13 @@ export const getOAuthConnectionForAdminServer = query({
         iv: row.accessTokenIv,
         tag: row.accessTokenTag,
       },
+      refreshToken: row.refreshTokenCiphertext
+        ? {
+            ciphertext: row.refreshTokenCiphertext,
+            iv: row.refreshTokenIv ?? '',
+            tag: row.refreshTokenTag ?? '',
+          }
+        : null,
     };
   },
 });
@@ -337,6 +371,7 @@ export const claimOAuthRefreshServer = mutation({
     const row = await ctx.db.get(args.connectionId);
     if (!row) return { claimed: false as const, code: 'not_found' as const };
     if (row.status === 'revoked') return { claimed: false as const, code: 'revoked' as const };
+    if (row.status === 'reauth_required') return { claimed: false as const, code: 'reauth_required' as const };
 
     const now = Date.now();
     const leaseMs = Math.min(60_000, Math.max(5_000, Math.trunc(args.leaseMs ?? 20_000)));
@@ -436,8 +471,9 @@ export const markOAuthConnectionErrorServer = mutation({
 
     const row = await ctx.db.get(args.connectionId);
     if (!row) return { ok: false as const };
+    const needsReconnect = /invalid_grant|invalid_token|refresh_token_missing|token_expired|reauth/i.test(args.error);
     await ctx.db.patch(row._id, {
-      status: 'error',
+      status: needsReconnect ? 'reauth_required' : 'error',
       lastError: args.error.slice(0, 300),
       refreshLeaseId: undefined,
       refreshLeaseExpiresAt: undefined,

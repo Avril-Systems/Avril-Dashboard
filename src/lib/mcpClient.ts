@@ -96,7 +96,13 @@ export function sanitizeText(raw: unknown, max = 200_000): string {
 export function classifyToolError(text: string): McpErrorKind {
   if (/rate.?limit|too many requests|quota exceeded/i.test(text)) return 'rate_limited';
   if (/timed?\s*out|timeout|deadline exceeded/i.test(text)) return 'timeout';
-  if (/unauthori[sz]ed|oauth|authentication required|forbidden|invalid credentials|missing.*scope/i.test(text)) return 'auth';
+  if (
+    /unauthori[sz]ed|oauth|authentication required|forbidden|invalid credentials|invalid token|invalid_grant|token (?:has )?expired|permission[_ ]denied|does not have permission|missing.*scope|insufficient.*scope/i.test(
+      text,
+    )
+  ) {
+    return 'auth';
+  }
   if (/input validation|invalid (arguments|params|url|input)|validation error|required field|missing required/i.test(text)) return 'validation';
   return 'tool_error';
 }

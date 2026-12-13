@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
 import { buildOAuthMcpHeaders, detectGatewayApprovalRequired, getOAuthAccessToken } from '../src/lib/oauth/runtime.ts';
+import { sanitizeGoogleWorkspaceResult } from '../src/lib/googleWorkspaceResult.ts';
 import { MonidBlocked, runMonidTool } from '../src/lib/monid.ts';
 import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
@@ -293,7 +294,11 @@ async function runExtensionInvocation(input, ctx) {
       oauthHeaders = buildOAuthMcpHeaders(token.accessToken);
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'oauth_unavailable';
-      const blocked = code === 'not_connected' || code === 'connection_revoked' || code === 'refresh_missing';
+      const blocked =
+        code === 'not_connected' ||
+        code === 'connection_revoked' ||
+        code === 'refresh_missing' ||
+        code === 'reauth_required';
       const message = `oauth_unavailable:${code}`;
       if (blocked) throw new AdapterBlockedError(message);
       throw extensionFailure(message, {
@@ -354,9 +359,17 @@ async function runExtensionInvocation(input, ctx) {
   }
 
   const structured = called.data?.structured ?? null;
+  const rawText = typeof called.data?.text === 'string' ? called.data.text : null;
+  const isGoogleWorkspace = plan.authProvider === 'google';
+  // Google devuelve cuerpos de correos/docs. Se persiste solo una vista previa;
+  // el original se consulta en Google (viewUrl) y no queda en la actividad.
+  const safe = isGoogleWorkspace
+    ? sanitizeGoogleWorkspaceResult({ structured, text: rawText })
+    : null;
+  const safeStructured = safe?.structured ?? structured;
+  const text = safe?.text ?? rawText;
   // You.com sigue usando su forma `results.web`; Exa y otros devuelven texto.
-  const legacyItems = compactSearchResults(structured, EXTENSION_MAX_ITEMS);
-  const text = typeof called.data?.text === 'string' ? called.data.text : null;
+  const legacyItems = compactSearchResults(safeStructured, EXTENSION_MAX_ITEMS);
   const items = legacyItems.length ? legacyItems : extractTextItems(text ?? '', EXTENSION_MAX_ITEMS);
   const citations = Array.isArray(called.data?.citations) ? called.data.citations : [];
   return {
@@ -367,10 +380,18 @@ async function runExtensionInvocation(input, ctx) {
       httpStatus: called.httpStatus ?? null,
       resultCount: items.length,
       citationCount: citations.length,
-      bytes: typeof called.data?.bytes === 'number' ? called.data.bytes : text?.length ?? 0,
+      bytes: typeof called.data?.bytes === 'number' ? called.data.bytes : rawText?.length ?? 0,
       truncated: called.data?.truncated === true,
       ...(provider ? { provider } : {}),
       ...(called.data?.requestId ? { requestId: String(called.data.requestId) } : {}),
+      ...(safe
+        ? {
+            contentPolicy: 'preview_only',
+            contentTruncated: safe.truncated,
+            contentPersistedBytes: safe.persistedBytes,
+            contentOriginalBytes: safe.originalBytes,
+          }
+        : {}),
     },
     items,
     ...(text ? { text } : {}),

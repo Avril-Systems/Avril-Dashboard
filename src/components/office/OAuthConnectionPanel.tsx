@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
-const PROVIDER = 'digitalocean';
 
 function authHeaders(): Record<string, string> {
   return DASHBOARD_TOKEN ? { 'x-dashboard-token': DASHBOARD_TOKEN } : {};
@@ -20,6 +19,17 @@ type ConnectionStatus = {
 
 type Notice = { kind: 'ok' | 'error' | 'info'; text: string } | null;
 
+type Props = {
+  /** digitalocean | google (extensible). */
+  provider?: string;
+  label?: string;
+  description?: string;
+  /** Body para /api/orchestration/extensions/discover. */
+  discoverPayload?: Record<string, unknown>;
+  notice?: Notice;
+  onNotice?: (notice: Notice) => void;
+};
+
 function formatExpiry(expiresAt: number | null): string | null {
   if (!expiresAt) return null;
   try {
@@ -29,24 +39,44 @@ function formatExpiry(expiresAt: number | null): string | null {
   }
 }
 
+function defaultDiscoverPayload(provider: string): Record<string, unknown> {
+  if (provider === 'google') {
+    return { authMode: 'oauth', authProvider: 'google' };
+  }
+  return {
+    key: 'digitalocean-action-gateway',
+    name: 'DigitalOcean Action Gateway',
+    authMode: 'oauth',
+    authProvider: provider,
+  };
+}
+
 /**
- * Conexión OAuth de la organización con el Action Gateway.
+ * Conexión OAuth de la organización.
  *
  * - Solo muestra estado; los tokens viven en el servidor.
- * - "Descubrir" registra las tools read-only como capacidad de la organización.
+ * - "Descubrir" registra las tools read-only como capacidades de la organización.
  * - Conectar/desconectar exige rol admin (lo revalida Convex).
  */
 export default function OAuthConnectionPanel({
+  provider = 'digitalocean',
+  label,
+  description,
+  discoverPayload,
   notice,
   onNotice,
-}: {
-  notice?: Notice;
-  onNotice?: (notice: Notice) => void;
-}) {
+}: Props) {
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Notice>(notice ?? null);
+
+  const title = label ?? (provider === 'google' ? 'Google Workspace' : 'DigitalOcean Action Gateway');
+  const helper =
+    description ??
+    (provider === 'google'
+      ? 'Solo lectura. Conecta la cuenta de Google que la organización autoriza; los agentes verán lo que esa cuenta pueda ver.'
+      : 'Conexión OAuth de la organización con el Action Gateway. Solo se habilitan herramientas de lectura.');
 
   const publish = useCallback(
     (next: Notice) => {
@@ -56,9 +86,10 @@ export default function OAuthConnectionPanel({
     [onNotice],
   );
 
+
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`/api/oauth/${PROVIDER}/status`, {
+      const response = await fetch(`/api/oauth/${encodeURIComponent(provider)}/status`, {
         cache: 'no-store',
         credentials: 'include',
         headers: authHeaders(),
@@ -80,7 +111,7 @@ export default function OAuthConnectionPanel({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [provider]);
 
   useEffect(() => {
     void refresh();
@@ -90,7 +121,7 @@ export default function OAuthConnectionPanel({
     setBusy(true);
     publish(null);
     try {
-      const response = await fetch(`/api/oauth/${PROVIDER}/disconnect`, {
+      const response = await fetch(`/api/oauth/${encodeURIComponent(provider)}/disconnect`, {
         method: 'POST',
         cache: 'no-store',
         credentials: 'include',
@@ -121,31 +152,38 @@ export default function OAuthConnectionPanel({
         cache: 'no-store',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          key: 'digitalocean-action-gateway',
-          name: 'DigitalOcean Action Gateway',
-          authMode: 'oauth',
-          authProvider: PROVIDER,
-        }),
+        body: JSON.stringify(discoverPayload ?? defaultDiscoverPayload(provider)),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || body?.ok !== true) {
         const code = body?.error?.code ?? 'DISCOVERY_FAILED';
         throw new Error(String(code));
       }
-      const count = Array.isArray(body.tools) ? body.tools.length : 0;
+      const extensionCount = Array.isArray(body.extensions) ? body.extensions.length : 0;
+      const toolCount = Array.isArray(body.tools)
+        ? body.tools.length
+        : Array.isArray(body.extensions)
+          ? body.extensions.reduce((sum: number, extension: { tools?: unknown[] }) => sum + (extension.tools?.length ?? 0), 0)
+          : 0;
       publish({
         kind: 'ok',
-        text: `Capacidad registrada con ${count} herramienta(s) de solo lectura. Asígnalas a un agente desde Extensions.`,
+        text:
+          extensionCount > 0
+            ? `Registrados ${extensionCount} pack(s) con ${toolCount} herramienta(s) de solo lectura. Asígnalos a los agentes que los necesiten.`
+            : `Capacidad registrada con ${toolCount} herramienta(s) de solo lectura. Asígnalas a un agente desde Extensions.`,
       });
     } catch (error) {
       const code = error instanceof Error ? error.message : 'DISCOVERY_FAILED';
       const text =
         code === 'OAUTH_NOT_CONNECTED'
           ? 'Conecta primero la cuenta antes de descubrir herramientas.'
-          : code === 'MCP_NO_READ_ONLY_TOOLS'
-            ? 'El proveedor no expuso herramientas de solo lectura.'
-            : 'No se pudo descubrir el catálogo del proveedor.';
+          : code === 'OAUTH_REAUTH_REQUIRED'
+            ? 'La conexión caducó o fue revocada. Vuelve a conectar la cuenta.'
+            : code === 'GOOGLE_SCOPES_MISSING'
+              ? 'La cuenta no concedió los scopes necesarios. Reconecta y acepta los permisos de lectura.'
+              : code === 'MCP_NO_READ_ONLY_TOOLS'
+                ? 'El proveedor no expuso herramientas de solo lectura.'
+                : 'No se pudo descubrir el catálogo del proveedor.';
       publish({ kind: 'error', text });
     } finally {
       setBusy(false);
@@ -153,28 +191,29 @@ export default function OAuthConnectionPanel({
   }
 
   const expiry = formatExpiry(status?.expiresAt ?? null);
+  const needsReauth = status?.status === 'reauth_required' || status?.status === 'error';
 
   return (
     <GlassPanel className="space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-medium">DigitalOcean Action Gateway</p>
+          <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">
             {loading
               ? 'Consultando conexión…'
               : status?.connected
                 ? `Conectado${status.accountLabel ? ` · ${status.accountLabel}` : ''}${expiry ? ` · token válido hasta ${expiry}` : ''}`
-                : status?.status === 'error'
-                  ? 'La conexión necesita reconectarse.'
+                : needsReauth
+                  ? 'La conexión necesita reconectarse (token caducado o revocado).'
                   : 'Sin conexión OAuth para esta organización.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href={`/api/oauth/${PROVIDER}/start`}
+            href={`/api/oauth/${encodeURIComponent(provider)}/start`}
             className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
           >
-            {status?.connected ? 'Reconectar cuenta' : 'Conectar cuenta'}
+            {status?.connected || needsReauth ? 'Reconectar cuenta' : 'Conectar cuenta'}
           </a>
           {status?.connected ? (
             <>
@@ -201,18 +240,14 @@ export default function OAuthConnectionPanel({
       {message ? (
         <p
           role="status"
-          className={
-            message.kind === 'error'
-              ? 'text-xs text-red-600'
-              : 'text-xs text-muted-foreground'
-          }
+          className={message.kind === 'error' ? 'text-xs text-red-600' : 'text-xs text-muted-foreground'}
         >
           {message.text}
         </p>
       ) : null}
       <p className="text-[11px] text-muted-foreground">
-        El token se guarda cifrado y solo lo usan el servidor y el worker. Solo se habilitan herramientas de
-        lectura; cualquier acción de escritura requiere aprobación humana fuera de este panel.
+        {helper} El token se guarda cifrado y solo lo usan el servidor y el worker. Cualquier acción de
+        escritura requiere aprobación humana fuera de este panel.
       </p>
     </GlassPanel>
   );

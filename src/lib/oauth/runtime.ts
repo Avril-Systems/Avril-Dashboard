@@ -10,9 +10,11 @@ import { connectMcp, type McpTool } from '../mcpClient.ts';
 import { getOAuthClientConfig, type OAuthClientConfig } from './config.ts';
 import {
   exchangeAuthorizationCode,
+  fetchGoogleAccount,
   refreshAccessToken,
   revokeAccessToken,
   OAuthProviderError,
+  type OAuthAccount,
   type OAuthTokenSet,
 } from './client.ts';
 import {
@@ -70,14 +72,23 @@ function deps(input: RuntimeDeps = {}): Required<Pick<RuntimeDeps, 'store' | 'no
   };
 }
 
-/** Convierte un token en cipher listo para Convex. */
-export function sealToken(token: string, key?: Buffer): SealedToken {
-  return sealSecret(token, key);
+/**
+ * AAD de los tokens Google: ata el ciphertext a organización, proveedor y tipo
+ * de token. Un cipher movido a otra fila/organización no descifra. DigitalOcean
+ * conserva el formato previo (sin AAD).
+ */
+export function tokenAad(providerId: string, organizationId: string, kind: 'access' | 'refresh'): string | undefined {
+  return providerId === 'google' ? `v1:${organizationId}:${providerId}:${kind}` : undefined;
 }
 
-function openToken(sealed: SealedToken, key?: Buffer): string {
+/** Convierte un token en cipher listo para Convex. */
+export function sealToken(token: string, key?: Buffer, aad?: string): SealedToken {
+  return sealSecret(token, key, aad);
+}
+
+function openToken(sealed: SealedToken, key?: Buffer, aad?: string): string {
   try {
-    return openSecret(sealed, key);
+    return openSecret(sealed, key, aad);
   } catch (error) {
     if (error instanceof OAuthCryptoError) throw new OAuthRuntimeError(error.code, error.message);
     throw new OAuthRuntimeError('decrypt_failed', 'No se pudo descifrar el token OAuth.');
@@ -98,13 +109,18 @@ export async function getOAuthAccessToken(
   const connection = input.connection ?? (await store.getConnection(input.organizationId, provider));
   if (!connection) throw new OAuthRuntimeError('not_connected', 'La organización no tiene una conexión OAuth.');
   if (connection.status === 'revoked') throw new OAuthRuntimeError('connection_revoked', 'La conexión OAuth fue revocada.');
+  if (connection.status === 'reauth_required') {
+    throw new OAuthRuntimeError('reauth_required', 'La conexión OAuth necesita reconectarse (token caducado o revocado).');
+  }
   if (!isProviderEndpoint(provider, connection.endpointUrl)) {
     throw new OAuthRuntimeError('endpoint_not_allowed', 'El endpoint de la conexión no pertenece al proveedor.');
   }
+  const accessAad = tokenAad(provider, input.organizationId, 'access');
+  const refreshAad = tokenAad(provider, input.organizationId, 'refresh');
 
   if (connection.expiresAt - now() > EXPIRY_SKEW_MS) {
     return {
-      accessToken: openToken(connection.accessToken, key),
+      accessToken: openToken(connection.accessToken, key, accessAad),
       endpointUrl: connection.endpointUrl,
       expiresAt: connection.expiresAt,
       connection,
@@ -120,7 +136,7 @@ export async function getOAuthAccessToken(
         const fresh = await store.getConnection(input.organizationId, provider);
         if (fresh && fresh.expiresAt - now() > EXPIRY_SKEW_MS) {
           return {
-            accessToken: openToken(fresh.accessToken, key),
+            accessToken: openToken(fresh.accessToken, key, accessAad),
             endpointUrl: fresh.endpointUrl,
             expiresAt: fresh.expiresAt,
             connection: fresh,
@@ -136,15 +152,15 @@ export async function getOAuthAccessToken(
       await store.markConnectionError(connection.connectionId, 'refresh_token_missing');
       throw new OAuthRuntimeError('refresh_missing', 'La conexión no tiene refresh token; vuelve a conectar la cuenta.');
     }
-    const refreshToken = openToken(connection.refreshToken, key);
+    const refreshToken = openToken(connection.refreshToken, key, refreshAad);
     const config = getOAuthClientConfig(provider);
     const refreshed = await refreshAccessToken(config, refreshToken, fetchImpl);
 
     await store.commitRefresh({
       connectionId: connection.connectionId,
       leaseId,
-      accessToken: sealToken(refreshed.accessToken, key),
-      ...(refreshed.refreshToken ? { refreshToken: sealToken(refreshed.refreshToken, key) } : {}),
+      accessToken: sealToken(refreshed.accessToken, key, accessAad),
+      ...(refreshed.refreshToken ? { refreshToken: sealToken(refreshed.refreshToken, key, refreshAad) } : {}),
       expiresAt: refreshed.expiresAt,
       ...(refreshed.scope ? { scope: refreshed.scope } : {}),
     });
@@ -153,7 +169,12 @@ export async function getOAuthAccessToken(
       accessToken: refreshed.accessToken,
       endpointUrl: connection.endpointUrl,
       expiresAt: refreshed.expiresAt,
-      connection: { ...connection, expiresAt: refreshed.expiresAt, status: 'active' },
+      connection: {
+        ...connection,
+        expiresAt: refreshed.expiresAt,
+        status: 'active',
+        ...(refreshed.scope ? { scope: refreshed.scope } : {}),
+      },
     };
   } catch (error) {
     const code = error instanceof OAuthProviderError ? error.code : error instanceof OAuthRuntimeError ? error.code : 'refresh_failed';
@@ -195,7 +216,14 @@ export async function completeOAuthConnection(input: {
     throw new OAuthRuntimeError('endpoint_not_allowed', 'El endpoint configurado no pertenece al proveedor OAuth.');
   }
 
-  const accountLabel = tokens.account.teamName || tokens.account.name || null;
+  let account: OAuthAccount = tokens.account;
+  if (provider.accountKind === 'google' && (!account.id || !account.email)) {
+    const fallback = await fetchGoogleAccount(tokens.accessToken, fetchImpl);
+    account = { ...account, ...fallback };
+  }
+  const accountLabel = account.email || account.teamName || account.name || null;
+  const accessAad = tokenAad(input.provider, input.organizationId, 'access');
+  const refreshAad = tokenAad(input.provider, input.organizationId, 'refresh');
   const saved = await store.upsertConnection({
     organizationId: input.organizationId,
     provider: input.provider,
@@ -204,10 +232,10 @@ export async function completeOAuthConnection(input: {
     endpointUrl,
     scope: tokens.scope || config.scopes.join(' '),
     expiresAt: tokens.expiresAt,
-    accessToken: sealToken(tokens.accessToken, key),
-    ...(tokens.refreshToken ? { refreshToken: sealToken(tokens.refreshToken, key) } : {}),
-    ...(tokens.account.id ? { externalAccountId: tokens.account.id } : {}),
-    ...(tokens.account.teamId ? { externalTeamId: tokens.account.teamId } : {}),
+    accessToken: sealToken(tokens.accessToken, key, accessAad),
+    ...(tokens.refreshToken ? { refreshToken: sealToken(tokens.refreshToken, key, refreshAad) } : {}),
+    ...(account.id ? { externalAccountId: account.id } : {}),
+    ...((account.hostedDomain ?? account.teamId) ? { externalTeamId: account.hostedDomain ?? account.teamId } : {}),
     ...(accountLabel ? { accountLabel } : {}),
   });
 
@@ -228,10 +256,14 @@ export async function disconnectOAuthConnection(
   const connection = await store.getConnectionForAdmin(input);
   if (!connection) return { deleted: false, remoteRevoked: false };
 
+  const providerDef = getOAuthProvider(input.provider);
   let remoteRevoked = false;
   try {
-    const accessToken = openToken(connection.accessToken, key);
-    remoteRevoked = await revokeAccessToken(input.provider, accessToken, fetchImpl);
+    const tokenToRevoke =
+      providerDef.revokeRefreshToken && connection.refreshToken
+        ? openToken(connection.refreshToken, key, tokenAad(input.provider, input.organizationId, 'refresh'))
+        : openToken(connection.accessToken, key, tokenAad(input.provider, input.organizationId, 'access'));
+    remoteRevoked = await revokeAccessToken(input.provider, tokenToRevoke, fetchImpl);
   } catch {
     remoteRevoked = false;
   }
@@ -253,12 +285,108 @@ export type DiscoveredTool = { name: string; permission: 'read'; requiresHumanAp
  * Solo tools explícitamente read-only. Sin `readOnlyHint: true` se asume write y
  * se descarta (fail-closed).
  */
-export function selectReadOnlyTools(tools: McpTool[]): DiscoveredTool[] {
+export function selectReadOnlyTools(tools: McpTool[], allowlist?: readonly string[]): DiscoveredTool[] {
+  const allowed = allowlist ? new Set(allowlist) : null;
   return tools
     .filter((tool) => typeof tool.name === 'string' && tool.name.trim() !== '')
     .filter((tool) => !OAUTH_META_TOOLS.has(tool.name))
+    .filter((tool) => !allowed || allowed.has(tool.name))
     .filter((tool) => tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true)
     .map((tool) => ({ name: tool.name, permission: 'read' as const, requiresHumanApproval: false as const }));
+}
+
+export type ProviderServerDiscovery = {
+  serverId: string;
+  label: string;
+  endpointUrl: string;
+  tools: DiscoveredTool[];
+  total: number;
+  skipped?: 'missing_scopes' | 'error';
+  missingScopes?: string[];
+  error?: string;
+};
+
+/**
+ * Descubre todos los MCP servers de un proveedor (Google tiene seis) con un
+ * solo access token de la organización. Un server que falla no tumba el resto:
+ * se reporta para que el admin vea el estado real.
+ */
+export async function discoverProviderServers(
+  input: { organizationId: string; provider: string; timeoutMs?: number },
+  runtime: RuntimeDeps & { connect?: typeof connectMcp } = {},
+): Promise<{ servers: ProviderServerDiscovery[]; scope: string; endpointUrl: string }> {
+  const { accessToken, connection } = await getOAuthAccessToken(input, runtime);
+  const provider = getOAuthProvider(input.provider);
+  const connect = runtime.connect ?? connectMcp;
+  const timeoutMs = input.timeoutMs ?? 15_000;
+  const servers: ProviderServerDiscovery[] = [];
+
+  for (const server of provider.mcpServers) {
+    const required = server.scopes ?? [];
+    const missing = required.filter((scope) => !connection.scope.split(/[\s,]+/).filter(Boolean).includes(scope));
+    if (missing.length) {
+      servers.push({
+        serverId: server.id,
+        label: server.label,
+        endpointUrl: server.endpointUrl,
+        tools: [],
+        total: 0,
+        skipped: 'missing_scopes',
+        missingScopes: missing,
+      });
+      continue;
+    }
+
+    try {
+      const mcp = await connect(server.endpointUrl, timeoutMs, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!mcp.ok) {
+        servers.push({
+          serverId: server.id,
+          label: server.label,
+          endpointUrl: server.endpointUrl,
+          tools: [],
+          total: 0,
+          skipped: 'error',
+          error: `mcp_initialize_failed:${mcp.kind ?? 'error'}`,
+        });
+        continue;
+      }
+      const listed = await mcp.data.listTools();
+      if (!listed.ok) {
+        servers.push({
+          serverId: server.id,
+          label: server.label,
+          endpointUrl: server.endpointUrl,
+          tools: [],
+          total: 0,
+          skipped: 'error',
+          error: `mcp_tools_failed:${listed.kind ?? 'error'}`,
+        });
+        continue;
+      }
+      servers.push({
+        serverId: server.id,
+        label: server.label,
+        endpointUrl: server.endpointUrl,
+        tools: selectReadOnlyTools(listed.data, server.readOnlyTools),
+        total: listed.data.length,
+      });
+    } catch {
+      servers.push({
+        serverId: server.id,
+        label: server.label,
+        endpointUrl: server.endpointUrl,
+        tools: [],
+        total: 0,
+        skipped: 'error',
+        error: 'mcp_discovery_failed',
+      });
+    }
+  }
+
+  return { servers, scope: connection.scope, endpointUrl: connection.endpointUrl };
 }
 
 /** Conecta al MCP del proveedor con el bearer de la organización y lista tools. */

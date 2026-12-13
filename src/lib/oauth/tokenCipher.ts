@@ -54,12 +54,17 @@ export function getEncryptionKey(): Buffer {
   return decodeKey(process.env[OAUTH_KEY_ENV]);
 }
 
-export function sealSecret(plaintext: string, key: Buffer = getEncryptionKey()): SealedSecret {
+export function sealSecret(
+  plaintext: string,
+  key: Buffer = getEncryptionKey(),
+  aad?: string,
+): SealedSecret {
   if (typeof plaintext !== 'string' || plaintext === '') {
     throw new OAuthCryptoError('empty_secret', 'No se puede cifrar un secreto vacío.');
   }
   const iv = crypto.randomBytes(IV_BYTES);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  if (aad) cipher.setAAD(Buffer.from(aad, 'utf8'));
   const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return {
@@ -69,7 +74,11 @@ export function sealSecret(plaintext: string, key: Buffer = getEncryptionKey()):
   };
 }
 
-export function openSecret(payload: SealedSecret, key: Buffer = getEncryptionKey()): string {
+export function openSecret(
+  payload: SealedSecret,
+  key: Buffer = getEncryptionKey(),
+  aad?: string,
+): string {
   if (!payload || !payload.ciphertext || !payload.iv || !payload.tag) {
     throw new OAuthCryptoError('invalid_payload', 'Cipher incompleto.');
   }
@@ -80,6 +89,7 @@ export function openSecret(payload: SealedSecret, key: Buffer = getEncryptionKey
   }
   try {
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    if (aad) decipher.setAAD(Buffer.from(aad, 'utf8'));
     decipher.setAuthTag(tag);
     return Buffer.concat([
       decipher.update(Buffer.from(payload.ciphertext, 'base64url')),

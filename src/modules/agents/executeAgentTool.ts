@@ -115,7 +115,8 @@ const ACTIVITY_POLL_MS = 400;
 const TERMINAL_ACTIVITY_STATUSES = new Set<ActivityStatus>(['completed', 'failed', 'blocked', 'cancelled']);
 /** Caché corta de tools/list por endpoint mientras sirve el proceso. */
 const EXTENSION_TOOLS_CACHE_MS = 5 * 60_000;
-const MAX_EXTENSION_TOOLS = 6;
+const MAX_EXTENSION_ROWS = 12;
+const MAX_TOOLS_PER_EXTENSION = 6;
 const MAX_TOOL_SCHEMA_CHARS = 4_000;
 
 const extensionToolsCache = new Map<string, { at: number; tools: McpTool[] }>();
@@ -523,7 +524,7 @@ async function listExtensionTools(
   }
 
   const extensions = [];
-  for (const row of selected.slice(0, MAX_EXTENSION_TOOLS)) {
+  for (const row of selected.slice(0, MAX_EXTENSION_ROWS)) {
     const enabled = row.extensionEnabled && row.assignmentEnabled;
     const base = {
       key: row.key,
@@ -539,7 +540,7 @@ async function listExtensionTools(
     }
 
     if (row.type === 'tool') {
-      const tools = row.allowedTools.slice(0, MAX_EXTENSION_TOOLS).map(
+      const tools = row.allowedTools.slice(0, MAX_TOOLS_PER_EXTENSION).map(
         (name) =>
           NATIVE_TOOLS[name] ?? {
             name,
@@ -568,7 +569,7 @@ async function listExtensionTools(
     const allowed = new Set(row.allowedTools);
     const tools = listed.tools
       .filter((tool) => allowed.has(tool.name))
-      .slice(0, MAX_EXTENSION_TOOLS)
+      .slice(0, MAX_TOOLS_PER_EXTENSION)
       .map(compactMcpTool);
     extensions.push({ ...base, transport: 'mcp', tools });
   }

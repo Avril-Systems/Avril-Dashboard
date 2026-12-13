@@ -413,6 +413,7 @@ export async function upsertExtension(input: {
   authMode?: 'none' | 'api_key' | 'oauth';
   authProvider?: string;
   authHeaderName?: string;
+  config?: unknown;
   tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
   defaultCredentialRef?: string;
   enabled: boolean;
@@ -431,6 +432,7 @@ export async function upsertExtension(input: {
     ...(input.authMode ? { authMode: input.authMode } : {}),
     ...(input.authMode === 'oauth' && input.authProvider ? { authProvider: input.authProvider } : {}),
     ...(input.authHeaderName ? { authHeaderName: input.authHeaderName } : {}),
+    ...(input.config !== undefined ? { config: input.config } : {}),
     tools: input.tools,
     ...(input.defaultCredentialRef ? { defaultCredentialRef: input.defaultCredentialRef } : {}),
     enabled: input.enabled,

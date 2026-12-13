@@ -14,6 +14,7 @@ import { ConvexError, v } from 'convex/values';
 import { requireOrgRole } from './lib/extensionAccess';
 import { resolveExtensionExecutionLane, resolveExtensionHarnessType } from './lib/extensionAttribution';
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
+import { consumeIntegrationQuota, resolveDailyQuota } from './lib/integrationQuota';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
@@ -564,6 +565,24 @@ export const enqueueExtensionInvocationServer = mutation({
           status: pending.status,
           idempotent: true as const,
         };
+      }
+    }
+
+    // Cuota interna Google: 100 llamadas/org/servicio/día por defecto. Se
+    // consume antes de encolar y no aplica a DigitalOcean ni a MCP keyless.
+    if ((extension.authMode ?? 'none') === 'oauth' && extension.authProvider === 'google') {
+      const limit = resolveDailyQuota(extension.config, process.env.GOOGLE_MCP_DAILY_QUOTA);
+      const quota = await consumeIntegrationQuota(ctx, {
+        organizationId,
+        provider: 'google',
+        service: extension.key,
+        limit,
+      });
+      if (!quota.allowed) {
+        throw new ConvexError({
+          code: 'quota_exceeded',
+          message: `Cuota diaria agotada para ${extension.key}: ${quota.used}/${quota.limit} el ${quota.day} (UTC).`,
+        });
       }
     }
 

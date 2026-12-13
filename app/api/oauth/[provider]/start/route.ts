@@ -94,6 +94,7 @@ export async function GET(req: Request, { params }: { params: { provider: string
   });
 
   const response = NextResponse.redirect(authorizationUrl, 302);
-  response.headers.append('Set-Cookie', buildOAuthStateCookie(cookieName, cookieValue, provider));
+  const secure = new URL(req.url).protocol === 'https:';
+  response.headers.append('Set-Cookie', buildOAuthStateCookie(cookieName, cookieValue, provider, secure));
   return sensitive(response);
 }

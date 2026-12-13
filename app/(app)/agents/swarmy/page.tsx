@@ -349,12 +349,14 @@ function SwarmyConsole() {
   const runId = searchParams.get('runId')?.trim() || '';
   const oauthResult = searchParams.get('oauth');
   const oauthReason = searchParams.get('reason');
+  const oauthProvider = searchParams.get('provider');
   const oauthNotice =
     oauthResult === 'connected'
       ? { kind: 'ok' as const, text: 'Cuenta del proveedor conectada para esta organización.' }
       : oauthResult === 'error'
         ? { kind: 'error' as const, text: `No se pudo conectar la cuenta (${oauthReason ?? 'error'}).` }
         : null;
+  const noticeFor = (provider: string) => (oauthProvider === provider ? oauthNotice : null);
 
   return (
     <div className="space-y-4 font-sans">
@@ -366,7 +368,20 @@ function SwarmyConsole() {
           Los eventos MOCK se marcan siempre; un estado solo cambia cuando el backend lo confirma.
         </p>
       </div>
-      <OAuthConnectionPanel key={oauthResult ?? 'idle'} notice={oauthNotice} />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <OAuthConnectionPanel
+          key={`google-${oauthResult ?? 'idle'}`}
+          provider="google"
+          label="Google Workspace"
+          notice={noticeFor('google')}
+        />
+        <OAuthConnectionPanel
+          key={`digitalocean-${oauthResult ?? 'idle'}`}
+          provider="digitalocean"
+          label="DigitalOcean Action Gateway"
+          notice={noticeFor('digitalocean')}
+        />
+      </div>
       <ActivityAssignPanel onAssigned={(runId) => router.push(`/agents/swarmy?runId=${encodeURIComponent(runId)}`)} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         <RunsList activeRunId={runId} onSelect={(id) => router.push(`/agents/swarmy?runId=${encodeURIComponent(id)}`)} />

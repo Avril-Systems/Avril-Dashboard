@@ -4,7 +4,7 @@ import { connectMcp } from '@/src/lib/mcpClient';
 import { upsertExtension } from '@/src/lib/swarmyServer';
 import { isOAuthProviderId } from '@/convex/lib/oauthProviders';
 import { assertOAuthAdmin } from '@/src/lib/oauth/convexStore';
-import { OAuthRuntimeError, discoverProviderTools } from '@/src/lib/oauth/runtime';
+import { OAuthRuntimeError, discoverProviderServers, discoverProviderTools } from '@/src/lib/oauth/runtime';
 import { convexErrorResponse, oauthRateLimited, providerFromParams } from '@/src/lib/oauth/http';
 
 type Body = {
@@ -46,16 +46,37 @@ export async function POST(req: Request) {
 
   const key = body.key?.trim();
   const name = body.name?.trim();
+  const authMode = body.authMode ?? 'none';
+
+  if (authMode === 'oauth') {
+    const provider = providerFromParams({ provider: body.authProvider });
+    if (!provider || !isOAuthProviderId(provider)) {
+      return NextResponse.json(
+        { ok: false, error: { code: 'UNSUPPORTED_PROVIDER', message: 'authProvider no soportado.' } },
+        { status: 400 },
+      );
+    }
+    // Google descubre seis packs con sus propios keys; no requiere key/name.
+    if (provider === 'google') {
+      return discoverGoogleWorkspace(req, {
+        organizationId: session.organizationId,
+        actorAddress: session.address,
+      });
+    }
+    if (!key || !name) {
+      return NextResponse.json(
+        { ok: false, error: { code: 'BAD_REQUEST', message: 'key y name son obligatorios para este proveedor.' } },
+        { status: 400 },
+      );
+    }
+    return discoverOAuthExtension(req, body, { key, name, organizationId: session.organizationId, actorAddress: session.address });
+  }
+
   if (!key || !name) {
     return NextResponse.json(
       { ok: false, error: { code: 'BAD_REQUEST', message: 'key y name son obligatorios.' } },
       { status: 400 },
     );
-  }
-  const authMode = body.authMode ?? 'none';
-
-  if (authMode === 'oauth') {
-    return discoverOAuthExtension(req, body, { key, name, organizationId: session.organizationId, actorAddress: session.address });
   }
 
   const endpointUrl = body.endpointUrl?.trim();
@@ -249,4 +270,181 @@ async function discoverOAuthExtension(
   } catch (error) {
     return convexErrorResponse(error, 'MCP_REGISTER_FAILED');
   }
+}
+
+/**
+ * Descubrimiento Google Workspace: seis packs read-only.
+ *
+ * Google permite `tools/list` sin auth por diseño, pero aquí se exige una
+ * conexión OAuth activa y rol admin antes de registrar nada. El token solo se
+ * usa server-side para listar; no se persiste ni se devuelve.
+ */
+async function discoverGoogleWorkspace(
+  req: Request,
+  context: { organizationId: string; actorAddress: string },
+) {
+  if (oauthRateLimited(req, 'discover:google', 20)) {
+    return NextResponse.json(
+      { ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded' } },
+      { status: 429 },
+    );
+  }
+
+  try {
+    await assertOAuthAdmin(context.organizationId, context.actorAddress);
+  } catch (error) {
+    return convexErrorResponse(error, 'FORBIDDEN');
+  }
+
+  let discovery: Awaited<ReturnType<typeof discoverProviderServers>>;
+  try {
+    discovery = await discoverProviderServers({
+      organizationId: context.organizationId,
+      provider: 'google',
+      timeoutMs: 20_000,
+    });
+  } catch (error) {
+    if (error instanceof OAuthRuntimeError) {
+      const needsConnection = error.code === 'not_connected' || error.code === 'connection_revoked';
+      const needsReauth = error.code === 'reauth_required';
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: needsConnection
+              ? 'OAUTH_NOT_CONNECTED'
+              : needsReauth
+                ? 'OAUTH_REAUTH_REQUIRED'
+                : 'MCP_DISCOVERY_FAILED',
+            message: needsConnection
+              ? 'Conecta primero la cuenta de Google para esta organización.'
+              : needsReauth
+                ? 'La conexión de Google necesita reconectarse.'
+                : 'No se pudo descubrir el catálogo de Google.',
+            reason: error.code,
+          },
+        },
+        { status: needsConnection || needsReauth ? 409 : 502 },
+      );
+    }
+    return NextResponse.json(
+      { ok: false, error: { code: 'MCP_DISCOVERY_FAILED', message: 'No se pudo descubrir el catálogo de Google.' } },
+      { status: 502 },
+    );
+  }
+
+  const usable = discovery.servers.filter((server) => server.tools.length > 0);
+  const missing = discovery.servers.filter((server) => server.skipped === 'missing_scopes');
+  const failed = discovery.servers.filter((server) => server.skipped === 'error');
+
+  if (!usable.length) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: missing.length ? 'GOOGLE_SCOPES_MISSING' : 'MCP_NO_READ_ONLY_TOOLS',
+          message: missing.length
+            ? 'La conexión no concedió los scopes necesarios para ninguno de los packs de Google.'
+            : 'Google no expuso tools read-only para esta conexión.',
+          servers: discovery.servers.map(publicServerSummary),
+        },
+      },
+      { status: 422 },
+    );
+  }
+
+  const extensions: Array<{
+    key: string;
+    extensionId: string;
+    created: boolean;
+    label: string;
+    endpointUrl: string;
+    tools: string[];
+  }> = [];
+  const warnings: Array<{ serverId: string; code: string }> = [];
+
+  for (const server of usable) {
+    const key = `google-${server.serverId}`;
+    try {
+      const saved = await upsertExtension({
+        organizationId: context.organizationId,
+        key,
+        name: `Google Workspace · ${server.label}`.slice(0, 80),
+        type: 'mcp',
+        endpointUrl: server.endpointUrl,
+        authMode: 'oauth',
+        authProvider: 'google',
+        config: {
+          provider: 'google',
+          service: server.serverId,
+          catalogVersion: 'google-v1self-2026-12',
+          discoveredAt: new Date().toISOString(),
+        },
+        tools: server.tools,
+        enabled: true,
+        actorAddress: context.actorAddress,
+      });
+      extensions.push({
+        key,
+        extensionId: saved.extensionId,
+        created: saved.created,
+        label: server.label,
+        endpointUrl: server.endpointUrl,
+        tools: server.tools.map((tool) => tool.name),
+      });
+    } catch {
+      warnings.push({ serverId: server.serverId, code: 'register_failed' });
+    }
+  }
+
+  if (!extensions.length) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: 'MCP_REGISTER_FAILED',
+          message: 'Se descubrieron tools pero no se pudo registrar ningún pack.',
+          servers: discovery.servers.map(publicServerSummary),
+          warnings,
+        },
+      },
+      { status: 502 },
+    );
+  }
+
+  return NextResponse.json({
+    ok: true,
+    provider: 'google',
+    extensions,
+    tools: usable.flatMap((server) => server.tools),
+    discovered: discovery.servers.reduce((sum, server) => sum + server.total, 0),
+    registeredTools: extensions.reduce((sum, extension) => sum + extension.tools.length, 0),
+    servers: discovery.servers.map(publicServerSummary),
+    ...(missing.length ? { missingScopes: missing.map((server) => ({ serverId: server.serverId, scopes: server.missingScopes ?? [] })) } : {}),
+    ...(failed.length ? { failedServers: failed.map((server) => ({ serverId: server.serverId, error: server.error ?? 'error' })) } : {}),
+    ...(warnings.length ? { warnings } : {}),
+    note: 'Solo se registraron tools read-only. Asigna cada pack a los agentes que lo necesiten.',
+  });
+}
+
+function publicServerSummary(server: {
+  serverId: string;
+  label: string;
+  endpointUrl: string;
+  total: number;
+  tools: Array<{ name: string }>;
+  skipped?: string;
+  missingScopes?: string[];
+  error?: string;
+}) {
+  return {
+    serverId: server.serverId,
+    label: server.label,
+    endpointUrl: server.endpointUrl,
+    total: server.total,
+    registered: server.tools.length,
+    status: server.skipped ?? (server.tools.length ? 'ok' : 'empty'),
+    ...(server.missingScopes?.length ? { missingScopes: server.missingScopes } : {}),
+    ...(server.error ? { error: server.error } : {}),
+  };
 }

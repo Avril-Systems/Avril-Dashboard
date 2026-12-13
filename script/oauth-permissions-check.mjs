@@ -364,8 +364,14 @@ test('una conexión revocada no se refresca; markError deja estado y limpia leas
     { db },
     { serverSecret: SERVER, connectionId, error: 'invalid_grant' },
   );
-  assert.equal(db.tables.oauthConnections[0].status, 'error');
+  assert.equal(db.tables.oauthConnections[0].status, 'reauth_required');
   assert.equal(db.tables.oauthConnections[0].lastError, 'invalid_grant');
+
+  await markOAuthConnectionErrorServer._handler(
+    { db },
+    { serverSecret: SERVER, connectionId, error: 'network_error' },
+  );
+  assert.equal(db.tables.oauthConnections[0].status, 'error');
 });
 
 const { resolveExtensionInvocationServer } = await import('../convex/extensions.ts');

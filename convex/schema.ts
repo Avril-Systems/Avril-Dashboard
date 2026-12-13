@@ -1339,7 +1339,12 @@ export default defineSchema({
   oauthConnections: defineTable({
     organizationId: v.id('organizations'),
     provider: v.string(),
-    status: v.union(v.literal('active'), v.literal('error'), v.literal('revoked')),
+    status: v.union(
+      v.literal('active'),
+      v.literal('error'),
+      v.literal('reauth_required'),
+      v.literal('revoked'),
+    ),
     /** Wallet que autorizó el consentimiento. Trazabilidad, no control de acceso. */
     ownerAddress: v.string(),
     externalAccountId: v.optional(v.string()),
@@ -1383,4 +1388,20 @@ export default defineSchema({
   })
     .index('by_state_hash', ['stateHash'])
     .index('by_expires_at', ['expiresAt']),
+
+  /**
+   * Consumo diario por organización, proveedor y servicio. Se usa para la
+   * cuota interna de Google MCP (100 llamadas/org/servicio/día por defecto),
+   * porque la cuota de Google es por proyecto y compartida entre todas las orgs.
+   */
+  integrationUsage: defineTable({
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+    service: v.string(),
+    /** Día UTC en formato YYYY-MM-DD. */
+    day: v.string(),
+    count: v.number(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  }).index('by_org_provider_service_day', ['organizationId', 'provider', 'service', 'day']),
 });

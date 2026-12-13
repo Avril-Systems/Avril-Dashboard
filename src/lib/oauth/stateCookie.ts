@@ -56,23 +56,28 @@ export function openStatePayload(raw: string | null | undefined, key?: Buffer): 
   }
 }
 
-export function buildOAuthStateCookie(name: string, value: string, provider: string): string {
+export function buildOAuthStateCookie(
+  name: string,
+  value: string,
+  provider: string,
+  secure = true,
+): string {
   return [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/api/oauth/' + provider,
     'HttpOnly',
-    'Secure',
+    ...(secure ? ['Secure'] : []),
     'SameSite=Lax',
     `Max-Age=${OAUTH_STATE_TTL_SECONDS}`,
   ].join('; ');
 }
 
-export function clearOAuthStateCookie(name: string, provider: string): string {
+export function clearOAuthStateCookie(name: string, provider: string, secure = true): string {
   return [
     `${name}=`,
     'Path=/api/oauth/' + provider,
     'HttpOnly',
-    'Secure',
+    ...(secure ? ['Secure'] : []),
     'SameSite=Lax',
     'Max-Age=0',
   ].join('; ');

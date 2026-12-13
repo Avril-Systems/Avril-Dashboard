@@ -15,7 +15,7 @@ export type OAuthConnectionRow = {
   connectionId: string;
   organizationId: string;
   provider: string;
-  status: 'active' | 'error' | 'revoked';
+  status: 'active' | 'error' | 'reauth_required' | 'revoked';
   endpointUrl: string;
   scope: string;
   expiresAt: number;
@@ -57,12 +57,24 @@ export async function getConnectionForAdmin(input: {
   organizationId: string;
   provider: string;
   actorAddress: string;
-}): Promise<{ connectionId: string; endpointUrl: string; status: string; accessToken: SealedToken } | null> {
+}): Promise<{
+  connectionId: string;
+  endpointUrl: string;
+  status: string;
+  accessToken: SealedToken;
+  refreshToken: SealedToken | null;
+} | null> {
   const c = getConfig();
   return (await client().query(anyApi.oauth.getOAuthConnectionForAdminServer, {
     serverSecret: c.serverSecret,
     ...input,
-  })) as { connectionId: string; endpointUrl: string; status: string; accessToken: SealedToken } | null;
+  })) as {
+    connectionId: string;
+    endpointUrl: string;
+    status: string;
+    accessToken: SealedToken;
+    refreshToken: SealedToken | null;
+  } | null;
 }
 
 export async function registerState(input: {
