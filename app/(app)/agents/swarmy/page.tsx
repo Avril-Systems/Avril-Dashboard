@@ -19,6 +19,7 @@ import SessionTimeline from '@/src/components/office/SessionTimeline';
 import { AgentControlStatus, HandoffChainPanel, HarnessPanel, OriginPill, Pill } from '@/src/components/office/SwarmyPanels';
 import { ActivityAssignPanel, ActivityResultsPanel } from '@/src/components/office/HarnessActivityPanel';
 import OAuthConnectionPanel from '@/src/components/office/OAuthConnectionPanel';
+import DigitalOceanGatewayPanel from '@/src/components/office/DigitalOceanGatewayPanel';
 import type { HarnessActivityItem } from '@/src/components/office/HarnessActivityPanel';
 import type { SwarmyEvent } from '@/src/components/office/SwarmyPanels';
 import type { AgentRow } from '@/src/lib/harnessStatus';
@@ -375,12 +376,7 @@ function SwarmyConsole() {
           label="Google Workspace"
           notice={noticeFor('google')}
         />
-        <OAuthConnectionPanel
-          key={`digitalocean-${oauthResult ?? 'idle'}`}
-          provider="digitalocean"
-          label="DigitalOcean Action Gateway"
-          notice={noticeFor('digitalocean')}
-        />
+        <DigitalOceanGatewayPanel />
       </div>
       <ActivityAssignPanel onAssigned={(runId) => router.push(`/agents/swarmy?runId=${encodeURIComponent(runId)}`)} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">

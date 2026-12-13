@@ -77,3 +77,30 @@ export function normalizeGatewayEndpoint(providerId: string, raw: unknown): stri
   const path = url.pathname.replace(/\/+$/, '');
   return `https://${url.host.toLowerCase()}${path}`;
 }
+
+/**
+ * Proveedores cuyos tools read-only se seleccionan al aprovisionar un endpoint
+ * por organización. La lista es deliberadamente corta y ampliable.
+ */
+export const GATEWAY_PACK_PROVIDERS = [
+  'gmail',
+  'google-drive',
+  'google-calendar',
+  'github',
+  'notion',
+  'linear',
+  'asana',
+  'hubspot',
+] as const;
+
+export type GatewayPackProvider = (typeof GATEWAY_PACK_PROVIDERS)[number];
+
+/** Actor determinista por organización. Sin ':' (no permitido por DO). */
+export function gatewayActorForOrganization(organizationId: string): string {
+  return `org-${organizationId}`;
+}
+
+/** Nombre determinista del endpoint por organización. */
+export function gatewayEndpointName(organizationId: string): string {
+  return `avril-org-${organizationId}`;
+}

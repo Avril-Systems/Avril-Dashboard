@@ -455,6 +455,23 @@ export async function assertExtensionAdmin(organizationId: string, actorAddress:
   });
 }
 
+/** Lee el target autorizado de una organización (server-side). */
+export async function getGatewayTarget(
+  organizationId: string,
+  provider: string,
+): Promise<{ endpointUrl: string; actorId: string; enabled: boolean } | null> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  const target = (await client.query(anyApi.extensions.getGatewayTargetServer, {
+    serverSecret: c.serverSecret,
+    organizationId,
+    provider,
+  })) as { endpointUrl: string; actorId: string; enabled: boolean } | null;
+  return target
+    ? { endpointUrl: target.endpointUrl, actorId: target.actorId, enabled: target.enabled }
+    : null;
+}
+
 /** Fija el endpoint/actor autorizados por organización para un gateway. */
 export async function upsertGatewayTarget(input: {
   organizationId: string;
