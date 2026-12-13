@@ -39,6 +39,7 @@ import type * as lib_extensionAccess from "../lib/extensionAccess.js";
 import type * as lib_extensionAttribution from "../lib/extensionAttribution.js";
 import type * as lib_extensionPolicy from "../lib/extensionPolicy.js";
 import type * as lib_founderPrompts from "../lib/founderPrompts.js";
+import type * as lib_gatewayProviders from "../lib/gatewayProviders.js";
 import type * as lib_googleWorkspace from "../lib/googleWorkspace.js";
 import type * as lib_harnessActivities from "../lib/harnessActivities.js";
 import type * as lib_harnessContracts from "../lib/harnessContracts.js";
@@ -107,6 +108,7 @@ declare const fullApi: ApiFromModules<{
   "lib/extensionAttribution": typeof lib_extensionAttribution;
   "lib/extensionPolicy": typeof lib_extensionPolicy;
   "lib/founderPrompts": typeof lib_founderPrompts;
+  "lib/gatewayProviders": typeof lib_gatewayProviders;
   "lib/googleWorkspace": typeof lib_googleWorkspace;
   "lib/harnessActivities": typeof lib_harnessActivities;
   "lib/harnessContracts": typeof lib_harnessContracts;
