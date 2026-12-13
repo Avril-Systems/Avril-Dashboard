@@ -18,7 +18,7 @@ import {
   GatewayControlPlaneError,
 } from './digitalOceanControlPlane.ts';
 import { provisionGateway } from './provisioning.ts';
-import { getIntegrationState } from '../integrations/status.ts';
+import { credentialCoversProvider, getIntegrationState } from '../integrations/status.ts';
 import { oauthProviderConfigStatus } from '../oauth/config.ts';
 
 export class IntegrationConnectionError extends Error {
@@ -94,7 +94,7 @@ export async function connectDigitalOceanProvider(input: {
   const credentials = await listProviderCredentials().catch(() => []);
   const credential = credentials.find(
     (row) =>
-      row.provider === input.provider &&
+      credentialCoversProvider(row.provider, input.provider) &&
       (row.status === 'PROVIDER_CREDENTIAL_STATUS_ACTIVE' || row.status === 'active'),
   );
 

@@ -24,6 +24,21 @@ import {
 } from '../../../convex/lib/googleWorkspace.ts';
 
 export type IntegrationSource = 'digitalocean' | 'google';
+
+const GOOGLE_CREDENTIAL_PROVIDERS = new Set([
+  'gmail',
+  'google-drive',
+  'google-calendar',
+  'google-docs',
+  'google-sheets',
+  'google-tasks',
+]);
+
+/** Un cliente OAuth de Google sirve para toda la familia Google del gateway. */
+export function credentialCoversProvider(credentialProvider: string, provider: string): boolean {
+  if (credentialProvider === provider) return true;
+  return provider.startsWith('google-') && GOOGLE_CREDENTIAL_PROVIDERS.has(credentialProvider);
+}
 export type IntegrationConnectionStatus =
   | 'connected'
   | 'pending'
@@ -203,7 +218,7 @@ export async function getIntegrationState(input: {
     const credentials = await listProviderCredentials().catch(() => []);
     const hasCredential = credentials.some(
       (credential) =>
-        credential.provider === input.provider &&
+        credentialCoversProvider(credential.provider, input.provider) &&
         (credential.status === 'PROVIDER_CREDENTIAL_STATUS_ACTIVE' || credential.status === 'active'),
     );
     const needsTeamOAuth =
