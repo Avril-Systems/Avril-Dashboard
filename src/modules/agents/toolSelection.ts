@@ -75,6 +75,21 @@ const HARNESS_ESSENTIAL = new Set([
   'load_tools',
 ]);
 
+/**
+ * Tools de capacidades (G1–G5) que deben estar visibles desde el primer turno
+ * cuando el agente tiene al menos una capacidad asignada. Sin ellas el prompt
+ * pide cotizar/proponer pero el modelo no puede descubrir ni ejecutar el flujo.
+ */
+const CAPABILITY_BASE = [
+  'list_extensions',
+  'list_integrations',
+  'list_extension_tools',
+  'quote_extension_action',
+  'propose_extension_action',
+  'list_extension_artifacts',
+  'get_extension_artifact',
+];
+
 /** Cupo máximo de tools que `load_tools` puede incorporar al set seleccionado. */
 export const MAX_LOADED_TOOLS = 6;
 
@@ -97,10 +112,19 @@ export function selectAgentTools(input: {
   loaded?: Iterable<string>;
   recent?: Iterable<string>;
   maxTools?: number;
+  /** El agente tiene capacidades asignadas: incluye descubrimiento/cotización/propuesta. */
+  capabilityTools?: boolean;
 }): AgentToolDef[] {
   const allowed = new Map<string, AgentToolDef>(input.allTools.map((tool) => [tool.name, tool]));
-  const base = input.harnessType ? HARNESS_BASE : input.orchestrator ? ORCHESTRATOR_BASE : [];
-  const essential = input.harnessType ? HARNESS_ESSENTIAL : ORCHESTRATOR_ESSENTIAL;
+  const capabilityBase = input.capabilityTools ? CAPABILITY_BASE : [];
+  const base = [
+    ...(input.harnessType ? HARNESS_BASE : input.orchestrator ? ORCHESTRATOR_BASE : []),
+    ...capabilityBase,
+  ];
+  const essential = new Set([
+    ...(input.harnessType ? HARNESS_ESSENTIAL : ORCHESTRATOR_ESSENTIAL),
+    ...capabilityBase,
+  ]);
   const loaded = new Set(Array.from(input.loaded ?? []).filter((name) => allowed.has(name)));
   const recent = new Set(Array.from(input.recent ?? []).filter((name) => allowed.has(name)));
   const names = new Set<string>(base);
@@ -110,7 +134,9 @@ export function selectAgentTools(input: {
 
   // Respeta el orden del catálogo para mantener la caché de prompt estable.
   const ordered = input.allTools.filter((tool) => names.has(tool.name));
-  const cap = Math.max(1, input.maxTools ?? 14);
+  // Con capacidades asignadas el set base crece; no recortamos las tools que
+  // hacen posible el flujo cotización → aprobación → artefacto.
+  const cap = Math.max(1, input.maxTools ?? (input.capabilityTools ? 20 : 14));
 
   // 1) esenciales + tools cargadas: nunca se recortan antes que las opcionales.
   const required = ordered.filter((tool) => essential.has(tool.name) || loaded.has(tool.name));

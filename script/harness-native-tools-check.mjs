@@ -44,6 +44,39 @@ test('load_tools expande el set sin duplicar', () => {
   assert.ok(selected.some((tool) => tool.name === 'data_create_collection'));
 });
 
+test('marketing con capacidades asignadas ve descubrimiento, cotización, propuesta y artefactos', () => {
+  const marketingTools = toolsForAgent('marketing', { authorized: true, orchestrator: false });
+  const withCapabilities = selectAgentTools({
+    allTools: marketingTools,
+    harnessType: 'marketing',
+    orchestrator: false,
+    capabilityTools: true,
+  });
+  const names = new Set(withCapabilities.map((tool) => tool.name));
+  for (const required of [
+    'list_extensions',
+    'list_integrations',
+    'list_extension_tools',
+    'quote_extension_action',
+    'propose_extension_action',
+    'list_extension_artifacts',
+    'get_extension_artifact',
+  ]) {
+    assert.ok(names.has(required), `falta ${required}`);
+  }
+
+  const withoutCapabilities = selectAgentTools({
+    allTools: marketingTools,
+    harnessType: 'marketing',
+    orchestrator: false,
+    capabilityTools: false,
+  });
+  assert.equal(
+    new Set(withoutCapabilities.map((tool) => tool.name)).has('quote_extension_action'),
+    false,
+  );
+});
+
 test('schema nativo de save_company_blueprint exige key/values/sources', () => {
   const def = all.find((tool) => tool.name === 'save_company_blueprint');
   assert.ok(def);

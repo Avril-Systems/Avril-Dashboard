@@ -1195,6 +1195,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     const teamContinuation = !conversational && message.startsWith('Equipo activo:');
 
     let chatId: string;
+    let chatContextResetAt: string | null = null;
     let systemPrompt: string;
     let agentAuthorId: string | undefined;
     let agentId: string | undefined;
@@ -1214,6 +1215,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     let allowedAgentTools: AgentToolDef[] = [];
     const loadedToolNames = new Set<string>();
     let agentCapabilities: AgentPromptCapability[] | undefined;
+    let includeCapabilityTools = false;
     let recentToolCalls: AgentPromptToolCall[] | undefined;
     let companyBlueprint: WorkspaceBlueprint | null | undefined;
     let internalMessages: AgentPromptInternalMessage[] | undefined;
@@ -1296,6 +1298,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       }
 
       chatId = resolved.chatId;
+      chatContextResetAt = (resolved as { contextResetAt?: string | null }).contextResetAt ?? null;
       agentAuthorId = resolved.agent.agentKey;
       summaryText = resolved.summary ?? undefined;
       summaryCursor = resolved.summaryCursor ?? null;
@@ -1389,24 +1392,6 @@ export async function POST(req: Request): Promise<NextResponse> {
         }
       }
 
-      // Punto 3: el orquestador ve todas las tools; cada arnés solo las suyas.
-      allowedAgentTools =
-        externalSeatRef || conversational
-          ? []
-          : toolsForAgent(identity.persona.harnessType, {
-              authorized: identity.persona.authorized,
-              orchestrator: identity.persona.kind === 'orchestrator',
-            });
-      agentTools =
-        externalSeatRef || conversational
-          ? []
-          : selectAgentTools({
-              allTools: allowedAgentTools,
-              harnessType: identity.persona.harnessType,
-              orchestrator: identity.persona.kind === 'orchestrator',
-              loaded: loadedToolNames,
-            });
-
       // Capacidades asignadas al agente (MCP y nativas). Si la consulta falla,
       // no se afirma "ninguna": se omite el bloque para no mentir al modelo.
       if (!externalSeatRef && actorAddress && identity.persona.kind !== 'generic') {
@@ -1427,6 +1412,31 @@ export async function POST(req: Request): Promise<NextResponse> {
           agentCapabilities = undefined;
         }
       }
+
+      // Si el agente tiene capacidades asignadas, las tools de descubrimiento,
+      // cotización, propuesta y artefactos forman parte del set inicial. Sin
+      // esto el prompt las exige pero el modelo no puede verlas.
+      includeCapabilityTools =
+        agentCapabilities === undefined || agentCapabilities.some((capability) => capability.enabled);
+
+      // Punto 3: el orquestador ve todas las tools; cada arnés solo las suyas.
+      allowedAgentTools =
+        externalSeatRef || conversational
+          ? []
+          : toolsForAgent(identity.persona.harnessType, {
+              authorized: identity.persona.authorized,
+              orchestrator: identity.persona.kind === 'orchestrator',
+            });
+      agentTools =
+        externalSeatRef || conversational
+          ? []
+          : selectAgentTools({
+              allTools: allowedAgentTools,
+              harnessType: identity.persona.harnessType,
+              orchestrator: identity.persona.kind === 'orchestrator',
+              loaded: loadedToolNames,
+              capabilityTools: includeCapabilityTools,
+            });
 
       // Company Blueprint del workspace (una sola entidad, compartida por todos
       // los agentes nativos autorizados). Si la consulta falla, se omite el bloque.
@@ -1483,6 +1493,24 @@ export async function POST(req: Request): Promise<NextResponse> {
       try {
         const calls = agentTools.length > 0 ? await listAgentToolCalls({ chatId, limit: 8 }) : [];
         recentToolCalls = [...calls]
+          // Un Clear invalida la traza anterior: no debe arrastrar errores viejos.
+          .filter(
+            (call: any) =>
+              !chatContextResetAt ||
+              !call.createdAt ||
+              String(call.createdAt) >= String(chatContextResetAt),
+          )
+          // Un fallo de credencial es transitorio: no debe convencer al modelo
+          // de que la capacidad sigue rota en un intento nuevo.
+          .filter(
+            (call: any) =>
+              !(
+                call.ok === false &&
+                /authentication failed|auth_required|credential|http 401|\b401\b/i.test(
+                  String(call.error ?? ''),
+                )
+              ),
+          )
           .reverse()
           .map((call: any) => {
             const tool = String(call.tool ?? '');
@@ -1691,6 +1719,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           orchestrator: identity.persona.kind === 'orchestrator',
           loaded: loadedToolNames,
           recent: (recentToolCalls ?? []).map((call) => call.tool),
+          capabilityTools: includeCapabilityTools,
         });
       }
 
@@ -2772,6 +2801,7 @@ export async function POST(req: Request): Promise<NextResponse> {
                 orchestrator: agentIdentity?.persona.kind === 'orchestrator',
                 loaded: loadedToolNames,
                 recent: (recentToolCalls ?? []).map((toolCall) => toolCall.tool),
+                capabilityTools: includeCapabilityTools,
               });
             }
             const readData = outcome.ok ? (outcome.data as any) : undefined;
@@ -3251,6 +3281,7 @@ export async function POST(req: Request): Promise<NextResponse> {
               orchestrator: agentIdentity?.persona.kind === 'orchestrator',
               loaded: loadedToolNames,
               recent: (recentToolCalls ?? []).map((call) => call.tool),
+              capabilityTools: includeCapabilityTools,
             });
           }
           const readData = outcome.ok ? (outcome.data as any) : undefined;
