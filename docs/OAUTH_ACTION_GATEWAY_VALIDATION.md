@@ -4,6 +4,9 @@
 **Fecha:** 2026-12-13.
 **Alcance:** auditar, endurecer la verificación y validar lo existente. **No se añadieron
 funcionalidades.** Sin merge y sin producción.
+**Decisión (2026-12-13): Opción A** — se conserva `dev:academic-chinchilla-476` con el
+esquema desplegado; no se crea otro entorno ni se revierte. Prueba real en
+[`OAUTH_LOCAL_TEST_RUNBOOK.md`](./OAUTH_LOCAL_TEST_RUNBOOK.md).
 
 ---
 
@@ -185,7 +188,21 @@ de **configuración**: un endpoint global o una misma cuenta DO reutilizada.
 | `POST /discover` sin conexión | 409 `OAUTH_NOT_CONNECTED` |
 | `GET /status` sin sesión | 401 |
 
-### 6.4 Pruebas simuladas vs reales
+### 6.4 Contrato de DigitalOcean verificado en vivo (sin gasto)
+
+| Prueba | Resultado |
+|---|---|
+| `/.well-known/oauth-authorization-server` | Endpoints y `code_challenge_methods_supported: ["S256"]` coinciden con el registro |
+| `POST /v1/oauth/register` con payload inválido | 400 `invalid_redirect_uri` (endpoint vivo y validador correcto) |
+| `POST /v1/oauth/register` con callback localhost | 201; acepta `http://localhost:3000/...` para cliente público |
+| `/v1/oauth/token` cuerpo vs query con cliente real y código inválido | Mismo error de grant: **acepta el body form**, compatible con `client.ts` |
+| Refresh con cuerpo | Mismo comportamiento |
+| Borrado del cliente temporal | 204 (sin residuos) |
+
+No se completó ningún consentimiento ni canje real: solo se validó el contrato y se eliminó el
+cliente de prueba.
+
+### 6.5 Pruebas simuladas vs reales
 
 - **Simuladas:** las 63 de `oauth:check` (Convex en memoria, MCP inyectado, `fetch` simulado).
 - **Reales:** esquema, funciones Convex, rutas Next y descifrado/refresh contra el dev.
@@ -196,13 +213,10 @@ de **configuración**: un endpoint global o una misma cuenta DO reutilizada.
 
 ## 7. Configuración o intervención humana que necesito
 
-### 7.1 Decisión sobre Convex (bloqueante)
+### 7.1 Decisión sobre Convex — resuelta (Opción A)
 
-Elige una:
-- **A.** Dejar el dev como está (aditivo, tablas vacías). Es lo más simple.
-- **B.** Autorizar que revierta `dev:academic-chinchilla-476` desplegando `main` (elimina las
-  tablas vacías).
-- **C.** Crear un proyecto/deployment Convex aparte y repetir allí la validación.
+Se conserva `dev:academic-chinchilla-476` con el esquema OAuth desplegado. No se crea otro
+entorno ni se revierte. Las tablas están vacías y el cambio es aditivo.
 
 ### 7.2 Aplicación OAuth en DigitalOcean (bloqueante)
 

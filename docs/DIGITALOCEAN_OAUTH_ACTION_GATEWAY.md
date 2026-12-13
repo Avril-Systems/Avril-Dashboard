@@ -222,6 +222,11 @@ El **worker** necesita además `OAUTH_TOKEN_ENCRYPTION_KEY` y el secreto de Conv
 para descifrar y renovar tokens: es el único proceso, junto con Next, que ve el
 token en claro.
 
+Runbook de prueba local (conexión → descubrimiento → asignación → ejecución):
+[`OAUTH_LOCAL_TEST_RUNBOOK.md`](./OAUTH_LOCAL_TEST_RUNBOOK.md).
+Pendientes de seguridad para el GO comercial:
+[`OAUTH_SECURITY_PRE_GO.md`](./OAUTH_SECURITY_PRE_GO.md).
+
 Pasos para activarlo (cuando se autorice):
 1. Registrar la aplicación OAuth en DigitalOcean con el callback exacto.
 2. Configurar las variables en el entorno del Dashboard y del worker.
