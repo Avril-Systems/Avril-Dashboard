@@ -42,9 +42,32 @@ This README summarizes what we shipped for the hackathon and lists **verifiable 
 - [`docs/FULL_DEMO_CHECKLIST.md`](docs/FULL_DEMO_CHECKLIST.md) — end-to-end demo story.
 - [`docs/STARTUP_AGENT_GENERATOR.md`](docs/STARTUP_AGENT_GENERATOR.md) — startup swarm generation flow, policies, and safety model.
 - [`docs/ENS_SUBDOMAIN_AUTOMATION.md`](docs/ENS_SUBDOMAIN_AUTOMATION.md) — ENS subdomain payload/execution path under `prism-protocol.eth`.
+- [`docs/B2B_ACTION_GATEWAY_CLOSEOUT.md`](docs/B2B_ACTION_GATEWAY_CLOSEOUT.md) — contract, reproducible checks, evidence matrix, and concrete blockers for B2B Runs / Action Gateway.
 
----
+## Arnés B2B y Runs
 
+Estado al 11 dic 2026: la matriz de [B2B / Action Gateway](docs/B2B_ACTION_GATEWAY_CLOSEOUT.md#matriz-final-de-criterios) es la fuente única del estado de aceptación.
+
+### b2b_intake_original
+
+La actividad usa el arnés original por medio de script/harness-original-adapters.mjs y una fixture sintética. La ejecución documentada procesó 10 solicitudes: 4 listas, 4 con campos faltantes, 1 fuera de alcance y 1 duplicada; draftsNotSent: true. Resultado: PASS real de ejecución con datos sintéticos. Las 24 pruebas Python del arnés terminaron PASS. No se enviaron comunicaciones.
+
+### account_qualification
+
+Hay un Run real completed, isMock: false, HTTP 200 y score 2/10. El target inválido localhost devuelve HTTP 400 antes de encolar. Ambos resultados y su reproducción están en la matriz vinculada.
+
+### Extensions
+
+Hay descubrimiento real en Soporte, B2B, Prospección y Marketing; operador reconocido; you_search real HTTP 200, con 3 resultados en Soporte y results vacío en Prospección; 401 sin sesión; y OPERATOR_REQUIRED para sesión sin permiso. La evidencia está en el [cierre de Extensions](docs/S01-EXTENSIONS-CLOSEOUT.md). El 403 directo en GET /extensions no se capturó. OAuth y el Action Gateway en el runtime Dashboard/Swarmy siguen bloqueados o no verificados según la matriz; la prueba desde Codex no acredita esa integración.
+
+### Índice de documentación
+
+- [Contrato B2B y de integración](docs/B2B_ACTION_GATEWAY_CONTRACT.md)
+- [Cierre B2B / Action Gateway y matriz final](docs/B2B_ACTION_GATEWAY_CLOSEOUT.md)
+- [Cierre de Extensions](docs/S01-EXTENSIONS-CLOSEOUT.md)
+- [Runbook DigitalOcean Action Gateway](docs/DIGITALOCEAN_ACTION_GATEWAY_STAGING_RUNBOOK.md)
+- [Trello de solo lectura](docs/TRELLO_ACTION_GATEWAY_READ_ONLY.md)
+- [Evidencia saneada](docs/evidence/)
 ## Stack
 
 - Next.js + TypeScript  
