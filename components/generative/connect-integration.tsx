@@ -65,8 +65,9 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
   }, [source, provider]);
 
   useEffect(() => {
-    if (status !== 'pending') return;
-    const timer = setInterval(() => void poll(), 4000);
+    if (status === 'connected') return;
+    void poll();
+    const timer = setInterval(() => void poll(), 5000);
     return () => clearInterval(timer);
   }, [status, poll]);
 
@@ -142,6 +143,14 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
           </button>
         ) : null}
 
+        <button
+          type="button"
+          onClick={() => void poll()}
+          disabled={busy}
+          className="rounded-full border px-3 py-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+        >
+          Actualizar estado
+        </button>
         {!connected && (status === 'pending' || status === 'disconnected' || status === 'not_provisioned') ? (
           canConnect ? (
             <button
