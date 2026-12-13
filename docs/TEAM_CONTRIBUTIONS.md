@@ -16,8 +16,9 @@
 > mergearon ramas antiguas, no se recuperó el stack S01 (`swarmyExtensions`,
 > `sharedMcp*`, `AgentNodeDetail`, rutas `/swarmy/extensions`). La infraestructura
 > OAuth de DigitalOcean se reconstruyó y se reutilizó para Google; el flujo
-> **per-client DO quedó archivado**. Venice MCP sigue fuera. Detalle en las
-> secciones 10 y 11.
+> **per-client DO quedó archivado**. Venice MCP quedó fuera en esa fase y se integró
+> después (2026-12-13) como **herramienta standalone**, sin cablear al worker. Detalle en
+> las secciones 10 y 11.
 
 La integración no fue un merge literal de los PR. En varios casos se conservó el código original; en otros se reimplementó la funcionalidad sobre la arquitectura actual (Convex + worker + extensiones nativas). Esta es la trazabilidad de qué queda de cada aporte.
 
@@ -245,7 +246,7 @@ documentación y evidencia, más una corrección de observabilidad del worker.
 | **Kevin** | Contrato detallado de las dos actividades, límites y la revalidación E2E del 2026-12-11 (`kevin-e2e-main` @ `a01a725`) | `docs/SOPORTE_HARNESS_VALIDATION.md` (secciones 2, 6 y 7). No se creó un segundo documento. |
 | **Alejandro** | Contrato de las tres actividades de prospección, flujo worker/Hermes y matriz de pruebas (`f33967a`) | `harness/original/prospecting/DASHBOARD.md` + `docs/PROSPECTING_AND_HERMES_INTEGRATION.md`. El `README.md` original del prototipo **se preserva intacto**. |
 | **Valeria** | Matriz B2B, contrato de siete puntos, límites de Action Gateway y diseño de Trello (`6478a03`) | `docs/B2B_ACTION_GATEWAY_CLOSEOUT.md` + `docs/TRELLO_ACTION_GATEWAY_READ_ONLY.md`. Rutas de Extensions corregidas y evidencia marcada como histórica. |
-| **Iván** | Contrato de integración de Marketing, fixture reproducible y reporte de QA (`560f2bd`) | `harness/original/marketing/README.md`, `harness/original/marketing/briefing_swarmy_s01.json`, `docs/QA-MARKETING-VENICE-S01.md`. |
+| **Iván** | Contrato de integración de Marketing, fixture reproducible, reporte de QA y servidor MCP de Venice (`560f2bd`) | `harness/original/marketing/README.md`, `harness/original/marketing/briefing_swarmy_s01.json`, `docs/QA-MARKETING-VENICE-S01.md`, `docs/Specs/AVRIL-SWARMY-S01.md`, `mcp/venice/` y `script/venice-mcp-check.mjs` (integrados el 2026-12-13 como herramienta standalone, sin cablear al worker). |
 
 ### 10.2 Correcciones aplicadas
 
@@ -281,16 +282,20 @@ documentación y evidencia, más una corrección de observabilidad del worker.
   `AgentNodeDetail`, rutas `/swarmy/extensions`, `src/lib/mcpClient.ts` de la rama).
 - `src/lib/mcpClient.ts` y `script/mcp-client-tests.mjs` de `feat/s01-mcp`: `main` conserva
   la versión endurecida.
-- `docs/Specs/AVRIL-SWARMY-S01.md`: especificación de coordinación ya superada.
+- `docs/Specs/AVRIL-SWARMY-S01.md`: se recuperó el 2026-12-13 como **histórico reconciliado**,
+  con una sección de estado en `main`; el plan original no se ejecutó al pie de la letra.
 - **DigitalOcean OAuth** (PR #14): no se hizo merge del PR, pero su infraestructura OAuth se reconstruyó en `main` y se reutilizó para Google. El flujo **per-client DO** quedó archivado; la ruta vigente es el gateway gestionado.
-- **Venice MCP** (PR #12): sigue fuera de `main` por decisión de alcance.
+- **Venice MCP** (PR #12): integrado el **2026-12-13** como herramienta **standalone**
+  (`mcp/venice/`, `script/venice-mcp-check.mjs`), con mock por defecto y `live` explícito.
+  No se cableó al worker ni al modelo de extensiones.
 
 ### 10.5 Pendientes para la siguiente sesión
 
 1. ~~Decisión propietario↔organización y tokens para DigitalOcean OAuth~~: resuelto;
    el flujo per-client quedó archivado y la ruta vigente es el gateway gestionado.
-2. Decisión de arquitectura para Venice MCP (capacidad nativa vs MCP HTTP) y modo `live`
-   obligatorio.
+2. Decisión de arquitectura para **cablear** Venice MCP al worker (capacidad nativa vs
+   MCP HTTP/stdio), clasificación `write` y aprobación humana. El MCP ya está en `main`
+   como standalone; sin clave o modo `live` debe quedar `blocked`, no simulado.
 3. Conector Enterprise de staging para validar conectar/desconectar agentes.
 4. Revalidar en staging las rutas de Extensions con el modelo actual.
 

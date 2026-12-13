@@ -45,6 +45,7 @@
     "worker:reactive:check": "node script/worker-reactive-check.mjs",
     "worker:stats:check": "node --test script/worker-status-counter-check.mjs",
     "marketing:fixture:check": "node --test script/marketing-fixture-check.mjs",
+    "venice:mcp:check": "node script/venice-mcp-check.mjs",
     "oauth:check": "node --test script/oauth-crypto-check.mjs script/oauth-permissions-check.mjs script/oauth-discovery-check.mjs script/oauth-invocation-check.mjs",
     "oauth:google:check": "node --test script/oauth-google-check.mjs script/google-quota-check.mjs script/google-result-policy-check.mjs",
     "google:mcp:check": "node --test script/google-workspace-contract-check.mjs",
