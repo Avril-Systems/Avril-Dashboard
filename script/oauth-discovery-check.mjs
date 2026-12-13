@@ -3,7 +3,7 @@
  *
  * Simulado: el MCP se inyecta y no hay red.
  */
-import './oauth-ts-resolver.mjs';
+import './ts-resolver.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

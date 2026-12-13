@@ -2,6 +2,7 @@
  * M2/M1 — Monid: guardas de precio/input/tool y política de extensión.
  * Sin red: el `fetch` global se sustituye por un stub por prueba.
  */
+import './ts-resolver.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,7 +12,7 @@ import {
   runMonidTool,
   sanitizeRunInput,
 } from '../src/lib/monid.ts';
-import { decideExtensionInvocation } from '../convex/lib/extensionPolicy.ts';
+const { decideExtensionInvocation } = await import('../convex/lib/extensionPolicy.ts');
 
 const PLAN = {
   kind: 'api',

@@ -13,7 +13,7 @@
  * - `decideExtensionInvocation` no ejecuta nada: solo decide.
  */
 
-import { isOAuthProviderId, isProviderEndpoint } from './oauthProviders.ts';
+import { isOAuthProviderId, isProviderEndpoint } from './oauthProviders';
 
 export const EXTENSION_TYPES = ['mcp', 'api', 'tool', 'skill'] as const;
 export type ExtensionType = (typeof EXTENSION_TYPES)[number];

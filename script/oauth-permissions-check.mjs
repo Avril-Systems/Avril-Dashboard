@@ -4,7 +4,7 @@
  * Ejecuta los `_handler` reales de `convex/oauth.ts` contra una base simulada.
  * No hay deployment ni red.
  */
-import './oauth-ts-resolver.mjs';
+import './ts-resolver.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

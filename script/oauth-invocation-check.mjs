@@ -4,7 +4,7 @@
  * Los refrescos y la revocación usan `fetch` simulado; las rutas se ejecutan
  * contra una sesión firmada real. No hay red ni deployment.
  */
-import './oauth-ts-resolver.mjs';
+import './ts-resolver.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTORS, ORG_A, setOAuthEnv } from './oauth-test-support.mjs';
