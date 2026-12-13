@@ -17,7 +17,7 @@ import {
   GOOGLE_MCP_SERVERS,
   GOOGLE_OAUTH_AUTHORIZATION_PARAMS,
   GOOGLE_OAUTH_SCOPES,
-} from './googleWorkspace';
+} from './googleWorkspace.ts';
 
 export type OAuthMcpServer = {
   id: string;
