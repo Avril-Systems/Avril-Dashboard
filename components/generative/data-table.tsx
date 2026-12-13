@@ -1,3 +1,6 @@
+'use client';
+
+import { useEffect, useState } from 'react';
 import type { TableBlock } from '@/src/modules/generativeUi/schema';
 import { cn } from '@/lib/utils';
 import { BlockShell } from './block-shell';
@@ -9,7 +12,56 @@ function cellText(value: string | number | null): string {
 }
 
 export function DataTable({ block }: { block: TableBlock }) {
-  const { title, columns, rows, caption } = block.props;
+  const { title, caption, activityId, sessionId } = block.props;
+  const [columns, setColumns] = useState(block.props.columns);
+  const [rows, setRows] = useState(block.props.rows);
+  const [page, setPage] = useState(block.props.page ?? 1);
+  const [pageSize, setPageSize] = useState(block.props.pageSize ?? 25);
+  const [total, setTotal] = useState(block.props.total ?? block.props.rows.length);
+  const [hasMore, setHasMore] = useState(block.props.hasMore ?? false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setColumns(block.props.columns);
+    setRows(block.props.rows);
+    setPage(block.props.page ?? 1);
+    setPageSize(block.props.pageSize ?? 25);
+    setTotal(block.props.total ?? block.props.rows.length);
+    setHasMore(block.props.hasMore ?? false);
+  }, [block.props.activityId, block.props.page, block.props.pageSize, block.props.total, block.props.rows]);
+
+  async function loadPage(nextPage: number) {
+    if (!activityId || !sessionId || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        activityId,
+        sessionId,
+        page: String(nextPage),
+        pageSize: String(pageSize),
+      });
+      const response = await fetch(`/api/chat/activity-table?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || body?.ok !== true) throw new Error(body?.error?.code ?? 'page_failed');
+      setColumns(body.columns);
+      setRows(body.rows);
+      setPage(body.page);
+      setTotal(body.total);
+      setHasMore(body.hasMore);
+    } catch {
+      setError('No se pudo cargar la página.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const paginated = Boolean(activityId && sessionId && total > pageSize);
 
   return (
     <BlockShell title={title} sources={block.sources}>
@@ -64,6 +116,37 @@ export function DataTable({ block }: { block: TableBlock }) {
           </table>
         </div>
       )}
+
+      {paginated ? (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+          <span>
+            Página {page} de {pages} · {total} registros
+            {hasMore ? ' · hay más' : ''}
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => void loadPage(page - 1)}
+              disabled={page <= 1 || loading}
+              className="rounded-full border px-2 py-0.5 hover:text-foreground disabled:opacity-40"
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadPage(page + 1)}
+              disabled={!hasMore || loading}
+              className="rounded-full border px-2 py-0.5 hover:text-foreground disabled:opacity-40"
+            >
+              Siguiente
+            </button>
+          </div>
+        </div>
+      ) : total > 0 ? (
+        <p className="mt-1.5 text-[10px] text-muted-foreground">{total} registros.</p>
+      ) : null}
+
+      {error ? <p className="mt-1.5 text-[10px] text-danger">{error}</p> : null}
       {caption && <p className="mt-1.5 text-[10px] text-muted-foreground">{caption}</p>}
     </BlockShell>
   );

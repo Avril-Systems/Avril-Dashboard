@@ -106,6 +106,13 @@ export const tablePropsSchema = z
       .array(z.record(z.union([z.string().max(400), z.number().finite(), z.null()])))
       .max(GENUI_MAX_ROWS),
     caption: bodyTextSchema.optional(),
+    /** Referencia a un resultado almacenado para paginar sin repetir filas en el modelo. */
+    activityId: z.string().trim().regex(/^act_[a-z0-9_]+$/i).max(120).optional(),
+    sessionId: z.string().trim().max(120).optional(),
+    page: z.number().int().min(1).max(10_000).optional(),
+    pageSize: z.number().int().min(1).max(GENUI_MAX_ROWS).optional(),
+    total: z.number().int().min(0).max(1_000_000).optional(),
+    hasMore: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     const keys = new Set<string>();
@@ -315,11 +322,29 @@ export const actionBlockSchema = z.object({
   props: actionBlockPropsSchema,
 });
 
+/**
+ * Referencia a una actividad almacenada. El modelo solo aporta el activityId;
+ * el servidor valida permisos, proyecta las filas y las entrega al `table`.
+ */
+export const activityTablePropsSchema = z.object({
+  title: shortTextSchema.optional(),
+  activityId: z.string().trim().regex(/^act_[a-z0-9_]+$/i).max(120),
+  pageSize: z.number().int().min(1).max(GENUI_MAX_ROWS).optional(),
+  caption: bodyTextSchema.optional(),
+});
+
+export const activityTableBlockSchema = z.object({
+  ...blockBase,
+  type: z.literal('activity_table'),
+  props: activityTablePropsSchema,
+});
+
 /** Catálogo que el modelo puede emitir (sin `approval`). */
 export const genUiModelBlockSchema = z.discriminatedUnion('type', [
   infoCardBlockSchema,
   metricGridBlockSchema,
   tableBlockSchema,
+  activityTableBlockSchema,
   chartBlockSchema,
   stepsBlockSchema,
   teamPickerBlockSchema,
@@ -331,6 +356,7 @@ export const genUiBlockSchema = z.discriminatedUnion('type', [
   infoCardBlockSchema,
   metricGridBlockSchema,
   tableBlockSchema,
+  activityTableBlockSchema,
   chartBlockSchema,
   stepsBlockSchema,
   teamPickerBlockSchema,
@@ -368,6 +394,7 @@ export type ChartBlock = z.infer<typeof chartBlockSchema>;
 export type StepsBlock = z.infer<typeof stepsBlockSchema>;
 export type TeamPickerBlock = z.infer<typeof teamPickerBlockSchema>;
 export type ActionProposalBlock = z.infer<typeof actionProposalBlockSchema>;
+export type ActivityTableBlock = z.infer<typeof activityTableBlockSchema>;
 export type ActionBlock = z.infer<typeof actionBlockSchema>;
 export type ActionBlockProps = z.infer<typeof actionBlockPropsSchema>;
 export type ApprovalBlock = z.infer<typeof approvalBlockSchema>;
@@ -380,6 +407,7 @@ export const GENUI_MODEL_BLOCK_TYPES = [
   'steps',
   'team_picker',
   'action',
+  'activity_table',
 ] as const satisfies ReadonlyArray<GenUiModelBlock['type']>;
 
 export function genUiByteLength(value: unknown): number {

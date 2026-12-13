@@ -133,6 +133,7 @@ import { extractDraftFromArchitectPayload } from '@/src/modules/avril/extractDra
 import { extractGenUi, hasGenUiFence, stripGenUiBlocks } from '@/src/modules/generativeUi/protocol';
 import { buildTurnGenUi, canDecideProposals } from '@/src/modules/generativeUi/turn';
 import { enrichActionBlocks } from '@/src/lib/integrations/actions';
+import { buildActivityTableBlock } from '@/src/lib/activityTable';
 import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
 import { recommendHarnesses } from '@/src/modules/team/recommendation';
 import { HARNESS_CATALOG } from '@/convex/lib/harnessActivities';
@@ -3751,12 +3752,60 @@ export async function POST(req: Request): Promise<NextResponse> {
             })),
         }
       : null;
+    const resolvedBlocks: GenUiBlock[] = [];
+    let activityTableRejected = 0;
+    for (const block of enrichedUi.blocks) {
+      if (block.type === 'activity_table') {
+        if (!agentTarget) {
+          activityTableRejected += 1;
+          continue;
+        }
+        const table = await buildActivityTableBlock({
+          block,
+          organizationId: org.organizationId,
+          sessionId: agentTarget.sessionId,
+        });
+        if (table) resolvedBlocks.push(table);
+        else activityTableRejected += 1;
+      } else {
+        resolvedBlocks.push(block);
+      }
+    }
+    // Fallback determinista: si el turno consultó una actividad y el modelo no
+    // emitió `activity_table`, el servidor adjunta la tabla paginada.
+    if (mode === 'agent' && agentTarget) {
+      const lastActivityCall = [...toolCalls]
+        .reverse()
+        .find((entry) => entry.tool === 'get_activity_result' && typeof entry.activityId === 'string' && entry.activityId);
+      const already = resolvedBlocks.some(
+        (block) =>
+          block.type === 'table' &&
+          typeof block.props.activityId === 'string' &&
+          block.props.activityId === lastActivityCall?.activityId,
+      );
+      if (lastActivityCall?.activityId && !already) {
+        const table = await buildActivityTableBlock({
+          block: {
+            id: 'resultado_actividad',
+            type: 'activity_table',
+            props: {
+              title: 'Resultado de la actividad',
+              activityId: lastActivityCall.activityId,
+              pageSize: 25,
+            },
+          },
+          organizationId: org.organizationId,
+          sessionId: agentTarget.sessionId,
+        }).catch(() => null);
+        if (table) resolvedBlocks.push(table);
+      }
+    }
     const turnGenUi =
       mode === 'agent'
         ? buildTurnGenUi({
-            blocks: enrichedUi.blocks,
+            blocks: resolvedBlocks,
             ...(serverTeamPicker ? { teamPicker: serverTeamPicker } : {}),
-            rejected: uiExtraction.rejected + enrichedUi.rejected,
+            rejected: uiExtraction.rejected + enrichedUi.rejected + activityTableRejected,
             proposal: pendingProposal
               ? {
                   id: pendingProposal.id,

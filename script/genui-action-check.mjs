@@ -70,3 +70,13 @@ test('proveedores sin pack usan solo lecturas seguras', async () => {
   ]);
   assert.deepEqual(pack, ['custom_list_items', 'custom_get_item']);
 });
+
+test('activity_table acepta referencias con guiones bajos y no exige filas', async () => {
+  const { parseModelGenUiBlock } = await import('../src/modules/generativeUi/schema.ts');
+  const parsed = parseModelGenUiBlock({
+    id: 'repos',
+    type: 'activity_table',
+    props: { title: 'Repositorios', activityId: 'act_mxlrb5he_htvvc4', pageSize: 25 },
+  });
+  assert.equal(parsed.ok, true);
+});
