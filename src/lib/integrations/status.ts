@@ -10,6 +10,7 @@ import { getGatewayTarget } from '../swarmyServer.ts';
 import {
   getConnection as getDigitalOceanConnection,
   listConnections as listDigitalOceanConnections,
+  listProviderCredentials,
   listProviders,
   type GatewayProviderInfo,
 } from '../gateway/digitalOceanControlPlane.ts';
@@ -198,6 +199,30 @@ export async function getIntegrationState(input: {
 
   const connections = await listDigitalOceanConnections({ actorId: target.actorId }).catch(() => []);
   const connection = connections.find((row) => row.provider === input.provider);
+  if (!connection) {
+    const credentials = await listProviderCredentials().catch(() => []);
+    const hasCredential = credentials.some(
+      (credential) =>
+        credential.provider === input.provider &&
+        (credential.status === 'PROVIDER_CREDENTIAL_STATUS_ACTIVE' || credential.status === 'active'),
+    );
+    const needsTeamOAuth =
+      info.authTypes.includes('user_oauth_app') &&
+      !info.authTypes.some((type) => type === 'oauth' || type === 'none' || type === 'shared_api_key');
+    if (needsTeamOAuth && !hasCredential) {
+      return {
+        source: 'digitalocean',
+        provider: input.provider,
+        displayName: info.displayName,
+        status: 'blocked',
+        scopes: info.scopes,
+        canConnect: false,
+        canRequest: false,
+        requiresRole: 'admin',
+        reason: 'provider_credential_required',
+      };
+    }
+  }
   let status = connection ? mapDigitalOceanStatus(connection.status) : 'disconnected';
   // El listado de DO puede ir con retraso tras autorizar; el detalle es autoritativo.
   if (connection && connection.status === 'pending') {
