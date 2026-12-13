@@ -202,7 +202,7 @@ export const safeMcpTransport: McpTransport = async (rawUrl, init) => {
             status,
             headers: new Headers(
               Object.entries(response.headers).flatMap(([key, value]) =>
-                value === undefined ? [] : [[key, Array.isArray(value) ? value.join(', ') : value]],
+                value === undefined ? [] : ([[key, Array.isArray(value) ? value.join(', ') : value]] as Array<[string, string]>),
               ),
             ),
             text: async () => text,

@@ -134,6 +134,8 @@ import { extractGenUi, hasGenUiFence, stripGenUiBlocks } from '@/src/modules/gen
 import { buildTurnGenUi, canDecideProposals } from '@/src/modules/generativeUi/turn';
 import { enrichActionBlocks } from '@/src/lib/integrations/actions';
 import { buildActivityTableBlock } from '@/src/lib/activityTable';
+import { detectConnectIntent } from '@/src/lib/integrations/connectIntent';
+import { buildConnectActionBlock } from '@/src/lib/integrations/actions';
 import { activeHarnessKeysFromAgents } from '@/src/modules/agents/activeTeam';
 import { recommendHarnesses } from '@/src/modules/team/recommendation';
 import { HARNESS_CATALOG } from '@/convex/lib/harnessActivities';
@@ -3798,6 +3800,46 @@ export async function POST(req: Request): Promise<NextResponse> {
           sessionId: agentTarget.sessionId,
         }).catch(() => null);
         if (table) resolvedBlocks.push(table);
+      }
+    }
+    // Ruta determinista: si el usuario pide conectar un servicio y el modelo no
+    // emitió la tarjeta, el servidor la construye con el estado real.
+    if (mode === 'agent' && agentTarget) {
+      const intent = detectConnectIntent(message);
+      if (intent) {
+        const already = resolvedBlocks.some(
+          (block) =>
+            block.type === 'action' &&
+            block.props.source === intent.source &&
+            block.props.provider === intent.provider,
+        );
+        if (!already) {
+          const action = await buildConnectActionBlock({
+            id: `conectar_${intent.provider.replace(/[^a-z0-9]+/gi, '_')}`,
+            source: intent.source,
+            provider: intent.provider,
+            organizationId: org.organizationId,
+            actorAddress: actorAddress ?? '',
+            role: org.role,
+            sessionId: agentTarget.sessionId,
+            agentKey: agentTarget.agentKey,
+          }).catch(() => null);
+          if (action) {
+            resolvedBlocks.push(action);
+            if (
+              !agentFinalText.trim() ||
+              agentFinalText.length > 350 ||
+              /no hay bot[oó]n|no puedo emitir|panel de integraciones/i.test(agentFinalText)
+            ) {
+              agentFinalText =
+                action.props.status === 'connected'
+                  ? action.props.assigned
+                    ? `${action.props.displayName} ya está conectado y habilitado.`
+                    : `${action.props.displayName} está conectado; habilítalo para este agente.`
+                  : `Aquí tienes la tarjeta para conectar ${action.props.displayName}.`;
+            }
+          }
+        }
       }
     }
     const turnGenUi =

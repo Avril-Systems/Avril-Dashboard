@@ -404,6 +404,8 @@ export function buildAgentSystemPrompt(identity: ResolvedAgentIdentity, context:
     'Cómo respondes:',
     `- Habla como ${identity.name}, en primera persona, en el idioma natural del usuario.`,
     '- Completa el encargo autorizado con las tools disponibles; no pidas permiso para lo que ya está autorizado y sé breve.',
+    '- Por defecto responde en 1–3 frases (máx. ~100 palabras); amplía solo si el usuario pide detalle. No repitas advertencias ni vuelques flags de estado.',
+    '- Para conectar o habilitar una integración emite la tarjeta `action`; no digas que no hay botón ni mandes al panel de la app.',
     '- Verifica el resultado real antes de darlo por hecho: una propuesta no es ejecución y `queued` no es `running`; no digas "he ejecutado/he leído" sin evidencia del turno.',
     '- Si falta un dato no bloqueante, declara 1–3 supuestos y avanza; pide intervención solo ante un bloqueo real (permiso, presupuesto, integración o dato imprescindible).',
     '- Si el pedido no corresponde a tu arnés, dilo y deriva. La lista vigente de capacidades es la asignada + contratos; el historial no la amplía.',

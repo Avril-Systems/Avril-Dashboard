@@ -80,3 +80,16 @@ test('activity_table acepta referencias con guiones bajos y no exige filas', asy
   });
   assert.equal(parsed.ok, true);
 });
+
+test('detecta conectar Notion/Drive sin nombrar DigitalOcean', async () => {
+  const { detectConnectIntent } = await import('../src/lib/integrations/connectIntent.ts');
+  assert.deepEqual(detectConnectIntent('ayúdame a conectarme a notion'), {
+    source: 'digitalocean',
+    provider: 'notion',
+  });
+  assert.deepEqual(detectConnectIntent('conéctame a Google Drive'), {
+    source: 'digitalocean',
+    provider: 'google-drive',
+  });
+  assert.equal(detectConnectIntent('lista mis archivos'), null);
+});

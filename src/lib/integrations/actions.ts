@@ -49,58 +49,84 @@ export async function enrichActionBlocks(input: {
       continue;
     }
 
-    const state = await getIntegrationState({
+    const built = await buildConnectActionBlock({
+      id: block.id,
       source: block.props.source,
       provider: block.props.provider,
       organizationId: input.organizationId,
       actorAddress: input.actorAddress,
       role: input.role,
-    }).catch(() => null);
-
-    if (!state || state.status === 'blocked') {
-      rejected += 1;
-      continue;
-    }
-
-    const capability = await getCapabilityAssignmentStatus({
-      organizationId: input.organizationId,
-      actorAddress: input.actorAddress,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       ...(input.agentKey ? { agentKey: input.agentKey } : {}),
-      source: state.source,
-      provider: state.provider,
-      role: input.role,
-    }).catch(() => null);
-
-    const parsed = actionBlockSchema.safeParse({
-      id: block.id,
+      ...(input.continuation ? { continuation: input.continuation } : {}),
       ...(block.sources ? { sources: block.sources } : {}),
-      type: 'action',
-      props: {
-        kind: 'connect_integration',
-        source: state.source,
-        provider: state.provider,
-        displayName: state.displayName,
-        status: state.status,
-        ...(state.scopes.length ? { scopes: state.scopes } : {}),
-        canConnect: state.canConnect,
-        canRequest: state.canRequest,
-        requiresRole: state.requiresRole,
-        assigned: capability?.assigned ?? false,
-        canEnable: capability?.canEnable ?? false,
-        canRequestEnable: capability?.canRequestEnable ?? false,
-        actionId: newActionId(),
-        expiresAt: now + ACTION_TTL_MS,
-        ...(state.reason ? { reason: state.reason } : {}),
-        ...(input.continuation ? { continuation: input.continuation } : {}),
-      },
+      ...(now ? { now } : {}),
     });
-
-    if (parsed.success) blocks.push(parsed.data);
+    if (built) blocks.push(built);
     else rejected += 1;
   }
 
   return { blocks, rejected };
+}
+
+/** Construye una acción de conexión/habilitación enriquecida (servidor). */
+export async function buildConnectActionBlock(input: {
+  id: string;
+  source: 'digitalocean' | 'google';
+  provider: string;
+  organizationId: string;
+  actorAddress: string;
+  role: OrgRole;
+  sessionId?: string;
+  agentKey?: string;
+  continuation?: ActionContinuation;
+  sources?: Array<{ label: string }>;
+  now?: number;
+}): Promise<ActionBlock | null> {
+  const state = await getIntegrationState({
+    source: input.source,
+    provider: input.provider,
+    organizationId: input.organizationId,
+    actorAddress: input.actorAddress,
+    role: input.role,
+  }).catch(() => null);
+  if (!state || state.status === 'blocked') return null;
+
+  const capability = await getCapabilityAssignmentStatus({
+    organizationId: input.organizationId,
+    actorAddress: input.actorAddress,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.agentKey ? { agentKey: input.agentKey } : {}),
+    source: state.source,
+    provider: state.provider,
+    role: input.role,
+  }).catch(() => null);
+
+  const now = input.now ?? Date.now();
+  const parsed = actionBlockSchema.safeParse({
+    id: input.id,
+    ...(input.sources ? { sources: input.sources } : {}),
+    type: 'action',
+    props: {
+      kind: 'connect_integration',
+      source: state.source,
+      provider: state.provider,
+      displayName: state.displayName,
+      status: state.status,
+      ...(state.scopes.length ? { scopes: state.scopes } : {}),
+      canConnect: state.canConnect,
+      canRequest: state.canRequest,
+      requiresRole: state.requiresRole,
+      assigned: capability?.assigned ?? false,
+      canEnable: capability?.canEnable ?? false,
+      canRequestEnable: capability?.canRequestEnable ?? false,
+      actionId: newActionId(),
+      expiresAt: now + ACTION_TTL_MS,
+      ...(state.reason ? { reason: state.reason } : {}),
+      ...(input.continuation ? { continuation: input.continuation } : {}),
+    },
+  });
+  return parsed.success ? parsed.data : null;
 }
 
 /** Busca la acción persistida en `messages.meta.genui`. */
