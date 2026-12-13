@@ -3266,10 +3266,14 @@ export async function POST(req: Request): Promise<NextResponse> {
           // no se reenvía; el modelo ya la tiene en el paso anterior.
           const observationKey = `${outcome.tool}\u0000${fullObservation}`;
           const duplicateOf = seenObservations.get(observationKey);
+          const projectedActivity =
+            outcome.tool === 'get_activity_result' &&
+            Boolean((outcome as any).data?.result?.summary?.projection);
           let artifact: StoredToolArtifact | undefined;
           if (!duplicateOf) {
             seenObservations.set(observationKey, step);
             if (
+              !projectedActivity &&
               estimateTokens(fullObservation) > artifactLimitTokens &&
               call.tool !== 'read_artifact'
             ) {
@@ -3290,10 +3294,12 @@ export async function POST(req: Request): Promise<NextResponse> {
           }
 
           // Cuando hay artefacto, el resumen no repite el resultado: solo metadatos.
-          const summaryObservation = summarizeToolOutcome(outcome, {
-            maxResultChars: artifact ? 300 : 1_500,
+          const hasProjection = projectedActivity;
+          const resultChars = hasProjection ? 9_000 : artifact ? 300 : 1_500;
+          const summaryObservation = summarizeToolOutcome(outcome, { maxResultChars: resultChars });
+          lastObservation = summarizeToolOutcome(outcome, {
+            ...(hasProjection ? { maxResultChars: 9_000 } : {}),
           });
-          lastObservation = summarizeToolOutcome(outcome);
           turnObservations.push(lastObservation);
 
           let callId: string | null = null;

@@ -5,6 +5,7 @@ import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
 import { buildOAuthMcpHeaders, detectGatewayApprovalRequired, getOAuthAccessToken } from '../src/lib/oauth/runtime.ts';
 import { sanitizeGoogleWorkspaceResult } from '../src/lib/googleWorkspaceResult.ts';
+import { projectExtensionResult } from './extension-result-projections.mjs';
 import { buildGatewayHeaders, getGatewayServiceToken } from '../src/lib/gateway/digitalOceanGateway.ts';
 import { MonidBlocked, runMonidTool } from '../src/lib/monid.ts';
 import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
@@ -389,8 +390,15 @@ async function runExtensionInvocation(input, ctx) {
   const safeStructured = safe?.structured ?? structured;
   const text = safe?.text ?? rawText;
   // You.com sigue usando su forma `results.web`; Exa y otros devuelven texto.
+  const projection = projectExtensionResult({
+    toolId,
+    text,
+    structured: safeStructured,
+    args: input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {},
+  });
   const legacyItems = compactSearchResults(safeStructured, EXTENSION_MAX_ITEMS);
-  const items = legacyItems.length ? legacyItems : extractTextItems(text ?? '', EXTENSION_MAX_ITEMS);
+  const items = projection?.items ?? (legacyItems.length ? legacyItems : extractTextItems(text ?? '', EXTENSION_MAX_ITEMS));
+  const visibleText = projection?.text ?? text;
   const citations = Array.isArray(called.data?.citations) ? called.data.citations : [];
   return {
     summary: {
@@ -398,10 +406,22 @@ async function runExtensionInvocation(input, ctx) {
       toolId,
       latencyMs: called.latencyMs ?? null,
       httpStatus: called.httpStatus ?? null,
-      resultCount: items.length,
+      resultCount: projection?.counts.delivered ?? items.length,
       citationCount: citations.length,
       bytes: typeof called.data?.bytes === 'number' ? called.data.bytes : rawText?.length ?? 0,
-      truncated: called.data?.truncated === true,
+      deliveredBytes: visibleText?.length ?? 0,
+      truncated: projection ? !projection.complete : called.data?.truncated === true,
+      sourceTruncated: called.data?.truncated === true,
+      ...(projection
+        ? {
+            projection: projection.kind,
+            retrievedCount: projection.counts.retrieved,
+            deliveredCount: projection.counts.delivered,
+            pendingCount: projection.counts.pending,
+            complete: projection.complete,
+            pagination: projection.pagination,
+          }
+        : {}),
       ...(provider ? { provider } : {}),
       ...(called.data?.requestId ? { requestId: String(called.data.requestId) } : {}),
       ...(safe
@@ -414,7 +434,18 @@ async function runExtensionInvocation(input, ctx) {
         : {}),
     },
     items,
-    ...(text ? { text } : {}),
+    ...(projection
+      ? {
+          structured: {
+            projection: projection.kind,
+            counts: projection.counts,
+            pagination: projection.pagination,
+            complete: projection.complete,
+            items: projection.items,
+          },
+        }
+      : {}),
+    ...(visibleText ? { text: visibleText } : {}),
     ...(citations.length ? { citations } : {}),
   };
 }

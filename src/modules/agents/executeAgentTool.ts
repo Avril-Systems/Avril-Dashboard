@@ -90,6 +90,8 @@ import { listExtensions } from '../../lib/swarmyServer.ts';
 import { buildGatewayHeaders, getGatewayServiceToken } from '../../lib/gateway/digitalOceanGateway.ts';
 import { buildOAuthMcpHeaders, getOAuthAccessToken } from '../../lib/oauth/runtime.ts';
 import { getCapabilityAssignmentStatus } from '../../lib/integrations/capabilityAssignment.ts';
+// @ts-expect-error - módulo JS compartido con el worker
+import { projectExtensionResult } from '../../../script/extension-result-projections.mjs';
 import type { ToolCall } from './toolProtocol';
 
 export type AgentToolOutcome =
@@ -713,16 +715,41 @@ export async function executeAgentTool(
           },
         };
       }
-      case 'get_activity_result':
-        return {
-          tool: call.tool,
-          ok: true,
-          data: await getActivityResult(call.args, {
-            organizationId: context.organizationId,
-            sessionId: context.sessionId,
-            harnessType: context.harnessType,
-          }),
-        };
+      case 'get_activity_result': {
+        const activity = await getActivityResult(call.args, {
+          organizationId: context.organizationId,
+          sessionId: context.sessionId,
+          harnessType: context.harnessType,
+        });
+        const result = (activity as any)?.result;
+        const activitySummary = (activity as any)?.summary;
+        const projection = result
+          ? projectExtensionResult({
+              toolId: result?.summary?.toolId ?? activitySummary?.toolId,
+              text: result?.text,
+              structured: result?.structured,
+              args: {},
+            })
+          : null;
+        if (projection && result) {
+          (activity as any).result = {
+            ...result,
+            text: projection.text,
+            items: projection.items,
+            summary: {
+              ...result.summary,
+              resultCount: projection.counts.delivered,
+              retrievedCount: projection.counts.retrieved,
+              deliveredCount: projection.counts.delivered,
+              pendingCount: projection.counts.pending,
+              complete: projection.complete,
+              pagination: projection.pagination,
+              projection: projection.kind,
+            },
+          };
+        }
+        return { tool: call.tool, ok: true, data: activity };
+      }
       case 'get_delegation_result': {
         const delegationId = asString(call.args.delegationId, 80);
         if (!delegationId) throw new Error('Falta delegationId.');
@@ -1339,6 +1366,28 @@ export function summarizeToolOutcome(
       ].join('\n');
     }
     case 'get_activity_result': {
+      // Inventario de repositorios ya proyectado: se entrega completo y compacto,
+      // sin volver al artefacto crudo ni truncar en silencio.
+      const result = data.result as any;
+      const projectionSummary = result?.summary ?? data.summary ?? null;
+      if (
+        projectionSummary?.projection === 'github_repositories' &&
+        Array.isArray(result.items) &&
+        result.items.every((row: any) => typeof row?.full_name === 'string')
+      ) {
+        const counts = {
+          retrieved: projectionSummary.retrievedCount ?? result.items.length,
+          delivered: projectionSummary.deliveredCount ?? result.items.length,
+          pending: projectionSummary.pendingCount ?? 0,
+        };
+        return [
+          `Inventario de repositorios: ${counts.retrieved} recuperados · ${counts.delivered} entregados · ${counts.pending ?? 'desconocidos'} pendientes · completo=${projectionSummary.complete !== false}.`,
+          'full_name|organization|visibility|updated_at|url',
+          ...result.items.map((row: any) =>
+            [row.full_name, row.organization, row.visibility, row.updated_at, row.url].join('|'),
+          ),
+        ].join('\n');
+      }
       const preview = JSON.stringify(data.result ?? null);
       const maxResult = Math.max(200, Math.trunc(options.maxResultChars ?? 1_500));
       const short = preview.length > maxResult ? `${preview.slice(0, maxResult)}…` : preview;
