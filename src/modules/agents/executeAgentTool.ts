@@ -748,6 +748,27 @@ export async function executeAgentTool(
             },
           };
         }
+        const canonical =
+          projection?.text ??
+          (typeof (activity as any)?.result?.text === 'string'
+            ? (activity as any).result.text
+            : JSON.stringify((activity as any)?.result ?? null));
+        const requestedOffset = Math.max(0, Math.trunc(asNumber(call.args.offset) ?? 0));
+        const requestedLimit = Math.min(8_000, Math.max(500, Math.trunc(asNumber(call.args.limit) ?? 8_000)));
+        const offset = Math.min(requestedOffset, canonical.length);
+        const blockText = canonical.slice(offset, offset + requestedLimit);
+        const nextOffset = offset + blockText.length;
+        (activity as any).block = {
+          text: blockText,
+          offset,
+          limit: requestedLimit,
+          totalChars: canonical.length,
+          deliveredChars: blockText.length,
+          hasMore: nextOffset < canonical.length,
+          nextOffset: nextOffset < canonical.length ? nextOffset : null,
+          counts: projection?.counts ?? null,
+          complete: projection?.complete ?? null,
+        };
         return { tool: call.tool, ok: true, data: activity };
       }
       case 'get_delegation_result': {
@@ -1368,24 +1389,41 @@ export function summarizeToolOutcome(
     case 'get_activity_result': {
       // Inventario de repositorios ya proyectado: se entrega completo y compacto,
       // sin volver al artefacto crudo ni truncar en silencio.
+      if (data.block?.text) {
+        const block = data.block;
+        return [
+          `Actividad ${data.activityId} (${data.harnessType}/${data.activity}) · ${activityStatusLabel(data.status)}.`,
+          `Bloque ${block.offset}–${block.offset + block.deliveredChars} de ${block.totalChars} caracteres · completo=${block.complete ?? 'desconocido'} · hayMás=${block.hasMore}.`,
+          ...(block.counts
+            ? [
+                `Conteos: ${block.counts.retrieved} recuperados · ${block.counts.delivered} entregados · ${
+                  block.counts.pending ?? 'desconocidos'
+                } pendientes.`,
+              ]
+            : []),
+          block.text,
+        ].join('\n');
+      }
       const result = data.result as any;
       const projectionSummary = result?.summary ?? data.summary ?? null;
-      if (
-        projectionSummary?.projection === 'github_repositories' &&
-        Array.isArray(result.items) &&
-        result.items.every((row: any) => typeof row?.full_name === 'string')
-      ) {
-        const counts = {
-          retrieved: projectionSummary.retrievedCount ?? result.items.length,
-          delivered: projectionSummary.deliveredCount ?? result.items.length,
-          pending: projectionSummary.pendingCount ?? 0,
-        };
+      // Se proyecta en la ENTREGA, no solo en el worker: así el texto compacto
+      // llega completo aunque el resultado persistido sea JSON grande.
+      const projected = result
+        ? projectExtensionResult({
+            toolId: projectionSummary?.toolId ?? result?.summary?.toolId,
+            text: result?.text,
+            structured: result?.structured,
+            args: {},
+          })
+        : null;
+      if (projected) {
+        const counts = projected.counts;
         return [
-          `Inventario de repositorios: ${counts.retrieved} recuperados · ${counts.delivered} entregados · ${counts.pending ?? 'desconocidos'} pendientes · completo=${projectionSummary.complete !== false}.`,
-          'full_name|organization|visibility|updated_at|url',
-          ...result.items.map((row: any) =>
-            [row.full_name, row.organization, row.visibility, row.updated_at, row.url].join('|'),
-          ),
+          `Actividad ${data.activityId} (${data.harnessType}/${data.activity}) · ${activityStatusLabel(data.status)}.`,
+          `Inventario: ${counts.retrieved} recuperados · ${counts.delivered} entregados · ${
+            counts.pending ?? 'desconocidos'
+          } pendientes · completo=${projected.complete}.`,
+          projected.text,
         ].join('\n');
       }
       const preview = JSON.stringify(data.result ?? null);

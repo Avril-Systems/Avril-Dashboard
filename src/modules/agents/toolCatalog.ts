@@ -135,6 +135,16 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         type: 'number',
         description: 'Espera máxima en milisegundos (0–10000) si la actividad sigue en cola o ejecutándose.',
       },
+      {
+        name: 'offset',
+        type: 'number',
+        description: 'Carácter inicial del bloque de resultado (por defecto 0). Úsalo para continuar un bloque anterior.',
+      },
+      {
+        name: 'limit',
+        type: 'number',
+        description: 'Tamaño máximo del bloque en caracteres (500–8000). Por defecto 8000.',
+      },
     ],
   },
   {
