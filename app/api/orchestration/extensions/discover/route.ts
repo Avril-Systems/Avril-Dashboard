@@ -2,12 +2,17 @@ import { NextResponse } from 'next/server';
 import { readSession } from '@/src/lib/sessionAuth';
 import { connectMcp } from '@/src/lib/mcpClient';
 import { upsertExtension } from '@/src/lib/swarmyServer';
+import { isOAuthProviderId } from '@/convex/lib/oauthProviders';
+import { assertOAuthAdmin } from '@/src/lib/oauth/convexStore';
+import { OAuthRuntimeError, discoverProviderTools } from '@/src/lib/oauth/runtime';
+import { convexErrorResponse, oauthRateLimited, providerFromParams } from '@/src/lib/oauth/http';
 
 type Body = {
   key?: string;
   name?: string;
   endpointUrl?: string;
-  authMode?: 'none' | 'api_key';
+  authMode?: 'none' | 'api_key' | 'oauth';
+  authProvider?: string;
   authHeaderName?: string;
 };
 
@@ -19,6 +24,9 @@ type Body = {
  *   existente para asignarlas a un agente.
  * - Las tools write se registran con aprobación humana.
  * - El endpoint pasa por la protección SSRF al conectar.
+ *
+ * Con `authMode=oauth` el token de la organización se resuelve server-side y
+ * solo se registran tools explícitamente read-only.
  */
 export async function POST(req: Request) {
   const session = readSession(req);
@@ -38,14 +46,25 @@ export async function POST(req: Request) {
 
   const key = body.key?.trim();
   const name = body.name?.trim();
-  const endpointUrl = body.endpointUrl?.trim();
-  if (!key || !name || !endpointUrl) {
+  if (!key || !name) {
     return NextResponse.json(
-      { ok: false, error: { code: 'BAD_REQUEST', message: 'key, name y endpointUrl son obligatorios.' } },
+      { ok: false, error: { code: 'BAD_REQUEST', message: 'key y name son obligatorios.' } },
       { status: 400 },
     );
   }
   const authMode = body.authMode ?? 'none';
+
+  if (authMode === 'oauth') {
+    return discoverOAuthExtension(req, body, { key, name, organizationId: session.organizationId, actorAddress: session.address });
+  }
+
+  const endpointUrl = body.endpointUrl?.trim();
+  if (!endpointUrl) {
+    return NextResponse.json(
+      { ok: false, error: { code: 'BAD_REQUEST', message: 'endpointUrl es obligatorio salvo en authMode=oauth.' } },
+      { status: 400 },
+    );
+  }
   if (authMode === 'api_key') {
     return NextResponse.json(
       {
@@ -130,5 +149,104 @@ export async function POST(req: Request) {
       { ok: false, error: { code: forbidden ? 'FORBIDDEN' : 'MCP_REGISTER_FAILED', message: message.slice(0, 300) } },
       { status: forbidden ? 403 : 400 },
     );
+  }
+}
+
+/**
+ * Descubrimiento con OAuth por organización.
+ *
+ * No acepta endpoint arbitrario desde el navegador: usa el de la conexión o el
+ * del registro del proveedor. El token nunca sale del servidor y solo se
+ * registran tools read-only (los meta-tools de invocación quedan fuera).
+ */
+async function discoverOAuthExtension(
+  req: Request,
+  body: Body,
+  context: { key: string; name: string; organizationId: string; actorAddress: string },
+) {
+  const provider = providerFromParams({ provider: body.authProvider });
+  if (!provider || !isOAuthProviderId(provider)) {
+    return NextResponse.json(
+      { ok: false, error: { code: 'UNSUPPORTED_PROVIDER', message: 'authProvider no soportado.' } },
+      { status: 400 },
+    );
+  }
+  if (oauthRateLimited(req, `discover:${provider}`, 20)) {
+    return NextResponse.json({ ok: false, error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded' } }, { status: 429 });
+  }
+
+  try {
+    await assertOAuthAdmin(context.organizationId, context.actorAddress);
+  } catch (error) {
+    return convexErrorResponse(error, 'FORBIDDEN');
+  }
+
+  let discovered;
+  try {
+    discovered = await discoverProviderTools({
+      organizationId: context.organizationId,
+      provider,
+      timeoutMs: 15_000,
+    });
+  } catch (error) {
+    if (error instanceof OAuthRuntimeError) {
+      const notConnected = error.code === 'not_connected' || error.code === 'connection_revoked';
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: notConnected ? 'OAUTH_NOT_CONNECTED' : 'MCP_DISCOVERY_FAILED',
+            message: notConnected
+              ? 'Conecta primero la cuenta del proveedor para esta organización.'
+              : 'No se pudo descubrir el catálogo del proveedor OAuth.',
+            reason: error.code,
+          },
+        },
+        { status: notConnected ? 409 : 502 },
+      );
+    }
+    return NextResponse.json(
+      { ok: false, error: { code: 'MCP_DISCOVERY_FAILED', message: 'No se pudo descubrir el catálogo.' } },
+      { status: 502 },
+    );
+  }
+
+  if (!discovered.tools.length) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: 'MCP_NO_READ_ONLY_TOOLS',
+          message: `El proveedor expuso ${discovered.total} tools y ninguna es read-only.`,
+        },
+      },
+      { status: 422 },
+    );
+  }
+
+  try {
+    const saved = await upsertExtension({
+      organizationId: context.organizationId,
+      key: context.key,
+      name: context.name,
+      type: 'mcp',
+      endpointUrl: discovered.endpointUrl,
+      authMode: 'oauth',
+      authProvider: provider,
+      tools: discovered.tools,
+      enabled: true,
+      actorAddress: context.actorAddress,
+    });
+    return NextResponse.json({
+      ok: true,
+      extensionId: saved.extensionId,
+      created: saved.created,
+      endpointUrl: discovered.endpointUrl,
+      tools: discovered.tools,
+      discovered: discovered.total,
+      note: 'Solo se registraron tools read-only. Asigna las necesarias a cada agente con el toggle existente.',
+    });
+  } catch (error) {
+    return convexErrorResponse(error, 'MCP_REGISTER_FAILED');
   }
 }

@@ -65,7 +65,8 @@ export const upsertExtensionServer = mutation({
     config: v.optional(v.any()),
     tools: v.array(extensionToolValidator),
     defaultCredentialRef: v.optional(v.string()),
-    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'))),
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('oauth'))),
+    authProvider: v.optional(v.string()),
     authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     actor: v.string(),
@@ -81,6 +82,7 @@ export const upsertExtensionServer = mutation({
       endpointUrl: args.endpointUrl,
       tools: args.tools,
       authMode: args.authMode,
+      authProvider: args.authProvider,
       authHeaderName: args.authHeaderName,
     });
     if (!validation.ok) {
@@ -115,6 +117,7 @@ export const upsertExtensionServer = mutation({
         tools: args.tools,
         defaultCredentialRef: args.defaultCredentialRef,
         authMode: args.authMode ?? 'none',
+        authProvider: args.authMode === 'oauth' ? args.authProvider : undefined,
         authHeaderName: args.authHeaderName,
         enabled: args.enabled,
         updatedAt: timestamp,
@@ -132,6 +135,7 @@ export const upsertExtensionServer = mutation({
       tools: args.tools,
       defaultCredentialRef: args.defaultCredentialRef,
       authMode: args.authMode ?? 'none',
+      authProvider: args.authMode === 'oauth' ? args.authProvider : undefined,
       authHeaderName: args.authHeaderName,
       enabled: args.enabled,
       createdBy: args.actor,
@@ -166,6 +170,7 @@ export const listExtensionsServer = query({
       type: row.type,
       endpointUrl: row.endpointUrl,
       authMode: row.authMode ?? 'none',
+      authProvider: row.authProvider ?? null,
       authHeaderName: row.authHeaderName ?? null,
       tools: row.tools,
       enabled: row.enabled,
@@ -399,6 +404,8 @@ export const authorizeExtensionInvocationServer = query({
         type: extension.type,
         endpointUrl: extension.endpointUrl,
         tools: extension.tools,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -485,6 +492,8 @@ export const enqueueExtensionInvocationServer = mutation({
         type: extension.type,
         endpointUrl: extension.endpointUrl,
         tools: extension.tools,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -664,6 +673,8 @@ export const resolveExtensionInvocationServer = query({
         type: extension.type,
         endpointUrl: extension.endpointUrl,
         tools: extension.tools,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -695,6 +706,7 @@ export const resolveExtensionInvocationServer = query({
       extensionName: extension.name,
       endpointUrl: extension.endpointUrl ?? null,
       authMode: extension.authMode ?? 'none',
+      authProvider: extension.authProvider ?? null,
       authHeaderName: extension.authHeaderName ?? null,
       credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
       toolId: args.toolId,
@@ -852,7 +864,7 @@ export const resolveSearchCapabilityServer = query({
       extensionKey: string;
       extensionName: string;
       endpointUrl: string;
-      authMode: 'none' | 'api_key';
+      authMode: 'none' | 'api_key' | 'oauth';
       searchTool: string;
       fetchTool: string | null;
       priority: number;
@@ -878,7 +890,7 @@ export const resolveSearchCapabilityServer = query({
         extensionKey: extension.key,
         extensionName: extension.name,
         endpointUrl: extension.endpointUrl,
-        authMode: extension.authMode === 'api_key' ? 'api_key' : 'none',
+        authMode: extension.authMode === 'oauth' ? 'oauth' : extension.authMode === 'api_key' ? 'api_key' : 'none',
         searchTool: search.name,
         fetchTool: fetch?.name ?? null,
         priority: search.priority,
@@ -900,11 +912,11 @@ export const resolveSearchCapabilityServer = query({
       (a, b) => a.priority - b.priority || a.extensionKey.localeCompare(b.extensionKey),
     )[0];
 
-    if (chosen.authMode === 'api_key') {
+    if (chosen.authMode !== 'none') {
       return {
         allowed: false as const,
         code: 'search_auth_required' as const,
-        message: `La capacidad ${chosen.extensionKey} requiere una credencial; usa una fuente keyless o configura el gestor de secretos.`,
+        message: `La capacidad ${chosen.extensionKey} requiere autenticación (${chosen.authMode}); usa una fuente keyless o configura el gestor de secretos.`,
       };
     }
 

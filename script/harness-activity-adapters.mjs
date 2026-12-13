@@ -3,6 +3,7 @@ import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/m
 import { spawn } from 'node:child_process';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
+import { buildOAuthMcpHeaders, detectGatewayApprovalRequired, getOAuthAccessToken } from '../src/lib/oauth/runtime.ts';
 import { MonidBlocked, runMonidTool } from '../src/lib/monid.ts';
 import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
@@ -267,9 +268,49 @@ async function runExtensionInvocation(input, ctx) {
     });
   }
 
-  ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}`);
+  // OAuth por organización: el token se descifra/renueva en este proceso y solo
+  // viaja en la cabecera Authorization hacia el endpoint del proveedor.
+  let oauthHeaders;
+  if (plan.authMode === 'oauth') {
+    const oauthProvider = String(plan.authProvider ?? '');
+    if (!oauthProvider) {
+      throw extensionFailure('oauth_provider_missing', {
+        code: 'oauth_provider_missing',
+        errorSource: 'oauth',
+        provider: extensionProviderOf(plan),
+      });
+    }
+    const organizationId = String(input.organizationId ?? '');
+    if (!organizationId) {
+      throw extensionFailure('oauth_organization_missing', {
+        code: 'oauth_organization_missing',
+        errorSource: 'oauth',
+        provider: oauthProvider,
+      });
+    }
+    try {
+      const token = await getOAuthAccessToken({ organizationId, provider: oauthProvider });
+      oauthHeaders = buildOAuthMcpHeaders(token.accessToken);
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'oauth_unavailable';
+      const blocked = code === 'not_connected' || code === 'connection_revoked' || code === 'refresh_missing';
+      const message = `oauth_unavailable:${code}`;
+      if (blocked) throw new AdapterBlockedError(message);
+      throw extensionFailure(message, {
+        code,
+        errorSource: 'oauth',
+        provider: extensionProviderOf(plan) ?? oauthProvider,
+      });
+    }
+  }
+
+  ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}${plan.authMode === 'oauth' ? ' (oauth)' : ''}`);
   const provider = extensionProviderOf(plan);
-  const connection = await connectMcp(plan.endpointUrl);
+  const connection = await connectMcp(
+    plan.endpointUrl,
+    undefined,
+    oauthHeaders ? { headers: oauthHeaders } : {},
+  );
   if (!connection.ok) {
     throw extensionFailure(`mcp_initialize_failed:${connection.kind ?? 'error'}`, {
       errorKind: connection.kind,
@@ -302,6 +343,14 @@ async function runExtensionInvocation(input, ctx) {
       rpcCode: called.rpcCode,
       provider,
     });
+  }
+
+  // El Action Gateway puede exigir aprobación en su propia política. Eso no es
+  // un éxito: la actividad queda bloqueada para revisión humana.
+  if (detectGatewayApprovalRequired(called.data?.structured ?? null, called.data?.text ?? null)) {
+    throw new AdapterBlockedError(
+      `approval_required:${toolId}: el proveedor exige aprobación humana en su política.`,
+    );
   }
 
   const structured = called.data?.structured ?? null;

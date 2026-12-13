@@ -126,11 +126,13 @@ la tabla anterior.
 
 ## 5. Fuera del alcance de esta consolidación
 
-- **DigitalOcean OAuth / Action Gateway:** el código vive en el PR #14
-  (`feat/digitalocean-oauth`) y **no se integra** en esta fase. Incluye `convex/digitalOceanOAuth.ts`,
-  las rutas `/api/auth/digitalocean/*` y la integración con Extensions. Sigue pendiente:
-  concesión propietario→organización, decisión sobre almacenar cifrado en Convex, consentimiento
-  real, codegen y despliegue, y limpieza de `digitalOceanOAuthStates`.
+- **DigitalOcean OAuth / Action Gateway:** reconstruido como integración
+  organización→proveedor en la rama `feat/oauth-action-gateway` (2026-12-13), **no mergeada ni
+  desplegada**. Decisiones cerradas: la conexión pertenece a la organización (admin conecta,
+  operator usa), los tokens se guardan cifrados en Convex y la clave vive solo en el servidor, y
+  el resolver de Extensions conserva su contrato. Detalle, contrato oficial verificado, pruebas y
+  bloqueos en [`DIGITALOCEAN_OAUTH_ACTION_GATEWAY.md`](./DIGITALOCEAN_OAUTH_ACTION_GATEWAY.md).
+  El PR #14 queda como antecedente; su código no se mezcló.
 - **Trello:** existe solo como diseño; ver
   [`TRELLO_ACTION_GATEWAY_READ_ONLY.md`](./TRELLO_ACTION_GATEWAY_READ_ONLY.md). No hay código
   versionado de Trello en `main`.

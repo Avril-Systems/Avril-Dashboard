@@ -290,3 +290,45 @@ documentación y evidencia, más una corrección de observabilidad del worker.
    obligatorio.
 3. Conector Enterprise de staging para validar conectar/desconectar agentes.
 4. Revalidar en staging las rutas de Extensions con el modelo actual.
+
+---
+
+## 11. Fase 2 — OAuth por organización y Action Gateway (2026-12-13)
+
+**Autoría del antecedente:** Valeria Ramírez — PR #14 (`feat/digitalocean-oauth`), commits
+`8aaecc9`, `ca9ba9b`, `4ca89e9`, y su documento `docs/DIGITALOCEAN_OAUTH_REVIEW.md`.
+**Implementación consolidada:** rama `feat/oauth-action-gateway` (base `ab95f25`), aún **no
+mergeada ni desplegada**.
+
+No se hizo merge del PR #14. Se recuperó la capacidad funcional sobre la arquitectura de
+`main`, resolviendo las decisiones que el PR dejaba abiertas.
+
+### 11.1 Decisiones
+
+- La conexión OAuth pertenece a la **organización** y la autoriza un usuario con rol `admin`;
+  `ownerAddress` queda solo como auditoría. Esto sustituye el modelo "token del propietario"
+  del PR #14.
+- Los tokens se guardan **cifrados en Convex** (AES-256-GCM) y la clave
+  (`OAUTH_TOKEN_ENCRYPTION_KEY`) vive únicamente en Next y en el worker. Convex nunca descifra.
+- Se reutilizan Extensions, el cliente MCP, el worker y Runs. La integración es una fila de
+  `extensions` con `authMode: 'oauth'` y `authProvider`.
+- Solo lectura de extremo a extremo: descubrimiento filtra `readOnlyHint`, excluye
+  `action_invoke`/`action_code` y la política deniega `write`.
+- `resolveExtensionInvocationServer` **no cambia de firma** (el PR #14 la rompía). El worker lee
+  la conexión con el secreto de servidor.
+
+### 11.2 Conservado, reconstruido y descartado
+
+| Categoría | Elemento |
+|---|---|
+| Conservado (patrón) | PKCE S256, state cifrado en cookie + hash de un solo uso, lease de refresh, respuestas `no-store`, validación de actor en callback. |
+| Reconstruido | `convex/oauth.ts`, `convex/lib/oauthProviders.ts`, `src/lib/oauth/*`, rutas `/api/oauth/[provider]/*`, panel de UI, integración del worker. |
+| Descartado | Tokens por wallet sin organización, allowlist de endpoint/tool en la política genérica, endpoint con UUID incrustado, cambio de firma del resolver, UI con caracteres corruptos. |
+| Diferido | Runbook del Preview y evidencia de staging: requieren consentimiento y deployment reales. Ver `docs/DIGITALOCEAN_OAUTH_ACTION_GATEWAY.md` §8. |
+
+### 11.3 Pruebas
+
+`npm run oauth:check` → **63/63** (simuladas: Convex en memoria, MCP inyectado, `fetch`
+simulado). Cubre cifrado, autenticación de rutas, permisos, aislamiento entre organizaciones,
+descubrimiento read-only, refresh con lease y invocación. Sin ejecuciones reales contra
+DigitalOcean.
