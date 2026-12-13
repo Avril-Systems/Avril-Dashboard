@@ -14,8 +14,10 @@
 > final de las cuatro entregas, se preservaron los README originales de los arneses, se
 > corrigió el contador de estados del worker y se añadieron dos pruebas de regresión. No se
 > mergearon ramas antiguas, no se recuperó el stack S01 (`swarmyExtensions`,
-> `sharedMcp*`, `AgentNodeDetail`, rutas `/swarmy/extensions`) y no se integraron
-> DigitalOcean OAuth ni Venice MCP. Detalle en la sección 10.
+> `sharedMcp*`, `AgentNodeDetail`, rutas `/swarmy/extensions`). La infraestructura
+> OAuth de DigitalOcean se reconstruyó y se reutilizó para Google; el flujo
+> **per-client DO quedó archivado**. Venice MCP sigue fuera. Detalle en las
+> secciones 10 y 11.
 
 La integración no fue un merge literal de los PR. En varios casos se conservó el código original; en otros se reimplementó la funcionalidad sobre la arquitectura actual (Convex + worker + extensiones nativas). Esta es la trazabilidad de qué queda de cada aporte.
 
@@ -280,12 +282,13 @@ documentación y evidencia, más una corrección de observabilidad del worker.
 - `src/lib/mcpClient.ts` y `script/mcp-client-tests.mjs` de `feat/s01-mcp`: `main` conserva
   la versión endurecida.
 - `docs/Specs/AVRIL-SWARMY-S01.md`: especificación de coordinación ya superada.
-- **DigitalOcean OAuth** (PR #14) y **Venice MCP** (PR #12): siguen fuera de `main` por
-  decisión de alcance. Sus documentos quedan referenciados, no integrados.
+- **DigitalOcean OAuth** (PR #14): no se hizo merge del PR, pero su infraestructura OAuth se reconstruyó en `main` y se reutilizó para Google. El flujo **per-client DO** quedó archivado; la ruta vigente es el gateway gestionado.
+- **Venice MCP** (PR #12): sigue fuera de `main` por decisión de alcance.
 
 ### 10.5 Pendientes para la siguiente sesión
 
-1. Decisión propietario↔organización y almacenamiento de tokens para DigitalOcean OAuth.
+1. ~~Decisión propietario↔organización y tokens para DigitalOcean OAuth~~: resuelto;
+   el flujo per-client quedó archivado y la ruta vigente es el gateway gestionado.
 2. Decisión de arquitectura para Venice MCP (capacidad nativa vs MCP HTTP) y modo `live`
    obligatorio.
 3. Conector Enterprise de staging para validar conectar/desconectar agentes.
@@ -293,15 +296,18 @@ documentación y evidencia, más una corrección de observabilidad del worker.
 
 ---
 
-## 11. Fase 2 — OAuth por organización y Action Gateway (2026-12-13)
+## 11. Fase 2 — OAuth por organización (antecedente) y gateway gestionado (2026-12-13)
 
 **Autoría del antecedente:** Valeria Ramírez — PR #14 (`feat/digitalocean-oauth`), commits
 `8aaecc9`, `ca9ba9b`, `4ca89e9`, y su documento `docs/DIGITALOCEAN_OAUTH_REVIEW.md`.
-**Implementación consolidada:** rama `feat/oauth-action-gateway` (base `ab95f25`), aún **no
-mergeada ni desplegada**.
+**Estado:** consolidado en `main` y desplegado en producción (`83168a0`). El flujo
+**OAuth de DigitalOcean por cliente quedó archivado**; no es la ruta de producto.
+La infraestructura OAuth reconstruida se conserva para Google Workspace directo,
+que permanece deshabilitado en producción.
 
 No se hizo merge del PR #14. Se recuperó la capacidad funcional sobre la arquitectura de
-`main`, resolviendo las decisiones que el PR dejaba abiertas.
+`main`, resolviendo las decisiones que el PR dejaba abiertas. Para el gateway DOAG la
+autenticación es token de servicio + actor de organización, no OAuth por cliente.
 
 ### 11.1 Decisiones
 
@@ -324,7 +330,7 @@ No se hizo merge del PR #14. Se recuperó la capacidad funcional sobre la arquit
 | Conservado (patrón) | PKCE S256, state cifrado en cookie + hash de un solo uso, lease de refresh, respuestas `no-store`, validación de actor en callback. |
 | Reconstruido | `convex/oauth.ts`, `convex/lib/oauthProviders.ts`, `src/lib/oauth/*`, rutas `/api/oauth/[provider]/*`, panel de UI, integración del worker. |
 | Descartado | Tokens por wallet sin organización, allowlist de endpoint/tool en la política genérica, endpoint con UUID incrustado, cambio de firma del resolver, UI con caracteres corruptos. |
-| Diferido | Runbook del Preview y evidencia de staging: requieren consentimiento y deployment reales. Ver `docs/DIGITALOCEAN_OAUTH_ACTION_GATEWAY.md` §8. |
+| Diferido | Runbook del Preview y evidencia de staging del flujo per-client (archivado). Ver `docs/DIGITALOCEAN_OAUTH_ACTION_GATEWAY.md` (histórico). |
 
 ### 11.3 Pruebas
 

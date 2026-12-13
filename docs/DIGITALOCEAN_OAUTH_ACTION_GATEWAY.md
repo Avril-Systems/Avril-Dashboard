@@ -1,3 +1,16 @@
+> **ARCHIVADO — documento histórico, no es la ruta vigente.**
+>
+> El flujo “OAuth de DigitalOcean por cliente” fue **descartado** como modelo de
+> producto: obligaba al cliente a conectar una cuenta de DigitalOcean. La ruta
+> vigente es [`DIGITALOCEAN_ACTION_GATEWAY.md`](./DIGITALOCEAN_ACTION_GATEWAY.md):
+> Avril usa un token de servicio y un actor/endpoint por organización; el cliente
+> conecta sus propias cuentas de Gmail, Drive, Calendar, GitHub, Notion, etc.
+>
+> Se conserva este documento solo como referencia de la infraestructura OAuth
+> genérica (PKCE, state, cifrado) que luego se reutilizó para Google.
+>
+> ---
+
 # DigitalOcean Action Gateway — OAuth por organización
 
 **Estado:** implementado en la rama `feat/oauth-action-gateway` (base `ab95f25`) y

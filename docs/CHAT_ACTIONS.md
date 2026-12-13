@@ -2,6 +2,8 @@
 
 **Estado:** `connect_integration` implementado sobre la Generative UI existente.
 OfficeAgentChat y `/chats` comparten el mismo renderer. No hay sistema paralelo.
+En producción (`app.avril.life`, `83168a0`) la única ruta habilitada es DigitalOcean
+Action Gateway; Google Workspace directo sigue deshabilitado sin `GOOGLE_OAUTH_*`.
 
 ## 1. Reutilización
 

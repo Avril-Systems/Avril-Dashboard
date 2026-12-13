@@ -1,3 +1,11 @@
+> **ARCHIVADO — validación histórica del modelo “OAuth DO por cliente”.**
+> No describe la ruta vigente. Ver
+> [`DIGITALOCEAN_ACTION_GATEWAY.md`](./DIGITALOCEAN_ACTION_GATEWAY.md): gateway
+> gestionado por Avril, actor/endpoint por organización y cuentas de proveedor
+> del cliente, sin cuenta de DigitalOcean.
+>
+> ---
+
 # Validación 2.1 — OAuth Action Gateway
 
 **Rama:** `feat/oauth-action-gateway` @ `13d02ed` (+ correcciones de esta validación).

@@ -1,8 +1,17 @@
 # DigitalOcean Action Gateway gestionado por Avril
 
-**Estado:** integrado en `main` y validado en dev. El cliente final **no necesita
-cuenta de DigitalOcean**: Avril administra el gateway y cada organización recibe
-un actor y un endpoint propios.
+**Estado:** integrado en `main` (`83168a0`), desplegado en Convex prod
+(`outstanding-swordfish-684`) y en Vercel (`app.avril.life`). El cliente final
+**no necesita cuenta de DigitalOcean**: Avril administra el gateway y cada
+organización recibe un actor y un endpoint propios.
+
+> **Alcance del producto:** el usuario cliente conecta **sus cuentas** de Gmail,
+> Drive, Calendar, GitHub, Notion, etc. Nunca conecta una cuenta de DigitalOcean.
+> La conexión OAuth por cliente de DO quedó archivada y no es la ruta vigente.
+>
+> **Google Workspace MCP directo:** el código está en `main` pero queda
+> **deshabilitado** en producción (sin `GOOGLE_OAUTH_CLIENT_ID`/`SECRET`). La
+> ruta habilitada es este gateway gestionado.
 
 ---
 
@@ -120,3 +129,17 @@ Typecheck, build, `tsc` de Convex y deploy dev: OK.
 - **Sin escrituras**: `action_invoke` y `action_code` permanecen denegados.
 - **Sin llamadas facturables** en la validación de esta fase.
 - **DigitalOcean public preview**: el contrato puede cambiar.
+
+---
+
+## 8. Estado de producción (2026-12-13)
+
+- Convex prod: `outstanding-swordfish-684`, migración aditiva aplicada
+  (`gatewayTargets`, `integrationUsage`, `oauthConnections`, `oauthStates`).
+- Vercel: `app.avril.life`, commit `83168a0`.
+- Worker persistente: `vps-avril0t`, PM2 `avril-harness-worker`, mismo commit.
+- Token de servicio: solo en Vercel Production y en el `.env.local` del worker;
+  nunca en el navegador ni en el modelo.
+- **Pendiente de verificación autenticada:** la organización de producción no
+  tiene aún una conexión de proveedor autorizada; falta que un owner/admin
+  conecte su cuenta desde Ajustes para ejecutar una lectura real.

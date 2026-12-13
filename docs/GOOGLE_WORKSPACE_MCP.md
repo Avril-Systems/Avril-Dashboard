@@ -1,7 +1,9 @@
 # Google Workspace MCP para Avril
 
-**Estado:** fases 1–3 implementadas en la rama `feat/google-workspace-mcp`.
-**No mergeado, no desplegado.** Piloto read-only con seis packs.
+**Estado:** código consolidado en `main` (commit base `1745bf2`, incluido en
+`83168a0`) y desplegado en Vercel/Convex prod, pero **deshabilitado**: no hay
+`GOOGLE_OAUTH_CLIENT_ID`/`SECRET` en producción. La ruta habilitada para Gmail,
+Drive y Calendar es el gateway gestionado de DigitalOcean.
 **Fecha:** 2026-12-13.
 
 ---
@@ -231,7 +233,8 @@ cuenta de prueba; se valida después de configurar Google Cloud.
   detectan roturas. No se amplía acceso en silencio.
 - **Sin elicitation**: si una tool de lectura exigiera aprobación, `v1self` la
   omite. Las escrituras no están habilitadas.
-- **No merge ni deploy** hasta completar pruebas y revisar resultados.
+- **Deshabilitado en producción** hasta configurar la app OAuth de Google; no se
+  activa por el hecho de que el código esté en `main`.
 
 ---
 
