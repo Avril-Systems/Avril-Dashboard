@@ -11,6 +11,9 @@ import { MonidBlocked, runMonidTool } from '../src/lib/monid.ts';
 import { ResearchBlocked, executeActivity } from '../harness/research/index.mjs';
 import { runB2B, runMarketing, runProspecting, runSupport } from './harness-adapters.mjs';
 import { runDiscoverProspects } from './harness-prospects-adapter.mjs';
+import { resolveExtensionCredential, buildCredentialHeaders } from '../convex/lib/extensionCredentials.ts';
+import { getStdioServer, isStdioServerAllowed } from '../convex/lib/extensionServers.ts';
+import { callStdioMcpTool } from '../src/lib/mcpStdioClient.ts';
 import {
   runOriginalB2B,
   runOriginalMarketing,
@@ -43,6 +46,15 @@ export const ACTIVITY_ADAPTERS = {
 
 const EXTENSION_MAX_ITEMS = 5;
 
+function parseExtensionJson(text) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Metadatos observables de una ejecución de capacidad. Se guardan en
  * `result.summary` (campo libre del contrato existente) y la UI los muestra
@@ -51,6 +63,8 @@ const EXTENSION_MAX_ITEMS = 5;
 function extensionProviderOf(plan) {
   const key = String(plan?.extensionKey ?? '');
   if (key === 'monid') return 'monid';
+  const authProvider = String(plan?.authProvider ?? '').trim();
+  if (authProvider) return authProvider;
   try {
     const host = new URL(String(plan?.endpointUrl ?? '')).hostname.toLowerCase();
     if (!host) return null;
@@ -255,21 +269,51 @@ async function runExtensionInvocation(input, ctx) {
     }
   }
 
-  if (!plan.endpointUrl) {
+  const transport = plan.transport === 'stdio' ? 'stdio' : 'http';
+  const provider = extensionProviderOf(plan);
+
+  if (transport === 'http' && !plan.endpointUrl) {
     throw extensionFailure('extension_missing_endpoint', {
       code: 'extension_missing_endpoint',
       errorSource: 'policy',
-      provider: extensionProviderOf(plan),
+      provider,
     });
   }
-  if (plan.authMode === 'api_key') {
-    // La arquitectura de credenciales por organización está preparada, pero el
-    // gestor de secretos aún no existe. Falla honestamente en vez de llamar sin auth.
-    throw extensionFailure('auth_required:secret_manager_not_implemented', {
-      code: 'auth_required',
+  if (transport === 'stdio' && (plan.authMode === 'oauth' || plan.authMode === 'gateway')) {
+    throw extensionFailure('stdio_auth_mode_not_supported', {
+      code: 'stdio_auth_mode_not_supported',
       errorSource: 'policy',
-      provider: extensionProviderOf(plan),
+      provider,
     });
+  }
+
+  // `api_key`: credencial resuelta por proveedor y organización en este proceso.
+  // Nunca se persiste, se devuelve al cliente ni se escribe en logs.
+  let apiKeyCredential = null;
+  let apiKeyHeaders;
+  if (plan.authMode === 'api_key') {
+    try {
+      apiKeyCredential = resolveExtensionCredential({
+        organizationId: input.organizationId,
+        provider: plan.authProvider,
+        credentialRef: plan.credentialRef,
+      });
+      if (transport === 'http') {
+        apiKeyHeaders = buildCredentialHeaders({
+          provider: apiKeyCredential.provider,
+          value: apiKeyCredential.value,
+          headerName: plan.authHeaderName,
+        });
+      }
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'credential_error';
+      // Sin credencial en el proceso la actividad queda bloqueada: nunca mock,
+      // nunca una llamada sin autenticación.
+      if (code === 'credential_unavailable' || code === 'credential_ref_missing') {
+        throw new AdapterBlockedError(`auth_required:${code}`);
+      }
+      throw extensionFailure(`auth_invalid:${code}`, { code, errorSource: 'policy', provider });
+    }
   }
 
   // OAuth por organización: el token se descifra/renueva en este proceso y solo
@@ -327,46 +371,126 @@ async function runExtensionInvocation(input, ctx) {
       });
     }
   }
-  const authHeaders = oauthHeaders ?? gatewayHeaders;
+  const authHeaders = apiKeyHeaders ?? oauthHeaders ?? gatewayHeaders;
 
-  const authSuffix = plan.authMode === 'oauth' ? ' (oauth)' : plan.authMode === 'gateway' ? ' (gateway)' : '';
-  ctx.log(`MCP ${plan.extensionKey ?? extensionId} · ${toolId}${authSuffix}`);
-  const provider = extensionProviderOf(plan);
-  const connection = await connectMcp(
-    plan.endpointUrl,
-    undefined,
-    authHeaders ? { headers: authHeaders } : {},
+  const authSuffix =
+    plan.authMode === 'api_key'
+      ? ` (api_key:${apiKeyCredential?.source ?? 'unknown'})`
+      : plan.authMode === 'oauth'
+        ? ' (oauth)'
+        : plan.authMode === 'gateway'
+          ? ' (gateway)'
+          : '';
+  ctx.log(
+    `MCP ${plan.extensionKey ?? extensionId} · ${toolId}${transport === 'stdio' ? ' (stdio)' : ''}${authSuffix}`,
   );
-  if (!connection.ok) {
-    throw extensionFailure(`mcp_initialize_failed:${connection.kind ?? 'error'}`, {
-      errorKind: connection.kind,
-      errorSource: 'mcp',
-      httpStatus: connection.httpStatus,
-      rpcCode: connection.rpcCode,
-      provider,
-    });
-  }
 
-  const listed = await connection.data.listTools();
-  if (!listed.ok) {
-    throw extensionFailure(`mcp_tools_failed:${listed.kind ?? 'error'}`, {
-      errorKind: listed.kind,
-      errorSource: 'mcp',
-      httpStatus: listed.httpStatus,
-      rpcCode: listed.rpcCode,
-      provider,
-    });
-  }
-  const tool = listed.data.find((candidate) => candidate.name === toolId);
-  if (!tool) throw extensionFailure(`mcp_tool_missing:${toolId}`, { code: 'tool_missing', provider });
+  let called;
+  if (transport === 'stdio') {
+    const server = getStdioServer(plan.stdioServerId);
+    if (!server || !isStdioServerAllowed(plan.stdioServerId)) {
+      throw extensionFailure('stdio_server_not_allowed', {
+        code: 'stdio_server_not_allowed',
+        errorSource: 'policy',
+        provider,
+      });
+    }
+    if (plan.authMode === 'api_key') {
+      if (!server.credentialEnv) {
+        throw extensionFailure('stdio_credential_env_missing', {
+          code: 'stdio_credential_env_missing',
+          errorSource: 'policy',
+          provider,
+        });
+      }
+      if (plan.authProvider !== server.provider) {
+        throw extensionFailure('stdio_provider_mismatch', {
+          code: 'stdio_provider_mismatch',
+          errorSource: 'policy',
+          provider,
+        });
+      }
+      if (!apiKeyCredential) throw new AdapterBlockedError('auth_required:credential_unavailable');
+    }
 
-  const called = await connection.data.callTool(toolId, input.args ?? {}, listed.data);
+    const env = { ...(server.fixedEnv ?? {}) };
+    if (apiKeyCredential && server.credentialEnv) env[server.credentialEnv] = apiKeyCredential.value;
+
+    try {
+      const result = await callStdioMcpTool({ server, env, toolId, args: input.args ?? {} });
+      const parsed = parseExtensionJson(result.text);
+      called = {
+        ok: true,
+        latencyMs: result.latencyMs,
+        httpStatus: null,
+        data: {
+          text: result.text,
+          structured: result.structured ?? parsed ?? null,
+          bytes: Buffer.byteLength(result.text ?? ''),
+          citations: [],
+        },
+      };
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'stdio_error';
+      const errorKind = code === 'timeout' ? 'timeout' : code === 'tool_error' ? 'tool_error' : 'network';
+      throw extensionFailure(
+        `mcp_stdio_failed:${code}:${error instanceof Error ? error.message : String(error)}`,
+        { errorKind, errorSource: 'mcp', provider },
+      );
+    }
+  } else {
+    const connection = await connectMcp(
+      plan.endpointUrl,
+      undefined,
+      authHeaders ? { headers: authHeaders } : {},
+    );
+    if (!connection.ok) {
+      throw extensionFailure(`mcp_initialize_failed:${connection.kind ?? 'error'}`, {
+        errorKind: connection.kind,
+        errorSource: 'mcp',
+        httpStatus: connection.httpStatus,
+        rpcCode: connection.rpcCode,
+        provider,
+      });
+    }
+
+    const listed = await connection.data.listTools();
+    if (!listed.ok) {
+      throw extensionFailure(`mcp_tools_failed:${listed.kind ?? 'error'}`, {
+        errorKind: listed.kind,
+        errorSource: 'mcp',
+        httpStatus: listed.httpStatus,
+        rpcCode: listed.rpcCode,
+        provider,
+      });
+    }
+    const tool = listed.data.find((candidate) => candidate.name === toolId);
+    if (!tool) throw extensionFailure(`mcp_tool_missing:${toolId}`, { code: 'tool_missing', provider });
+
+    called = await connection.data.callTool(toolId, input.args ?? {}, listed.data);
+  }
   if (!called.ok) {
     throw extensionFailure(`mcp_call_failed:${called.kind ?? 'error'}:${String(called.message ?? '')}`, {
       errorKind: called.kind,
       errorSource: called.errorSource ?? 'mcp',
       httpStatus: called.httpStatus,
       rpcCode: called.rpcCode,
+      provider,
+    });
+  }
+
+  // Runtime real: un resultado `[MOCK]` nunca se presenta como éxito. El mock
+  // solo se admite en pruebas con `EXTENSION_ALLOW_MOCK=1`.
+  const mockPayload = parseExtensionJson(called.data?.text);
+  if (
+    mockPayload &&
+    typeof mockPayload === 'object' &&
+    mockPayload.source === '[MOCK]' &&
+    process.env.EXTENSION_ALLOW_MOCK !== '1'
+  ) {
+    throw extensionFailure('mock_result_rejected', {
+      code: 'mock_result_rejected',
+      errorSource: 'mcp',
       provider,
     });
   }

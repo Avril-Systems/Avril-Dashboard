@@ -16,6 +16,7 @@ import { resolveExtensionExecutionLane, resolveExtensionHarnessType } from './li
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import { consumeIntegrationQuota, resolveDailyQuota } from './lib/integrationQuota';
 import { isGatewayActorId, isGatewayEndpoint, isGatewayProviderId } from './lib/gatewayProviders';
+import { isCredentialRefAllowed } from './lib/extensionCredentials';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
@@ -45,6 +46,7 @@ const extensionToolValidator = v.object({
   name: v.string(),
   permission: v.union(v.literal('read'), v.literal('write')),
   requiresHumanApproval: v.boolean(),
+  inputSchema: v.optional(v.any()),
 });
 
 function nowIso() {
@@ -64,6 +66,8 @@ export const upsertExtensionServer = mutation({
     name: v.string(),
     type: extensionTypeValidator,
     endpointUrl: v.optional(v.string()),
+    transport: v.optional(v.union(v.literal('http'), v.literal('stdio'))),
+    stdioServerId: v.optional(v.string()),
     config: v.optional(v.any()),
     tools: v.array(extensionToolValidator),
     defaultCredentialRef: v.optional(v.string()),
@@ -83,6 +87,8 @@ export const upsertExtensionServer = mutation({
       name: args.name,
       type: args.type,
       endpointUrl: args.endpointUrl,
+      transport: args.transport,
+      stdioServerId: args.stdioServerId,
       tools: args.tools,
       authMode: args.authMode,
       authProvider: args.authProvider,
@@ -92,8 +98,23 @@ export const upsertExtensionServer = mutation({
     if (!validation.ok) {
       throw new Error(`invalid_extension: ${validation.errors.join('; ')}`);
     }
-    if (args.defaultCredentialRef && !isSafeCredentialRef(args.defaultCredentialRef)) {
-      throw new Error('invalid_credential_ref');
+    if (args.defaultCredentialRef) {
+      if (!isSafeCredentialRef(args.defaultCredentialRef)) {
+        throw new Error('invalid_credential_ref');
+      }
+      // `api_key` solo puede resolver env vars del namespace del proveedor y,
+      // cuando es específica, atadas a esta organización.
+      if ((args.authMode ?? 'none') === 'api_key') {
+        if (
+          !isCredentialRefAllowed({
+            provider: args.authProvider,
+            credentialRef: args.defaultCredentialRef,
+            organizationId: String(args.organizationId),
+          })
+        ) {
+          throw new Error('credential_ref_not_allowed_for_provider_or_org');
+        }
+      }
     }
     if (args.authHeaderName && !isSafeAuthHeader(args.authHeaderName)) {
       throw new Error('invalid_auth_header');
@@ -130,11 +151,13 @@ export const upsertExtensionServer = mutation({
         name: args.name,
         type: args.type,
         endpointUrl,
+        transport: args.transport ?? 'http',
+        stdioServerId: (args.transport ?? 'http') === 'stdio' ? args.stdioServerId : undefined,
         config: args.config,
         tools: args.tools,
         defaultCredentialRef: args.defaultCredentialRef,
         authMode: args.authMode ?? 'none',
-        authProvider: args.authMode === 'oauth' || args.authMode === 'gateway' ? args.authProvider : undefined,
+        authProvider: args.authMode && args.authMode !== 'none' ? args.authProvider : undefined,
         authActorId: args.authMode === 'gateway' ? args.authActorId : undefined,
         authHeaderName: args.authHeaderName,
         enabled: args.enabled,
@@ -149,11 +172,13 @@ export const upsertExtensionServer = mutation({
       name: args.name,
       type: args.type,
       endpointUrl,
+      transport: args.transport ?? 'http',
+      stdioServerId: (args.transport ?? 'http') === 'stdio' ? args.stdioServerId : undefined,
       config: args.config,
       tools: args.tools,
       defaultCredentialRef: args.defaultCredentialRef,
       authMode: args.authMode ?? 'none',
-      authProvider: args.authMode === 'oauth' || args.authMode === 'gateway' ? args.authProvider : undefined,
+      authProvider: args.authMode && args.authMode !== 'none' ? args.authProvider : undefined,
       authActorId: args.authMode === 'gateway' ? args.authActorId : undefined,
       authHeaderName: args.authHeaderName,
       enabled: args.enabled,
@@ -188,6 +213,8 @@ export const listExtensionsServer = query({
       name: row.name,
       type: row.type,
       endpointUrl: row.endpointUrl,
+      transport: row.transport ?? 'http',
+      stdioServerId: row.stdioServerId ?? null,
       authMode: row.authMode ?? 'none',
       authProvider: row.authProvider ?? null,
       authActorId: row.authActorId ?? null,
@@ -347,6 +374,17 @@ export const assignExtensionToAgentServer = mutation({
     if (args.credentialRef && !isSafeCredentialRef(args.credentialRef)) {
       throw new Error('invalid_credential_ref');
     }
+    if (args.credentialRef && (extension.authMode ?? 'none') === 'api_key') {
+      if (
+        !isCredentialRefAllowed({
+          provider: extension.authProvider,
+          credentialRef: args.credentialRef,
+          organizationId: String(organizationId),
+        })
+      ) {
+        throw new Error('credential_ref_not_allowed_for_provider_or_org');
+      }
+    }
 
     const allowedTools = sanitizeAllowedTools(
       { key: extension.key, name: extension.name, type: extension.type, endpointUrl: extension.endpointUrl, tools: extension.tools },
@@ -461,6 +499,11 @@ export const listSessionExtensionsServer = query({
         name: extension.name,
         type: extension.type,
         endpointUrl: extension.endpointUrl,
+        transport: extension.transport ?? 'http',
+        stdioServerId: extension.stdioServerId ?? null,
+        authMode: extension.authMode ?? 'none',
+        authProvider: extension.authProvider ?? null,
+        tools: extension.tools,
         extensionEnabled: extension.enabled,
         assignmentEnabled: assignment.enabled,
         allowedTools: assignment.allowedTools,
@@ -523,6 +566,8 @@ export const authorizeExtensionInvocationServer = query({
         name: extension.name,
         type: extension.type,
         endpointUrl: extension.endpointUrl,
+        transport: extension.transport ?? 'http',
+        stdioServerId: extension.stdioServerId,
         tools: extension.tools,
         authMode: extension.authMode ?? 'none',
         authProvider: extension.authProvider,
@@ -612,6 +657,8 @@ export const enqueueExtensionInvocationServer = mutation({
         name: extension.name,
         type: extension.type,
         endpointUrl: extension.endpointUrl,
+        transport: extension.transport ?? 'http',
+        stdioServerId: extension.stdioServerId,
         tools: extension.tools,
         authMode: extension.authMode ?? 'none',
         authProvider: extension.authProvider,
@@ -829,6 +876,8 @@ export const resolveExtensionInvocationServer = query({
         name: extension.name,
         type: extension.type,
         endpointUrl: extension.endpointUrl,
+        transport: extension.transport ?? 'http',
+        stdioServerId: extension.stdioServerId,
         tools: extension.tools,
         authMode: extension.authMode ?? 'none',
         authProvider: extension.authProvider,
@@ -880,6 +929,8 @@ export const resolveExtensionInvocationServer = query({
       extensionKey: extension.key,
       extensionName: extension.name,
       endpointUrl: extension.endpointUrl ?? null,
+      transport: extension.transport ?? 'http',
+      stdioServerId: extension.stdioServerId ?? null,
       authMode: extension.authMode ?? 'none',
       authProvider: extension.authProvider ?? null,
       authActorId: extension.authActorId ?? null,
@@ -934,6 +985,7 @@ export const listAgentCapabilitiesServer = query({
         key: extension.key,
         name: extension.name,
         type: extension.type,
+        transport: extension.transport ?? 'http',
         tools: extension.tools,
         extensionEnabled: extension.enabled,
         assigned: Boolean(assignment),

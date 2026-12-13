@@ -268,6 +268,13 @@ export async function assignHarnessActivity(input: {
 // Las funciones viven en convex/extensions.ts y exigen serverSecret + actorAddress.
 // El rol se resuelve en Convex desde memberships: aquí no se afirma nada.
 
+export type SessionExtensionTool = {
+  name: string;
+  permission: 'read' | 'write';
+  requiresHumanApproval: boolean;
+  inputSchema?: unknown;
+};
+
 export type SessionExtensionRow = {
   assignmentId: string;
   extensionId: string;
@@ -275,6 +282,11 @@ export type SessionExtensionRow = {
   name: string;
   type: string;
   endpointUrl?: string;
+  transport?: 'http' | 'stdio';
+  stdioServerId?: string | null;
+  authMode?: 'none' | 'api_key' | 'oauth' | 'gateway';
+  authProvider?: string | null;
+  tools?: SessionExtensionTool[];
   extensionEnabled: boolean;
   assignmentEnabled: boolean;
   allowedTools: string[];
@@ -410,12 +422,19 @@ export async function upsertExtension(input: {
   name: string;
   type: 'mcp' | 'api' | 'tool' | 'skill';
   endpointUrl?: string;
+  transport?: 'http' | 'stdio';
+  stdioServerId?: string;
   authMode?: 'none' | 'api_key' | 'oauth' | 'gateway';
   authProvider?: string;
   authActorId?: string;
   authHeaderName?: string;
   config?: unknown;
-  tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
+  tools: Array<{
+    name: string;
+    permission: 'read' | 'write';
+    requiresHumanApproval: boolean;
+    inputSchema?: unknown;
+  }>;
   defaultCredentialRef?: string;
   enabled: boolean;
   actorAddress: string;
@@ -430,8 +449,10 @@ export async function upsertExtension(input: {
     name: input.name,
     type: input.type,
     ...(input.endpointUrl ? { endpointUrl: input.endpointUrl } : {}),
+    ...(input.transport ? { transport: input.transport } : {}),
+    ...(input.stdioServerId ? { stdioServerId: input.stdioServerId } : {}),
     ...(input.authMode ? { authMode: input.authMode } : {}),
-    ...((input.authMode === 'oauth' || input.authMode === 'gateway') && input.authProvider
+    ...(input.authMode && input.authMode !== 'none' && input.authProvider
       ? { authProvider: input.authProvider }
       : {}),
     ...(input.authMode === 'gateway' && input.authActorId ? { authActorId: input.authActorId } : {}),

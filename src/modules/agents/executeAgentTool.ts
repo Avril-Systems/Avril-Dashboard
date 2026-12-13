@@ -204,7 +204,30 @@ function compactMcpTool(tool: McpTool) {
   };
 }
 
-/** Valida argumentos de una tool MCP contra su inputSchema antes de encolar. */
+/** Valida argumentos contra un inputSchema ya conocido (stdio o registro). */
+function validateArgsAgainstSchema(input: {
+  toolId: string;
+  schema: unknown;
+  args: Record<string, unknown>;
+}): string | null {
+  if (!input.schema || typeof input.schema !== 'object') return null;
+  const schema = input.schema as {
+    properties?: Record<string, unknown>;
+    required?: string[];
+  };
+  const allowed = Object.keys(schema.properties ?? {});
+  if (allowed.length) {
+    const unknown = Object.keys(input.args).filter((key) => !allowed.includes(key));
+    if (unknown.length) {
+      return `Argumentos no permitidos: ${unknown.join(', ')}. Válidos: ${allowed.join(', ')}.`;
+    }
+  }
+  const missing = (schema.required ?? []).filter((key) => input.args[key] === undefined);
+  if (missing.length) return `Faltan argumentos requeridos: ${missing.join(', ')}.`;
+  return null;
+}
+
+/** Valida argumentos de una tool MCP HTTP contra su inputSchema antes de encolar. */
 async function validateMcpArgs(
   endpointUrl: string,
   cacheKey: string,
@@ -216,20 +239,7 @@ async function validateMcpArgs(
   if (!listed.ok) return `No se pudo leer el esquema de la herramienta: ${listed.error}`;
   const tool = listed.tools.find((candidate) => candidate.name === toolId);
   if (!tool) return `La herramienta '${toolId}' no existe en el endpoint.`;
-  const schema = (tool.inputSchema ?? {}) as {
-    properties?: Record<string, unknown>;
-    required?: string[];
-  };
-  const allowed = Object.keys(schema.properties ?? {});
-  if (allowed.length) {
-    const unknown = Object.keys(args).filter((key) => !allowed.includes(key));
-    if (unknown.length) {
-      return `Argumentos no permitidos: ${unknown.join(', ')}. Válidos: ${allowed.join(', ')}.`;
-    }
-  }
-  const missing = (schema.required ?? []).filter((key) => args[key] === undefined);
-  if (missing.length) return `Faltan argumentos requeridos: ${missing.join(', ')}.`;
-  return null;
+  return validateArgsAgainstSchema({ toolId, schema: tool.inputSchema, args });
 }
 
 async function listEndpointTools(
@@ -610,6 +620,25 @@ async function listExtensionTools(
       continue;
     }
 
+    if ((row.transport ?? 'http') === 'stdio') {
+      const allowed = new Set(row.allowedTools);
+      const registered = new Map((row.tools ?? []).map((tool) => [tool.name, tool]));
+      const tools = row.allowedTools
+        .filter((name) => allowed.has(name))
+        .slice(0, MAX_TOOLS_PER_EXTENSION)
+        .map((name) => {
+          const tool = registered.get(name);
+          return {
+            name,
+            description: String(tool ? 'Tool de capacidad stdio registrada.' : 'Tool stdio sin esquema registrado.').slice(0, 400),
+            inputSchema: tool?.inputSchema ? compactSchema(tool.inputSchema as Record<string, unknown>) : null,
+            ...(tool?.permission === 'read' ? { readOnly: true } : {}),
+          };
+        });
+      extensions.push({ ...base, transport: 'stdio', tools });
+      continue;
+    }
+
     if (!row.endpointUrl) {
       extensions.push({ ...base, transport: 'mcp', tools: [], error: 'La capacidad no tiene endpoint configurado.' });
       continue;
@@ -918,7 +947,15 @@ export async function executeAgentTool(
           if (!extension.allowedTools.includes(toolId)) {
             return { tool: call.tool, ok: false, error: `La tool '${toolId}' no está permitida para '${extensionKey}'.` };
           }
-          if (extension.endpointUrl) {
+          if ((extension.transport ?? 'http') === 'stdio') {
+            const toolMeta = (extension.tools ?? []).find((tool) => tool.name === toolId);
+            const argsError = validateArgsAgainstSchema({
+              toolId,
+              schema: toolMeta?.inputSchema,
+              args: (call.args.args as Record<string, unknown>) ?? {},
+            });
+            if (argsError) return { tool: call.tool, ok: false, error: argsError };
+          } else if (extension.endpointUrl) {
             let headers: Record<string, string> | null = null;
             try {
               headers = await extensionHeaders(context, extension.extensionId);

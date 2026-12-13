@@ -1133,6 +1133,13 @@ export default defineSchema({
     name: v.string(),
     type: v.union(v.literal("mcp"), v.literal("api"), v.literal("tool"), v.literal("skill")),
     endpointUrl: v.optional(v.string()),
+    /**
+     * Transporte de ejecución para `type=mcp`: HTTPS (default) o proceso hijo
+     * `stdio` allowlisted. Ver `convex/lib/extensionServers.ts`.
+     */
+    transport: v.optional(v.union(v.literal("http"), v.literal("stdio"))),
+    /** Servidor del registro allowlisted; nunca un comando libre. */
+    stdioServerId: v.optional(v.string()),
     /** Configuración no secreta: jamás credenciales. */
     config: v.optional(v.any()),
     tools: v.array(
@@ -1140,6 +1147,8 @@ export default defineSchema({
         name: v.string(),
         permission: v.union(v.literal("read"), v.literal("write")),
         requiresHumanApproval: v.boolean(),
+        /** Esquema de argumentos declarado al registrar (stdio/HTTP). */
+        inputSchema: v.optional(v.any()),
       })
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */

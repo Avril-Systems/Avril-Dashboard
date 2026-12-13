@@ -6,8 +6,9 @@
  *
  * Reglas:
  * - El aislamiento es por `(organizationId, sessionId, agentKey)`.
- * - Un endpoint MCP solo es válido si está en la allowlist (heredada del
- *   ejecutor de S01: You.com Free). No hay endpoints arbitrarios.
+ * - Un MCP `http` exige un endpoint HTTPS válido (la protección SSRF ocurre al
+ *   conectar). Un MCP `stdio` exige un servidor del registro allowlisted; el
+ *   comando nunca viene de la organización.
  * - Una tool MCP solo es válida si está en la allowlist de tools.
  * - Toda tool `write` exige aprobación humana explícita.
  * - `decideExtensionInvocation` no ejecuta nada: solo decide.
@@ -15,6 +16,14 @@
 
 import { isOAuthProviderId, isProviderEndpoint } from './oauthProviders';
 import { isGatewayActorId, isGatewayEndpoint, isGatewayProviderId } from './gatewayProviders';
+import { isCredentialProvider } from './extensionCredentials';
+import {
+  EXTENSION_TRANSPORTS,
+  getStdioServer,
+  isExtensionTransport,
+  isStdioServerAllowed,
+  type ExtensionTransport,
+} from './extensionServers';
 
 export const EXTENSION_TYPES = ['mcp', 'api', 'tool', 'skill'] as const;
 export type ExtensionType = (typeof EXTENSION_TYPES)[number];
@@ -70,6 +79,8 @@ export type ExtensionTool = {
   name: string;
   permission: ToolPermission;
   requiresHumanApproval: boolean;
+  /** Esquema de argumentos declarado al registrar (evita red/spawn por turno). */
+  inputSchema?: unknown;
 };
 
 export type ExtensionDefinition = {
@@ -77,9 +88,12 @@ export type ExtensionDefinition = {
   name: string;
   type: ExtensionType;
   endpointUrl?: string;
+  transport?: ExtensionTransport;
+  /** Servidor del registro allowlisted; obligatorio para `transport=stdio`. */
+  stdioServerId?: string;
   tools: ExtensionTool[];
   authMode?: McpAuthMode;
-  /** Proveedor OAuth o de gateway (p. ej. 'google', 'digitalocean'). */
+  /** Proveedor de credencial (api_key), OAuth o gateway. */
   authProvider?: string;
   /** Actor del endpoint de gateway; deriva de la organización, no del cliente. */
   authActorId?: string;
@@ -118,6 +132,8 @@ export type InvocationDecision = {
     | 'tool_not_registered'
     | 'tool_not_allowed'
     | 'endpoint_not_allowed'
+    | 'stdio_server_not_allowed'
+    | 'stdio_provider_mismatch'
     | 'oauth_provider_missing'
     | 'oauth_write_not_allowed'
     | 'gateway_provider_missing'
@@ -178,6 +194,8 @@ export function validateExtensionDefinition(input: {
   name: unknown;
   type: unknown;
   endpointUrl?: unknown;
+  transport?: unknown;
+  stdioServerId?: unknown;
   tools: unknown;
   authMode?: unknown;
   authProvider?: unknown;
@@ -196,6 +214,14 @@ export function validateExtensionDefinition(input: {
     errors.push(`type: debe ser uno de ${EXTENSION_TYPES.join(', ')}`);
   }
 
+  const transport = input.transport ?? 'http';
+  if (!isExtensionTransport(transport)) {
+    errors.push(`transport: debe ser ${EXTENSION_TRANSPORTS.join(' | ')}`);
+  }
+  if (input.type !== 'mcp' && transport !== 'http') {
+    errors.push('transport: solo aplica a type=mcp');
+  }
+
   if (input.type === 'tool') {
     if (!isNativeCapability(input.key)) {
       errors.push(`key: capacidad nativa desconocida para type=tool (${input.key})`);
@@ -203,11 +229,25 @@ export function validateExtensionDefinition(input: {
     if (input.endpointUrl !== undefined && input.endpointUrl !== null) {
       errors.push('endpointUrl: no aplica a una capacidad nativa');
     }
+  } else if (input.type === 'mcp' && transport === 'stdio') {
+    if (input.endpointUrl !== undefined && input.endpointUrl !== null) {
+      errors.push('endpointUrl: no aplica a transport=stdio');
+    }
+    if (typeof input.stdioServerId !== 'string' || !input.stdioServerId) {
+      errors.push('stdioServerId: obligatorio para transport=stdio');
+    } else if (!getStdioServer(input.stdioServerId)) {
+      errors.push('stdioServerId: servidor desconocido');
+    } else if (!isStdioServerAllowed(input.stdioServerId)) {
+      errors.push('stdioServerId: servidor no autorizado en este entorno');
+    }
   } else if (input.type === 'mcp') {
     if (input.endpointUrl === undefined || input.endpointUrl === null) {
       errors.push('endpointUrl: obligatorio para type=mcp');
     } else if (!isAllowedEndpoint(input.endpointUrl)) {
       errors.push(`endpointUrl: no permitido (${ALLOWED_MCP_ENDPOINTS.join(', ')})`);
+    }
+    if (input.stdioServerId !== undefined && input.stdioServerId !== null) {
+      errors.push('stdioServerId: solo aplica a transport=stdio');
     }
   } else if (input.endpointUrl !== undefined && input.endpointUrl !== null && !isAllowedEndpoint(input.endpointUrl)) {
     errors.push('endpointUrl: no permitido');
@@ -216,8 +256,30 @@ export function validateExtensionDefinition(input: {
   if (input.type === 'mcp') {
     const authMode = input.authMode ?? 'none';
     if (!isMcpAuthMode(authMode)) errors.push(`authMode: debe ser ${MCP_AUTH_MODES.join(' | ')}`);
-    if (authMode === 'api_key') {
-      if (!isSafeAuthHeader(input.authHeaderName)) {
+    if (transport === 'stdio') {
+      const server = typeof input.stdioServerId === 'string' ? getStdioServer(input.stdioServerId) : null;
+      if (authMode === 'oauth' || authMode === 'gateway') {
+        errors.push('authMode: oauth y gateway solo aplican a transport=http');
+      } else if (authMode === 'api_key') {
+        if (!isCredentialProvider(input.authProvider)) {
+          errors.push('authProvider: proveedor de credencial desconocido para api_key');
+        } else if (server && input.authProvider !== server.provider) {
+          errors.push('authProvider: no coincide con el proveedor del servidor stdio');
+        }
+        if (!server?.credentialEnv) {
+          errors.push('stdioServerId: el servidor no acepta credencial');
+        }
+        if (input.authHeaderName !== undefined && input.authHeaderName !== null) {
+          errors.push('authHeaderName: no aplica a transport=stdio');
+        }
+      } else if (input.authHeaderName !== undefined && input.authHeaderName !== null) {
+        errors.push('authHeaderName: solo aplica a authMode=api_key');
+      }
+    } else if (authMode === 'api_key') {
+      if (!isCredentialProvider(input.authProvider)) {
+        errors.push('authProvider: proveedor de credencial desconocido para api_key');
+      }
+      if (input.authHeaderName !== undefined && !isSafeAuthHeader(input.authHeaderName)) {
         errors.push('authHeaderName: header inválido para api_key');
       }
     } else if (authMode === 'oauth') {
@@ -275,6 +337,19 @@ export function validateExtensionDefinition(input: {
     }
     if (tool.permission === 'write' && tool.requiresHumanApproval !== true) {
       errors.push(`tools[${name}]: una tool write exige requiresHumanApproval=true`);
+    }
+    if (tool.inputSchema !== undefined && tool.inputSchema !== null) {
+      if (typeof tool.inputSchema !== 'object' || Array.isArray(tool.inputSchema)) {
+        errors.push(`tools[${name}].inputSchema: debe ser un objeto`);
+      } else {
+        try {
+          if (JSON.stringify(tool.inputSchema).length > 20_000) {
+            errors.push(`tools[${name}].inputSchema: excede 20k caracteres`);
+          }
+        } catch {
+          errors.push(`tools[${name}].inputSchema: no serializable`);
+        }
+      }
     }
     if ((input.authMode ?? 'none') === 'oauth' && tool.permission !== 'read') {
       errors.push(`tools[${name}]: una capacidad OAuth solo admite tools read`);
@@ -369,7 +444,15 @@ export function decideExtensionInvocation(input: {
       return { allowed: false, code: 'gateway_write_not_allowed', requiresProposal: false };
     }
   }
-  if (extension.type === 'mcp' && !isAllowedEndpoint(extension.endpointUrl)) {
+  if (extension.type === 'mcp' && (extension.transport ?? 'http') === 'stdio') {
+    const server = getStdioServer(extension.stdioServerId);
+    if (!server || !isStdioServerAllowed(extension.stdioServerId)) {
+      return { allowed: false, code: 'stdio_server_not_allowed', requiresProposal: false };
+    }
+    if (extension.authMode === 'api_key' && extension.authProvider !== server.provider) {
+      return { allowed: false, code: 'stdio_provider_mismatch', requiresProposal: false };
+    }
+  } else if (extension.type === 'mcp' && !isAllowedEndpoint(extension.endpointUrl)) {
     return { allowed: false, code: 'endpoint_not_allowed', requiresProposal: false };
   }
   if (tool.permission === 'write') {

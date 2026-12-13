@@ -92,7 +92,8 @@ export async function POST(req: Request) {
         ok: false,
         error: {
           code: 'MCP_AUTH_NOT_IMPLEMENTED',
-          message: 'api_key requiere el gestor de secretos por organización, todavía no implementado. Usa authMode=none (Exa keyless).',
+          message:
+            'El descubrimiento HTTP con api_key todavía no se habilita desde el navegador. Registra la capacidad con el script administrado (stdio) o usa authMode=none (Exa keyless).',
         },
       },
       { status: 501 },
@@ -133,6 +134,7 @@ export async function POST(req: Request) {
         name: tool.name,
         permission: readOnly ? ('read' as const) : ('write' as const),
         requiresHumanApproval: !readOnly,
+        ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
       };
     });
 

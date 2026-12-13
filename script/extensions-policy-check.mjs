@@ -115,14 +115,28 @@ test('validateExtensionDefinition rechaza duplicados, endpoints y claves inváli
   assert.equal(badKey.ok, false);
 });
 
-test('authMode preparado: none/api_key con header seguro', () => {
+test('authMode api_key: exige proveedor de credencial y header seguro', () => {
   assert.equal(validateExtensionDefinition({ ...baseExtension, authMode: 'none' }).ok, true);
   assert.equal(
-    validateExtensionDefinition({ ...baseExtension, authMode: 'api_key', authHeaderName: 'x-api-key' }).ok,
+    validateExtensionDefinition({
+      ...baseExtension,
+      authMode: 'api_key',
+      authProvider: 'venice',
+      authHeaderName: 'x-api-key',
+    }).ok,
     true,
   );
   assert.equal(
-    validateExtensionDefinition({ ...baseExtension, authMode: 'api_key', authHeaderName: 'Host' }).ok,
+    validateExtensionDefinition({
+      ...baseExtension,
+      authMode: 'api_key',
+      authProvider: 'venice',
+      authHeaderName: 'Host',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateExtensionDefinition({ ...baseExtension, authMode: 'api_key', authHeaderName: 'x-api-key' }).ok,
     false,
   );
 });
