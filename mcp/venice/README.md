@@ -28,6 +28,34 @@ Variables de entorno:
 | `VENICE_API_KEY` | Clave de API de Venice para el MCP de medios. Distinta de `VENICE_INFERENCE_KEY`, que usa el proveedor de inferencia de texto del Dashboard (`convex/lib/venice.ts`). Se recomienda una clave por caso de uso y rotación independiente. |
 | `VENICE_API_BASE_URL` | Opcional; por defecto `https://api.venice.ai/api/v1`. |
 
+## Integración en Avril (G1–G5)
+
+- **Registro:** `venice-mcp` en `convex/lib/extensionServers.ts` (stdio, servidor
+  cerrado en código, proveedor `venice`, credencial `VENICE_API_KEY`). Se
+  registra con `node script/register-venice-extension.mjs --session=… --actor=0x…`
+  y se asigna explícitamente al agente `marketing`; no se autoasigna.
+- **Cotización (G4):** `venice_estimate_cost` devuelve `cost_quote` normalizado
+  (`amountUsd`, `currency: USD`, `expiresAt`, `quoteId`). El encolado de
+  `venice_generate_image`/`venice_queue_video` exige aprobación humana y una
+  cotización vigente; sin tope diario configurado no se autoriza.
+- **Imagen (V2):** `venice_generate_image` devuelve `artifact` (base64 + mime +
+  nombre). El worker lo sube a Convex Storage y el resultado solo conserva
+  metadata; nunca se persiste base64 en actividad, chat ni contexto.
+- **Video (V3):** `venice_queue_video` devuelve `queue_id`, `model` y
+  `download_url`. El adaptador guarda la URL en `extensionJobs` y expone solo un
+  `jobId`; `venice_retrieve_video` acepta `jobId` y el worker resuelve
+  `queue_id`/`model`/URL en servidor. El retrieve es lectura: no reencola ni
+  vuelve a cobrar. Vídeos > `VENICE_MAX_VIDEO_BYTES` (8 MB por defecto) se
+  rechazan sin almacenar.
+- **Artefactos (V4):** se guardan en `extensionArtifacts` con atribución
+  organización/sesión/agente/actividad y retención (7 días por manifiesto).
+  Cualquier agente autorizado de la organización puede listarlos/leerlos; la
+  descarga pasa por la API autenticada, nunca por una URL interna en el modelo.
+- **Credencial:** `VENICE_API_KEY` es administrada por Avril y no se versiona.
+  Sin clave, el catálogo y la cotización de imagen siguen disponibles
+  (`requiresCredential: false`), pero generación/queue quedan `blocked`.
+  `VENICE_INFERENCE_KEY` es otra clave (texto) y no se usa aquí.
+
 ## Herramientas y Schemas Verificados
 
 | Herramienta | Endpoint Oficial | Tipo | Validación de Schema |

@@ -73,6 +73,102 @@ function findArtifactPayload(called) {
 }
 
 /**
+ * V3 — registra un trabajo asíncrono y elimina URLs internas del resultado.
+ * El modelo solo ve `jobId` (y el `queue_id` opaco del proveedor).
+ */
+async function processAsyncJobResult({ called, plan, toolId, input, ctx, jobContext }) {
+  const structured = called?.data?.structured;
+  const parsed = parseExtensionJson(called?.data?.text);
+  const payload =
+    structured && typeof structured === 'object' && !Array.isArray(structured)
+      ? structured
+      : parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed
+        : null;
+  if (!payload) return null;
+
+  // URL temporal del proveedor: nunca sale hacia el modelo ni la actividad.
+  const providerDownloadUrl =
+    typeof payload.download_url === 'string'
+      ? payload.download_url
+      : typeof payload.downloadUrl === 'string'
+        ? payload.downloadUrl
+        : undefined;
+  const providerJobId =
+    typeof payload.queue_id === 'string'
+      ? payload.queue_id
+      : typeof payload.job_id === 'string'
+        ? payload.job_id
+        : undefined;
+  const model =
+    typeof payload.model === 'string'
+      ? payload.model
+      : typeof payload.request_echo?.model === 'string'
+        ? payload.request_echo.model
+        : typeof input?.args?.model === 'string'
+          ? input.args.model
+          : undefined;
+
+  let jobId = jobContext?.jobId ?? null;
+  if (!jobContext && providerJobId && model && ctx?.convex && ctx?.anyApi) {
+    if (ctx.organizationId && ctx.sessionId && ctx.agentKey) {
+      const created = await ctx.convex.mutation(
+        ctx.anyApi.extensionJobs.registerExtensionJobServer,
+        {
+          serverSecret: ctx.serverSecret,
+          organizationId: ctx.organizationId,
+          sessionId: ctx.sessionId,
+          agentKey: ctx.agentKey,
+          extensionKey: String(plan.extensionKey ?? ''),
+          toolId,
+          providerJobId,
+          model,
+          ...(providerDownloadUrl ? { downloadUrl: providerDownloadUrl } : {}),
+          ...(ctx.activityId ? { activityId: ctx.activityId } : {}),
+        },
+      );
+      jobId = created.jobId;
+    }
+  }
+
+  if (jobContext) {
+    const status = String(payload.status ?? '').toUpperCase();
+    const nextStatus =
+      status === 'COMPLETED' || payload.download_url ? 'completed' : status === 'FAILED' ? 'failed' : 'processing';
+    try {
+      await ctx.convex.mutation(ctx.anyApi.extensionJobs.updateExtensionJobStatusServer, {
+        serverSecret: ctx.serverSecret,
+        jobId: jobContext.jobId,
+        status: nextStatus,
+        ...(nextStatus === 'failed' && typeof payload.error === 'string'
+          ? { error: payload.error }
+          : {}),
+      });
+    } catch {
+      // El estado del job no debe romper la recuperación.
+    }
+  }
+
+  const clean = { ...payload };
+  delete clean.download_url;
+  delete clean.downloadUrl;
+  if (jobId) {
+    clean.jobId = jobId;
+    clean.jobStatus = clean.status ?? 'queued';
+  }
+
+  let nextStructured = called?.data?.structured ?? null;
+  let nextText = called?.data?.text;
+  if (nextStructured && typeof nextStructured === 'object' && !Array.isArray(nextStructured)) {
+    nextStructured = clean;
+  }
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    nextText = JSON.stringify(clean);
+  }
+  return { structured: nextStructured, text: nextText };
+}
+
+/**
  * Sube los binarios a Convex Storage y devuelve el resultado sin base64.
  * Un fallo de almacenamiento se reporta (`artifactErrors`) sin perder el
  * resultado de la tool; el binario nunca se persiste en la actividad.
@@ -391,6 +487,39 @@ async function runExtensionInvocation(input, ctx) {
   const transport = plan.transport === 'stdio' ? 'stdio' : 'http';
   const provider = extensionProviderOf(plan);
 
+  // V3 — continuación de un job asíncrono: el modelo pasa `jobId`; el
+  // adaptador resuelve queue_id/model/download_url en servidor.
+  let toolArgs =
+    input.args && typeof input.args === 'object' && !Array.isArray(input.args)
+      ? { ...input.args }
+      : {};
+  let jobContext = null;
+  if (typeof toolArgs.jobId === 'string' && toolArgs.jobId) {
+    if (!ctx.convex || !ctx.anyApi) {
+      throw extensionFailure('job_resolver_unavailable', { code: 'job_resolver_unavailable', provider });
+    }
+    const job = await ctx.convex.query(ctx.anyApi.extensionJobs.getExtensionJobServer, {
+      serverSecret: ctx.serverSecret,
+      jobId: toolArgs.jobId,
+    });
+    if (!job) throw extensionFailure('job_not_found', { code: 'job_not_found', provider });
+    if (
+      String(job.organizationId) !== String(input.organizationId ?? '') ||
+      String(job.sessionId) !== String(input.sessionId ?? '') ||
+      String(job.agentKey) !== String(input.agentKey ?? '')
+    ) {
+      throw extensionFailure('job_scope_mismatch', { code: 'job_scope_mismatch', provider });
+    }
+    jobContext = job;
+    toolArgs = {
+      ...toolArgs,
+      queue_id: job.providerJobId,
+      model: job.model,
+      ...(job.downloadUrl ? { download_url: job.downloadUrl } : {}),
+    };
+    delete toolArgs.jobId;
+  }
+
   if (transport === 'http' && !plan.endpointUrl) {
     throw extensionFailure('extension_missing_endpoint', {
       code: 'extension_missing_endpoint',
@@ -411,6 +540,7 @@ async function runExtensionInvocation(input, ctx) {
   let apiKeyCredential = null;
   let apiKeyHeaders;
   if (plan.authMode === 'api_key') {
+    const credentialOptional = plan.requiresCredential === false;
     try {
       apiKeyCredential = resolveExtensionCredential({
         organizationId: input.organizationId,
@@ -426,12 +556,16 @@ async function runExtensionInvocation(input, ctx) {
       }
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'credential_error';
-      // Sin credencial en el proceso la actividad queda bloqueada: nunca mock,
-      // nunca una llamada sin autenticación.
-      if (code === 'credential_unavailable' || code === 'credential_ref_missing') {
+      // Tools públicas (catálogo/cotización de imagen) pueden invocarse sin
+      // credencial; el resto queda bloqueado: nunca mock ni llamada sin auth.
+      const missing = code === 'credential_unavailable' || code === 'credential_ref_missing';
+      if (credentialOptional && missing) {
+        apiKeyCredential = null;
+      } else if (missing) {
         throw new AdapterBlockedError(`auth_required:${code}`);
+      } else {
+        throw extensionFailure(`auth_invalid:${code}`, { code, errorSource: 'policy', provider });
       }
-      throw extensionFailure(`auth_invalid:${code}`, { code, errorSource: 'policy', provider });
     }
   }
 
@@ -529,14 +663,16 @@ async function runExtensionInvocation(input, ctx) {
           provider,
         });
       }
-      if (!apiKeyCredential) throw new AdapterBlockedError('auth_required:credential_unavailable');
+      if (!apiKeyCredential && plan.requiresCredential !== false) {
+        throw new AdapterBlockedError('auth_required:credential_unavailable');
+      }
     }
 
     const env = { ...(server.fixedEnv ?? {}) };
     if (apiKeyCredential && server.credentialEnv) env[server.credentialEnv] = apiKeyCredential.value;
 
     try {
-      const result = await callStdioMcpTool({ server, env, toolId, args: input.args ?? {} });
+      const result = await callStdioMcpTool({ server, env, toolId, args: toolArgs });
       const parsed = parseExtensionJson(result.text);
       called = {
         ok: true,
@@ -591,7 +727,7 @@ async function runExtensionInvocation(input, ctx) {
     const tool = listed.data.find((candidate) => candidate.name === toolId);
     if (!tool) throw extensionFailure(`mcp_tool_missing:${toolId}`, { code: 'tool_missing', provider });
 
-    called = await connection.data.callTool(toolId, input.args ?? {}, listed.data);
+    called = await connection.data.callTool(toolId, toolArgs, listed.data);
   }
   if (!called.ok) {
     if (plan.permission === 'write' && (called.kind === 'timeout' || called.kind === 'network')) {
@@ -604,6 +740,23 @@ async function runExtensionInvocation(input, ctx) {
       rpcCode: called.rpcCode,
       provider,
     });
+  }
+
+  // V3 — job asíncrono + limpieza de URLs del proveedor.
+  const asyncJob = await processAsyncJobResult({
+    called,
+    plan,
+    toolId,
+    input,
+    ctx,
+    jobContext,
+  });
+  if (asyncJob) {
+    called.data = {
+      ...(called.data ?? {}),
+      structured: asyncJob.structured,
+      text: asyncJob.text,
+    };
   }
 
   // Runtime real: un resultado `[MOCK]` nunca se presenta como éxito. El mock

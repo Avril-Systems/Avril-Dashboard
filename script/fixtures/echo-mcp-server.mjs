@@ -79,6 +79,23 @@ const TOOLS = [
     description: 'Devuelve un artefacto PNG mínimo para G5.',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'queue_job',
+    description: 'Simula el queue de un video asíncrono (V3).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'retrieve_job',
+    description: 'Simula la recuperación de un video asíncrono (V3).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        queue_id: { type: 'string' },
+        model: { type: 'string' },
+        download_url: { type: 'string' },
+      },
+    },
+  },
 ];
 
 function reply(id, result) {
@@ -227,6 +244,43 @@ rl.on('line', async (line) => {
                 mimeType: 'image/png',
                 name: 'pixel.png',
                 retentionDays: 7,
+              },
+            }),
+          },
+        ],
+      });
+      return;
+    }
+    if (name === 'queue_job') {
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              queue_id: `fixture-queue-${Date.now()}`,
+              model: 'fixture-video',
+              status: 'queued',
+              download_url: 'https://example.invalid/fixture-video.mp4',
+            }),
+          },
+        ],
+      });
+      return;
+    }
+    if (name === 'retrieve_job') {
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              status: 'COMPLETED',
+              queue_id: args.queue_id,
+              model: args.model,
+              artifact: {
+                base64: Buffer.from('fixture-mp4-bytes').toString('base64'),
+                mimeType: 'video/mp4',
+                name: 'fixture-video.mp4',
+                retentionDays: 2,
               },
             }),
           },

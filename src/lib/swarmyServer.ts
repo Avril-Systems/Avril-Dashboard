@@ -276,6 +276,7 @@ export type SessionExtensionTool = {
   cost?: 'none' | 'metered';
   quoteToolId?: string;
   quoteArgKeys?: string[];
+  requiresCredential?: boolean;
 };
 
 export type SessionExtensionRow = {
@@ -497,6 +498,7 @@ export async function upsertExtension(input: {
     cost?: 'none' | 'metered';
     quoteToolId?: string;
     quoteArgKeys?: string[];
+    requiresCredential?: boolean;
   }>;
   defaultCredentialRef?: string;
   enabled: boolean;

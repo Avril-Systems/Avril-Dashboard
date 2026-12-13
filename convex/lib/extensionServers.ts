@@ -38,10 +38,27 @@ export type StdioServerDefinition = {
  * Allowlist cerrada. Añadir un servidor exige código, revisión y despliegue:
  * no es configuración editable por una organización.
  *
- * `venice-mcp` se añadirá en la fase específica de Venice; G1 valida el
- * mecanismo con el servidor de prueba `fixture-echo`.
+ * `venice-mcp` es el servidor original de Iván, ya adaptado al contrato
+ * genérico de cotización/artefactos. `fixture-echo` es solo de pruebas.
  */
 export const STDIO_SERVERS: Record<string, StdioServerDefinition> = {
+  'venice-mcp': {
+    environment: 'production',
+    provider: 'venice',
+    script: 'mcp/venice/server.mjs',
+    credentialEnv: 'VENICE_API_KEY',
+    fixedEnv: { VENICE_MCP_MODE: 'live' },
+    callTimeoutMs: 180_000,
+    maxResponseBytes: 20_000_000,
+  },
+  'venice-mcp-mock': {
+    environment: 'test',
+    provider: 'venice',
+    script: 'mcp/venice/server.mjs',
+    fixedEnv: { VENICE_MCP_MODE: 'mock' },
+    callTimeoutMs: 30_000,
+    maxResponseBytes: 20_000_000,
+  },
   'fixture-echo': {
     environment: 'test',
     provider: 'fixture',

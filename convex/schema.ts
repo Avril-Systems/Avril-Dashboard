@@ -1196,6 +1196,8 @@ export default defineSchema({
         quoteToolId: v.optional(v.string()),
         /** Subconjunto de args que se envían a la tool de cotización. */
         quoteArgKeys: v.optional(v.array(v.string())),
+        /** `false` permite invocar sin credencial (p. ej. catálogo público). */
+        requiresCredential: v.optional(v.boolean()),
       })
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
@@ -1214,6 +1216,37 @@ export default defineSchema({
   })
     .index("by_org", ["organizationId"])
     .index("by_org_key", ["organizationId", "key"]),
+
+  /**
+   * G6/V3 — trabajos asíncronos de capacidades externas (p. ej. video).
+   *
+   * El `download_url` de un proveedor nunca se expone al modelo: se guarda aquí
+   * y solo el adaptador lo usa para recuperar el binario. `providerJobId` es el
+   * queue_id del proveedor.
+   */
+  extensionJobs: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.string(),
+    extensionKey: v.string(),
+    toolId: v.string(),
+    providerJobId: v.string(),
+    model: v.string(),
+    downloadUrl: v.optional(v.string()),
+    status: v.union(
+      v.literal('queued'),
+      v.literal('processing'),
+      v.literal('completed'),
+      v.literal('failed'),
+    ),
+    activityId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_org_session', ['organizationId', 'sessionId'])
+    .index('by_provider_job', ['providerJobId'])
+    .index('by_activity', ['activityId']),
 
   /**
    * G5 — artefactos de capacidades externas en Convex Storage.

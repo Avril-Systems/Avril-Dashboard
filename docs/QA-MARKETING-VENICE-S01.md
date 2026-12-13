@@ -6,6 +6,12 @@
 - **Rama de origen:** `feat/s01-marketing-venice` @ `560f2bd` (fork `ivancontreras-m`, PR #12)
 - **Commits de referencia:** `df3c0ae`, `33c3ff0`, `1379222`, `2795f42`, `560f2bd`
 
+> **Actualización 2026-12-13 (V1–V4):** Venice quedó registrado como capacidad
+> stdio (`venice-mcp`), asignado a Marketing y conectado a cotización,
+> aprobación, reserva, liquidación y artefactos de G1–G5. Estado, pruebas y
+> bloqueos vigentes en `docs/VENICE-V1-V4-MATRIX.md`. La generación real de
+> pago sigue pendiente de `VENICE_API_KEY` y autorización explícita.
+
 > **Alcance de la integración (2026-12-13).** Las filas 1-3 (Marketing y `site_audit`)
 > ya vivían en `main`. Las filas 4-5 y la parte Venice de las filas 6 y Opt ahora sí
 > quedan integradas como **herramienta standalone**: `mcp/venice/` y

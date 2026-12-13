@@ -63,6 +63,7 @@ const extensionToolValidator = v.object({
   cost: v.optional(v.union(v.literal('none'), v.literal('metered'))),
   quoteToolId: v.optional(v.string()),
   quoteArgKeys: v.optional(v.array(v.string())),
+  requiresCredential: v.optional(v.boolean()),
 });
 
 function nowIso() {
@@ -951,7 +952,10 @@ export const enqueueExtensionInvocationServer = mutation({
         });
       }
       const expectedQuoteArgs = pickQuoteArgs(args.args ?? {}, decision.tool.quoteArgKeys);
-      if (canonicalJson(quoteInput.args ?? {}) !== canonicalJson(expectedQuoteArgs)) {
+      // La cotización puede llevar campos propios (p. ej. media_type); solo se
+      // comparan las claves declaradas para la operación.
+      const quotedProjection = pickQuoteArgs(quoteInput.args ?? {}, decision.tool.quoteArgKeys);
+      if (canonicalJson(quotedProjection) !== canonicalJson(expectedQuoteArgs)) {
         throw new ConvexError({
           code: 'quote_args_mismatch',
           message: 'Los argumentos cotizados no coinciden con la operación.',
@@ -1219,6 +1223,7 @@ export const resolveExtensionInvocationServer = query({
       authActorId: extension.authActorId ?? null,
       authHeaderName: extension.authHeaderName ?? null,
       credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
+      requiresCredential: decision.tool?.requiresCredential !== false,
       artifactRetentionDays:
         extension.config && typeof extension.config === 'object' && !Array.isArray(extension.config)
           ? Number((extension.config as Record<string, unknown>).artifactRetentionDays) || null

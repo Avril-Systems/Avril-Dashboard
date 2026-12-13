@@ -87,6 +87,8 @@ export type ExtensionTool = {
   quoteToolId?: string;
   /** Args que se reenvían a la tool de cotización (proyección declarada). */
   quoteArgKeys?: string[];
+  /** `false` permite invocarla sin credencial (catálogo/cotización pública). */
+  requiresCredential?: boolean;
 };
 
 export type ExtensionDefinition = {
@@ -359,6 +361,9 @@ export function validateExtensionDefinition(input: {
     }
     if (tool.cost !== 'metered' && (tool.quoteToolId !== undefined || tool.quoteArgKeys !== undefined)) {
       errors.push(`tools[${name}]: quoteToolId/quoteArgKeys solo aplican a cost=metered`);
+    }
+    if (tool.requiresCredential !== undefined && typeof tool.requiresCredential !== 'boolean') {
+      errors.push(`tools[${name}].requiresCredential: debe ser boolean`);
     }
     if (tool.inputSchema !== undefined && tool.inputSchema !== null) {
       if (typeof tool.inputSchema !== 'object' || Array.isArray(tool.inputSchema)) {

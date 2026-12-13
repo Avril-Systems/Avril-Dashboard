@@ -22,6 +22,7 @@ import type * as data from "../data.js";
 import type * as deletion from "../deletion.js";
 import type * as deployments from "../deployments.js";
 import type * as extensionArtifacts from "../extensionArtifacts.js";
+import type * as extensionJobs from "../extensionJobs.js";
 import type * as extensions from "../extensions.js";
 import type * as founderGeneration from "../founderGeneration.js";
 import type * as http from "../http.js";
@@ -97,6 +98,7 @@ declare const fullApi: ApiFromModules<{
   deletion: typeof deletion;
   deployments: typeof deployments;
   extensionArtifacts: typeof extensionArtifacts;
+  extensionJobs: typeof extensionJobs;
   extensions: typeof extensions;
   founderGeneration: typeof founderGeneration;
   http: typeof http;
