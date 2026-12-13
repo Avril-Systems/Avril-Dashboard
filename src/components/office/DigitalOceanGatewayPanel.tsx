@@ -159,8 +159,8 @@ export default function DigitalOceanGatewayPanel({
     }
   }
 
-  async function connect() {
-    if (!selected?.connectable) return;
+  async function connect(target: Provider | null = selected) {
+    if (!target?.connectable) return;
     setBusy(true);
     publish(null);
     setConnectResult(null);
@@ -170,7 +170,7 @@ export default function DigitalOceanGatewayPanel({
         cache: 'no-store',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ provider: selected.name }),
+        body: JSON.stringify({ provider: target.name }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || body?.ok !== true) {
@@ -222,6 +222,30 @@ export default function DigitalOceanGatewayPanel({
     }
   }
 
+  const connectionByProvider = useMemo(() => {
+    const map = new Map<string, Connection>();
+    for (const connection of status?.connections ?? []) map.set(connection.provider, connection);
+    return map;
+  }, [status?.connections]);
+
+  const providerName = useCallback(
+    (slug: string) => providers.find((provider) => provider.name === slug)?.displayName ?? slug,
+    [providers],
+  );
+
+  const connectionBadge = useCallback(
+    (slug: string): { label: string; tone: string } | null => {
+      const connection = connectionByProvider.get(slug);
+      if (!connection) return null;
+      if (connection.status === 'active') return { label: 'Conectado', tone: 'text-mint-text' };
+      if (connection.status === 'pending') return { label: 'Pendiente', tone: 'text-amber-600' };
+      return { label: connection.status, tone: 'text-red-600' };
+    },
+    [connectionByProvider],
+  );
+
+  const selectedConnection = selected ? connectionByProvider.get(selected.name) : undefined;
+
   const filteredProviders = useMemo(() => {
     const query = providerQuery.trim().toLowerCase();
     const source = query
@@ -229,9 +253,15 @@ export default function DigitalOceanGatewayPanel({
           (provider) =>
             provider.name.toLowerCase().includes(query) || provider.displayName.toLowerCase().includes(query),
         )
-      : providers.filter((provider) => provider.connectable);
-    return source.slice(0, 40);
-  }, [providers, providerQuery]);
+      : providers.filter((provider) => provider.connectable || connectionByProvider.has(provider.name));
+    return [...source]
+      .sort(
+        (a, b) =>
+          Number(connectionByProvider.has(b.name)) - Number(connectionByProvider.has(a.name)) ||
+          a.displayName.localeCompare(b.displayName),
+      )
+      .slice(0, 40);
+  }, [providers, providerQuery, connectionByProvider]);
 
   const active = status?.active === true;
 
@@ -244,7 +274,11 @@ export default function DigitalOceanGatewayPanel({
             {loading
               ? 'Consultando integración…'
               : active
-                ? `Activa · actor ${status?.actorId ?? '—'} · ${status?.connections.length ?? 0} conexión(es)`
+                ? `Activa · actor ${status?.actorId ?? '—'} · ${
+                    status?.connections.length
+                      ? status.connections.map((connection) => `${providerName(connection.provider)} (${connection.status})`).join(', ')
+                      : 'sin conexiones'
+                  }`
                 : 'Sin activar para esta organización.'}
           </p>
         </div>
@@ -292,16 +326,22 @@ export default function DigitalOceanGatewayPanel({
                     type="button"
                     onClick={() => setSelected(provider)}
                     className={`flex w-full flex-wrap items-center justify-between gap-2 border-b border-border/40 px-2 py-1.5 text-left text-xs last:border-0 hover:bg-muted/60 ${
-                      selected?.name === provider.name ? 'bg-muted' : ''
+                      selected?.name === provider.name ? 'border-l-2 border-brand bg-brand/15 text-foreground' : ''
                     }`}
                   >
                     <span>
                       {provider.displayName}{' '}
                       <span className="font-mono text-[10px] text-muted-foreground">{provider.name}</span>
                     </span>
-                    <span className={provider.connectable ? 'text-mint-text' : 'text-muted-foreground'}>
-                      {provider.connectable ? 'conectable' : REASON_LABEL[provider.reason] ?? provider.reason}
-                    </span>
+                    {(() => {
+                      const badge = connectionBadge(provider.name);
+                      if (badge) return <span className={badge.tone}>{badge.label}</span>;
+                      return (
+                        <span className={provider.connectable ? 'text-muted-foreground' : 'text-muted-foreground'}>
+                          {provider.connectable ? 'Conectar' : REASON_LABEL[provider.reason] ?? provider.reason}
+                        </span>
+                      );
+                    })()}
                   </button>
                 ))
               ) : (
@@ -312,9 +352,11 @@ export default function DigitalOceanGatewayPanel({
             </div>
             <p className="text-[11px] text-muted-foreground">
               {selected
-                ? selected.connectable
-                  ? `Seleccionado: ${selected.displayName}. Pulsa Conectar cuenta.`
-                  : `Seleccionado: ${selected.displayName} · ${REASON_LABEL[selected.reason] ?? selected.reason}.`
+                ? selectedConnection
+                  ? `${selected.displayName}: ${selectedConnection.status === 'active' ? 'conectado' : selectedConnection.status === 'pending' ? 'pendiente de autorizar' : selectedConnection.status}.`
+                  : selected.connectable
+                    ? `Seleccionado: ${selected.displayName}. Pulsa Conectar cuenta.`
+                    : `Seleccionado: ${selected.displayName} · ${REASON_LABEL[selected.reason] ?? selected.reason}.`
                 : 'Selecciona un proveedor del catálogo.'}
             </p>
           </div>
@@ -323,10 +365,16 @@ export default function DigitalOceanGatewayPanel({
             <button
               type="button"
               onClick={() => void connect()}
-              disabled={busy || !selected?.connectable}
+              disabled={busy || !selected?.connectable || selectedConnection?.status === 'active'}
               className="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
-              {busy ? 'Conectando…' : 'Conectar cuenta'}
+              {busy
+                ? 'Conectando…'
+                : selectedConnection?.status === 'active'
+                  ? 'Conectado'
+                  : selectedConnection?.status === 'pending'
+                    ? 'Reanudar autorización'
+                    : 'Conectar cuenta'}
             </button>
           </div>
 
@@ -354,24 +402,47 @@ export default function DigitalOceanGatewayPanel({
 
           <div className="space-y-1.5">
             {status?.connections.length ? (
-              status.connections.map((connection) => (
-                <div
-                  key={connection.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1.5"
-                >
-                  <span className="font-mono text-[11px]">
-                    {connection.provider} · {connection.status}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void disconnect(connection)}
-                    disabled={busy}
-                    className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
+              status.connections.map((connection) => {
+                const badge = connectionBadge(connection.provider);
+                const provider = providers.find((row) => row.name === connection.provider) ?? null;
+                return (
+                  <div
+                    key={connection.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1.5"
                   >
-                    Desconectar
-                  </button>
-                </div>
-              ))
+                    <div>
+                      <p className="text-xs font-medium">
+                        {providerName(connection.provider)}{' '}
+                        <span className="font-mono text-[10px] text-muted-foreground">{connection.provider}</span>
+                      </p>
+                      <p className={`text-[11px] ${badge?.tone ?? 'text-muted-foreground'}`}>
+                        {badge?.label ?? connection.status}
+                        {connection.status === 'pending' ? ' · falta autorizar en DigitalOcean' : ''}
+                      </p>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {connection.status !== 'active' && provider?.connectable ? (
+                        <button
+                          type="button"
+                          onClick={() => void connect(provider)}
+                          disabled={busy}
+                          className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
+                        >
+                          Reanudar
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void disconnect(connection)}
+                        disabled={busy}
+                        className="rounded-md border px-2 py-1 text-[11px] hover:bg-muted disabled:opacity-50"
+                      >
+                        Desconectar
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
             ) : (
               <p className="text-xs text-muted-foreground">Sin conexiones de proveedor para esta organización.</p>
             )}

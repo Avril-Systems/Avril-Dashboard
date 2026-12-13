@@ -10,6 +10,7 @@ import {
   buildGatewayPolicy,
   createConnection,
   createEndpoint,
+  getConnection,
   listConnections,
   listEndpoints,
   listProviderCredentials,
@@ -204,4 +205,16 @@ test('la conexión usa la credencial del equipo cuando existe', async () => {
     fetchImpl,
   });
   assert.deepEqual(body.credential, { team_credential: { credential_id: 'cred-1' } });
+});
+
+test('getConnection devuelve la autorización pendiente para reanudar', async () => {
+  const fetchImpl = async () =>
+    jsonResponse({
+      connection: { id: 'c1', provider: 'gmail', user_id: 'org-a', status: 'pending' },
+      authorization: { connect_url: 'https://cloud.digitalocean.com/connect/abc', verification_code: '123456' },
+    });
+  const detail = await getConnection('c1', { token: TOKEN, fetchImpl });
+  assert.equal(detail.status, 'pending');
+  assert.equal(detail.authorization.connectUrl, 'https://cloud.digitalocean.com/connect/abc');
+  assert.equal(detail.authorization.verificationCode, '123456');
 });

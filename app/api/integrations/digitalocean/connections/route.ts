@@ -91,6 +91,7 @@ export async function POST(req: Request) {
         actorId: context.target.actorId,
       }).catch(() => []);
       const match = existing.find((connection) => connection.provider === provider);
+      const detail = match ? await getConnection(match.id).catch(() => null) : null;
       return sensitive(
         NextResponse.json({
           ok: true,
@@ -98,8 +99,8 @@ export async function POST(req: Request) {
           connectionId: match?.id ?? null,
           provider,
           status: match?.status ?? 'pending',
-          connectUrl: null,
-          verificationCode: null,
+          connectUrl: detail?.authorization?.connectUrl ?? null,
+          verificationCode: detail?.authorization?.verificationCode ?? null,
         }),
       );
     }

@@ -235,9 +235,22 @@ export async function createConnection(input: {
 export async function getConnection(
   connectionId: string,
   options: { token?: string; fetchImpl?: FetchImpl } = {},
-): Promise<GatewayConnection | null> {
+): Promise<(GatewayConnection & { authorization: { connectUrl: string | null; verificationCode: string | null } | null }) | null> {
   const json = await request('GET', `/connections/${encodeURIComponent(connectionId)}`, options);
-  return toConnection(json.connection ?? json);
+  const connection = toConnection(json.connection ?? json);
+  if (!connection) return null;
+  const raw = json.authorization && typeof json.authorization === 'object'
+    ? (json.authorization as Record<string, unknown>)
+    : null;
+  return {
+    ...connection,
+    authorization: raw
+      ? {
+          connectUrl: typeof raw.connect_url === 'string' ? raw.connect_url : null,
+          verificationCode: typeof raw.verification_code === 'string' ? raw.verification_code : null,
+        }
+      : null,
+  };
 }
 
 export async function deleteConnection(
