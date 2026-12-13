@@ -133,6 +133,37 @@ export const getLatestAgentMissionServer = query({
   },
 });
 
+/** G4 — lectura server-only del ledger de uso de una misión. */
+export const listAgentMissionUsageServer = query({
+  args: {
+    serverSecret: v.string(),
+    missionId: v.id('agentMissions'),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const take = Math.max(1, Math.min(args.limit ?? 20, 100));
+    const rows = await ctx.db
+      .query('agentMissionUsage')
+      .withIndex('by_mission_createdAt', (q) => q.eq('missionId', args.missionId))
+      .order('desc')
+      .take(take);
+    return rows.map((row) => ({
+      turnId: row.turnId,
+      kind: row.kind,
+      agentKey: row.agentKey,
+      costUsd: row.costUsd,
+      estimatedCostUsd: row.estimatedCostUsd ?? null,
+      actualCostUsd: row.actualCostUsd ?? null,
+      commercialPriceUsd: row.commercialPriceUsd ?? null,
+      extensionId: row.extensionId ?? null,
+      activityId: row.activityId ?? null,
+      costSource: row.costSource ?? null,
+      createdAt: row.createdAt,
+    }));
+  },
+});
+
 export const getActiveAgentMissionServer = query({
   args: { serverSecret: v.string(), sessionId: v.id('orchestrationSessions') },
   handler: async (ctx, args) => {

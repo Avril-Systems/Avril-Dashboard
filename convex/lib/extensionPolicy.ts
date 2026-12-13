@@ -81,8 +81,12 @@ export type ExtensionTool = {
   requiresHumanApproval: boolean;
   /** Esquema de argumentos declarado al registrar (evita red/spawn por turno). */
   inputSchema?: unknown;
-  /** `metered` bloquea la ejecución hasta que G4 implemente la reserva. */
+  /** `metered` exige cotización y reserva de presupuesto. */
   cost?: 'none' | 'metered';
+  /** Tool read de la misma capacidad que emite `cost_quote`. */
+  quoteToolId?: string;
+  /** Args que se reenvían a la tool de cotización (proyección declarada). */
+  quoteArgKeys?: string[];
 };
 
 export type ExtensionDefinition = {
@@ -343,6 +347,19 @@ export function validateExtensionDefinition(input: {
     if (tool.cost !== undefined && tool.cost !== 'none' && tool.cost !== 'metered') {
       errors.push(`tools[${name}].cost: debe ser none o metered`);
     }
+    if (tool.quoteToolId !== undefined && (typeof tool.quoteToolId !== 'string' || !tool.quoteToolId)) {
+      errors.push(`tools[${name}].quoteToolId: debe ser un nombre de tool`);
+    }
+    if (tool.quoteArgKeys !== undefined) {
+      if (!Array.isArray(tool.quoteArgKeys) || tool.quoteArgKeys.length > 20) {
+        errors.push(`tools[${name}].quoteArgKeys: máximo 20 claves`);
+      } else if (tool.quoteArgKeys.some((key) => typeof key !== 'string' || !key.trim())) {
+        errors.push(`tools[${name}].quoteArgKeys: claves inválidas`);
+      }
+    }
+    if (tool.cost !== 'metered' && (tool.quoteToolId !== undefined || tool.quoteArgKeys !== undefined)) {
+      errors.push(`tools[${name}]: quoteToolId/quoteArgKeys solo aplican a cost=metered`);
+    }
     if (tool.inputSchema !== undefined && tool.inputSchema !== null) {
       if (typeof tool.inputSchema !== 'object' || Array.isArray(tool.inputSchema)) {
         errors.push(`tools[${name}].inputSchema: debe ser un objeto`);
@@ -364,6 +381,32 @@ export function validateExtensionDefinition(input: {
     }
       if (input.type === 'tool' && !(ALLOWED_NATIVE_TOOLS as readonly string[]).includes(name)) {
       errors.push(`tools[${name}]: tool nativa no permitida (${ALLOWED_NATIVE_TOOLS.join(', ')})`);
+    }
+  }
+
+  if (errors.length === 0 && Array.isArray(input.tools)) {
+    const byName = new Map<string, Record<string, unknown>>();
+    for (const raw of input.tools) {
+      if (raw && typeof raw === 'object') {
+        const tool = raw as Record<string, unknown>;
+        if (typeof tool.name === 'string') byName.set(tool.name, tool);
+      }
+    }
+    for (const [name, tool] of byName) {
+      if (tool.cost !== 'metered') continue;
+      const quoteToolId = tool.quoteToolId;
+      if (typeof quoteToolId !== 'string' || !quoteToolId) {
+        errors.push(`tools[${name}]: una tool metered exige quoteToolId`);
+        continue;
+      }
+      const quoteTool = byName.get(quoteToolId);
+      if (!quoteTool) {
+        errors.push(`tools[${name}].quoteToolId: no existe en la capacidad`);
+      } else if (quoteTool.permission !== 'read') {
+        errors.push(`tools[${name}].quoteToolId: debe ser una tool read`);
+      } else if (quoteToolId === name) {
+        errors.push(`tools[${name}].quoteToolId: no puede ser la misma tool`);
+      }
     }
   }
 

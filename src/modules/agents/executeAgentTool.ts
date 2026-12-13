@@ -61,6 +61,7 @@ import {
   setSessionStrategy,
 } from '@/src/lib/convexServer';
 import { HarnessInputError, normalizeActivityInput } from '@/src/lib/harnessInput';
+import { extractCostQuote, pickQuoteArgs, quoteArgsCanonical } from '@/convex/lib/extensionCosts';
 import {
   assignHarnessActivity,
   enqueueExtensionInvocation,
@@ -632,7 +633,11 @@ async function listExtensionTools(
             name,
             description: String(tool ? 'Tool de capacidad stdio registrada.' : 'Tool stdio sin esquema registrado.').slice(0, 400),
             inputSchema: tool?.inputSchema ? compactSchema(tool.inputSchema as Record<string, unknown>) : null,
+            ...(tool?.permission ? { permission: tool.permission } : {}),
             ...(tool?.permission === 'read' ? { readOnly: true } : {}),
+            ...(tool?.cost ? { cost: tool.cost } : {}),
+            ...(tool?.quoteToolId ? { quoteToolId: tool.quoteToolId } : {}),
+            ...(Array.isArray(tool?.quoteArgKeys) ? { quoteArgKeys: tool.quoteArgKeys } : {}),
           };
         });
       extensions.push({ ...base, transport: 'stdio', tools });
@@ -670,7 +675,16 @@ async function listExtensionTools(
     const tools = listed.tools
       .filter((tool) => allowed.has(tool.name))
       .slice(0, MAX_TOOLS_PER_EXTENSION)
-      .map(compactMcpTool);
+      .map((tool) => {
+        const meta = (row.tools ?? []).find((entry) => entry.name === tool.name);
+        return {
+          ...compactMcpTool(tool),
+          ...(meta?.permission ? { permission: meta.permission } : {}),
+          ...(meta?.cost ? { cost: meta.cost } : {}),
+          ...(meta?.quoteToolId ? { quoteToolId: meta.quoteToolId } : {}),
+          ...(Array.isArray(meta?.quoteArgKeys) ? { quoteArgKeys: meta.quoteArgKeys } : {}),
+        };
+      });
     extensions.push({ ...base, transport: 'mcp', tools });
   }
 
@@ -961,7 +975,9 @@ export async function executeAgentTool(
             return {
               tool: call.tool,
               ok: false,
-              error: 'La operación tiene costo externo; la reserva de presupuesto (G4) aún no está implementada.',
+              error:
+                `La tool '${toolId}' tiene costo: usa quote_extension_action para cotizar y ` +
+                'propose_extension_action para solicitar aprobación. No la ejecutes directamente.',
             };
           }
           if ((extension.transport ?? 'http') === 'stdio') {
@@ -1050,6 +1066,97 @@ export async function executeAgentTool(
                 : 'En cola: la ejecuta el worker. No la presentes como completada.',
             },
           };
+      }
+      case 'quote_extension_action': {
+        if (!context.actorAddress) throw new Error('Esta herramienta requiere sesión de operador verificada.');
+        const extensionKey = asString(call.args.extensionKey, 64);
+        const toolId = asString(call.args.toolId, 64);
+        if (!extensionKey || !toolId) {
+          return { tool: call.tool, ok: false, error: 'Faltan extensionKey y toolId.' };
+        }
+        const rows = await listSessionExtensions({
+          sessionId: context.sessionId,
+          agentKey: context.agentKey ?? 'agent',
+          actorAddress: context.actorAddress,
+          ...(context.organizationId ? { organizationId: context.organizationId } : {}),
+        });
+        const extension = rows.find((row) => row.key === extensionKey);
+        if (!extension) {
+          return { tool: call.tool, ok: false, error: `La capacidad '${extensionKey}' no está asignada a este agente.` };
+        }
+        if (!extension.extensionEnabled || !extension.assignmentEnabled) {
+          return { tool: call.tool, ok: false, error: `La capacidad '${extensionKey}' está deshabilitada.` };
+        }
+        if (!extension.allowedTools.includes(toolId)) {
+          return { tool: call.tool, ok: false, error: `La tool '${toolId}' no está permitida para '${extensionKey}'.` };
+        }
+        const targetTool = (extension.tools ?? []).find((tool) => tool.name === toolId);
+        if (!targetTool) {
+          return { tool: call.tool, ok: false, error: `La tool '${toolId}' no está registrada en '${extensionKey}'.` };
+        }
+        if (targetTool.cost !== 'metered') {
+          return {
+            tool: call.tool,
+            ok: false,
+            error: `La tool '${toolId}' no tiene costo; no requiere cotización. Usa invoke_extension.`,
+          };
+        }
+        const quoteToolId = targetTool.quoteToolId;
+        if (!quoteToolId || !extension.allowedTools.includes(quoteToolId)) {
+          return {
+            tool: call.tool,
+            ok: false,
+            error: `La capacidad '${extensionKey}' no tiene una tool de cotización asignada para '${toolId}'.`,
+          };
+        }
+        const targetArgs = (call.args.args as Record<string, unknown>) ?? {};
+        const projectedArgs = pickQuoteArgs(targetArgs, targetTool.quoteArgKeys);
+        const queued = await enqueueExtensionInvocation({
+          sessionId: context.sessionId,
+          agentKey: context.agentKey ?? 'agent',
+          extensionId: extension.extensionId,
+          toolId: quoteToolId,
+          args: projectedArgs,
+          actorAddress: context.actorAddress,
+          harnessType: context.harnessType ?? undefined,
+          quoteForToolId: toolId,
+          quoteForArgsCanonical: quoteArgsCanonical(targetArgs),
+        });
+        const { row, waitedMs } = await waitForActivity(queued.activityId, CAPABILITY_WAIT_MS);
+        const status = row?.status ?? 'queued';
+        if (!row || status !== 'completed') {
+          return {
+            tool: call.tool,
+            ok: true,
+            data: {
+              ...queued,
+              quoteActivityId: queued.activityId,
+              status,
+              waitedMs,
+              note: 'Cotización en cola: reintenta cuando el worker la complete y usa su activityId en propose_extension_action.',
+            },
+          };
+        }
+        const quote = extractCostQuote(row.result);
+        if (!quote) {
+          return {
+            tool: call.tool,
+            ok: false,
+            error: `La cotización ${queued.activityId} no expuso cost_quote con un monto USD válido.`,
+          };
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            quoteActivityId: queued.activityId,
+            quote,
+            extensionKey,
+            toolId,
+            waitedMs,
+            note: 'Cotización real. Adjunta quoteActivityId en propose_extension_action; el servidor la revalidará.',
+          },
+        };
       }
       case 'get_operating_state': {
         if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
@@ -1769,11 +1876,19 @@ export async function executeConfirmedAgentTool(
         if (toolMeta.permission !== 'write') {
           throw new Error(`La tool '${toolId}' es de lectura: usa invoke_extension, no requiere aprobación.`);
         }
-        if (toolMeta.cost === 'metered') {
+        const quoteActivityId = asString(call.args.quoteActivityId, 120);
+        if (toolMeta.cost === 'metered' && !quoteActivityId) {
           throw new Error(
-            'La operación tiene costo externo; la reserva de presupuesto (G4) aún no está implementada.',
+            'La operación tiene costo y no adjuntó quoteActivityId. Usa quote_extension_action y vuelve a proponer.',
           );
         }
+        if (toolMeta.cost !== 'metered' && quoteActivityId) {
+          throw new Error('La operación no tiene costo; no debe adjuntar una cotización.');
+        }
+        const activeMission =
+          toolMeta.cost === 'metered'
+            ? await getActiveAgentMission(context.sessionId).catch(() => null)
+            : null;
         const queued = await enqueueExtensionInvocation({
           sessionId: context.sessionId,
           agentKey: context.agentKey ?? 'agent',
@@ -1783,6 +1898,8 @@ export async function executeConfirmedAgentTool(
           actorAddress: context.actorAddress,
           harnessType: context.harnessType ?? undefined,
           approvalProposalId: context.proposalId,
+          ...(quoteActivityId ? { quoteActivityId } : {}),
+          ...(activeMission ? { missionId: activeMission._id } : {}),
         });
         return {
           tool: call.tool,

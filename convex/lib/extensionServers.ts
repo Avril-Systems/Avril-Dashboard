@@ -46,7 +46,7 @@ export const STDIO_SERVERS: Record<string, StdioServerDefinition> = {
     environment: 'test',
     provider: 'fixture',
     script: 'script/fixtures/echo-mcp-server.mjs',
-    callTimeoutMs: 10_000,
+    callTimeoutMs: 1_500,
     maxResponseBytes: 1_000_000,
   },
 };

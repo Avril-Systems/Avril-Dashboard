@@ -29,6 +29,46 @@ const TOOLS = [
     description: 'Devuelve un resultado [MOCK] (prueba de guardia anti-mock).',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'quote_cost',
+    description: 'Cotiza una operación con costo (G4).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['units'],
+      properties: { units: { type: 'integer', minimum: 1, maximum: 10 } },
+    },
+  },
+  {
+    name: 'write_cost',
+    description: 'Escritura con costo real reportado (G4).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['units'],
+      properties: { units: { type: 'integer', minimum: 1, maximum: 10 } },
+    },
+  },
+  {
+    name: 'write_fail',
+    description: 'Escritura que falla antes de cualquier efecto (G4).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['units'],
+      properties: { units: { type: 'integer', minimum: 1, maximum: 10 } },
+    },
+  },
+  {
+    name: 'write_slow',
+    description: 'Escritura que excede el timeout del worker (resultado incierto).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['units'],
+      properties: { units: { type: 'integer', minimum: 1, maximum: 10 } },
+    },
+  },
 ];
 
 function reply(id, result) {
@@ -86,6 +126,62 @@ rl.on('line', async (line) => {
     if (name === 'slow') {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
       reply(id, { content: [{ type: 'text', text: JSON.stringify({ ok: true, slow: true }) }] });
+      return;
+    }
+    if (name === 'quote_cost') {
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              cost_quote: {
+                amountUsd: 0.02,
+                currency: 'USD',
+                expiresAt: Date.now() + 10 * 60_000,
+                quoteId: `fixture-quote-${Date.now()}`,
+              },
+            }),
+          },
+        ],
+      });
+      return;
+    }
+    if (name === 'write_cost') {
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              ok: true,
+              units: args.units,
+              cost_actual: { amountUsd: 0.01, currency: 'USD' },
+            }),
+          },
+        ],
+      });
+      return;
+    }
+    if (name === 'write_fail') {
+      reply(id, {
+        isError: true,
+        content: [{ type: 'text', text: JSON.stringify({ error_code: 'FIXTURE_FAILED' }) }],
+      });
+      return;
+    }
+    if (name === 'write_slow') {
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              ok: true,
+              units: args.units,
+              cost_actual: { amountUsd: 0.01, currency: 'USD' },
+            }),
+          },
+        ],
+      });
       return;
     }
     if (name === 'mock') {

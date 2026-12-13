@@ -51,6 +51,18 @@ export function sanitizeToolError(raw: unknown): string {
   if (/approval_(scope_mismatch|rejected|not_executing)/i.test(text)) {
     return 'La aprobación no corresponde a esta operación o ya no está vigente.';
   }
+  if (/quote_required/i.test(text)) {
+    return 'La operación tiene costo: obtén una cotización antes de proponerla.';
+  }
+  if (/quote_(expired|not_ready|not_found|invalid)/i.test(text)) {
+    return 'La cotización no está vigente. Vuelve a cotizar la operación.';
+  }
+  if (/quote_(operation|args|tool|scope)_mismatch/i.test(text)) {
+    return 'La cotización no corresponde a esta operación. Vuelve a cotizarla con los mismos argumentos.';
+  }
+  if (/(global_)?budget_exceeded|budget_cap_not_configured/i.test(text)) {
+    return 'La operación excede el presupuesto diario disponible o no hay tope configurado.';
+  }
   if (/cost_reservation_not_implemented/i.test(text)) {
     return 'La operación tiene costo externo y la reserva de presupuesto aún no está habilitada.';
   }

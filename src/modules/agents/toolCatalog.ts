@@ -30,6 +30,7 @@ export type AgentToolName =
   | 'list_integrations'
   | 'list_extension_tools'
   | 'invoke_extension'
+  | 'quote_extension_action'
   | 'propose_extension_action'
   | 'get_company_blueprint'
   | 'save_company_blueprint'
@@ -222,6 +223,17 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     ],
   },
   {
+    name: 'quote_extension_action',
+    kind: 'read',
+    description:
+      'Obtiene una cotización para una tool de capacidad con costo (cost=metered). Invoca la tool de cotización declarada y devuelve un quoteActivityId que debes adjuntar a propose_extension_action. No autoriza ni ejecuta la escritura.',
+    args: [
+      { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
+      { name: 'toolId', type: 'string', required: true, description: 'Tool metered que se piensa ejecutar.' },
+      { name: 'args', type: 'object', description: 'Args de la operación que se cotiza (sin secretos).' },
+    ],
+  },
+  {
     name: 'propose_extension_action',
     kind: 'write',
     description:
@@ -230,6 +242,11 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
       { name: 'toolId', type: 'string', required: true, description: 'Nombre exacto de la tool write permitida.' },
       { name: 'args', type: 'object', description: 'Argumentos de la tool (sin secretos); se congelan en la aprobación.' },
+      {
+        name: 'quoteActivityId',
+        type: 'string',
+        description: 'activityId de la cotización obtenida con quote_extension_action. Obligatorio si la tool tiene costo.',
+      },
     ],
   },
   {
@@ -807,6 +824,7 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'list_integrations',
   'list_extension_tools',
   'invoke_extension',
+  'quote_extension_action',
   'propose_extension_action',
   'get_company_blueprint',
   'get_harness_contract',

@@ -19,8 +19,17 @@ import { isGatewayActorId, isGatewayEndpoint, isGatewayProviderId } from './lib/
 import { isCredentialRefAllowed } from './lib/extensionCredentials';
 import {
   EXTENSION_WRITE_PROPOSAL_TOOL,
+  canonicalJson,
   validateExtensionApproval,
 } from './lib/extensionApproval';
+import {
+  decideBudgetReservation,
+  extractCostQuote,
+  pickQuoteArgs,
+  quoteArgsCanonical,
+  quoteExpiresAt,
+  utcDay,
+} from './lib/extensionCosts';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
@@ -52,10 +61,22 @@ const extensionToolValidator = v.object({
   requiresHumanApproval: v.boolean(),
   inputSchema: v.optional(v.any()),
   cost: v.optional(v.union(v.literal('none'), v.literal('metered'))),
+  quoteToolId: v.optional(v.string()),
+  quoteArgKeys: v.optional(v.array(v.string())),
 });
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+/** Tope diario en USD: configuración de la capacidad o variable de entorno. */
+function resolveUsdCap(config: unknown, fallback: string | undefined): number | null {
+  const configured =
+    config && typeof config === 'object' && !Array.isArray(config)
+      ? (config as Record<string, unknown>).maxDailyUsd
+      : undefined;
+  const value = Number(configured ?? fallback ?? '');
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /**
@@ -616,6 +637,13 @@ export const enqueueExtensionInvocationServer = mutation({
     args: v.optional(v.any()),
     /** Propuesta confirmada que autoriza esta escritura (G3). */
     approvalProposalId: v.optional(v.id('agentToolProposals')),
+    /** G4 — actividad de cotización completada que autoriza el monto. */
+    quoteActivityId: v.optional(v.string()),
+    /** G4 — metadata de una actividad de cotización (solo server-side). */
+    quoteForToolId: v.optional(v.string()),
+    quoteForArgsCanonical: v.optional(v.string()),
+    /** G4 — misión activa a la que se imputa el costo (opcional). */
+    missionId: v.optional(v.id('agentMissions')),
     harnessType: v.optional(v.string()),
     /** Fuerza una ejecución nueva aunque exista una equivalente pendiente/en ejecución. */
     forceNew: v.optional(v.boolean()),
@@ -632,6 +660,25 @@ export const enqueueExtensionInvocationServer = mutation({
     }
     const organizationId = session.organizationId;
     await requireOrgRole(ctx, organizationId, args.actorAddress, 'operator');
+
+    if (args.missionId) {
+      const mission = await ctx.db.get(args.missionId);
+      if (!mission) {
+        throw new ConvexError({ code: 'mission_not_found', message: 'La misión no existe.' });
+      }
+      if (
+        String(mission.organizationId) !== String(organizationId) ||
+        String(mission.sessionId) !== String(args.sessionId)
+      ) {
+        throw new ConvexError({
+          code: 'mission_scope_mismatch',
+          message: 'La misión pertenece a otra organización o sesión.',
+        });
+      }
+      if (mission.status !== 'active') {
+        throw new ConvexError({ code: 'mission_not_active', message: 'La misión no está activa.' });
+      }
+    }
 
     const extension = await ctx.db.get(args.extensionId);
     if (!extension) {
@@ -687,14 +734,29 @@ export const enqueueExtensionInvocationServer = mutation({
     if (!decision.allowed) {
       throw new ConvexError({ code: 'extension_denied', message: `Invocación no autorizada: ${decision.code}.` });
     }
-    // G4 pendiente: una tool con costo no se ejecuta ni con aprobación.
-    if (decision.tool?.cost === 'metered') {
-      throw new ConvexError({
-        code: 'cost_reservation_not_implemented',
-        message: 'La operación tiene costo externo; la reserva de presupuesto (G4) aún no está implementada.',
-      });
-    }
 
+    // Metadata de cotización: solo una tool read puede declarar para qué
+    // operación metered cotiza, y el target debe ser metered de esta capacidad.
+    if (args.quoteForToolId || args.quoteForArgsCanonical) {
+      if (decision.tool?.permission !== 'read') {
+        throw new ConvexError({
+          code: 'quote_metadata_not_allowed',
+          message: 'Solo una tool de lectura puede emitir una cotización.',
+        });
+      }
+      const quotedTarget = extension.tools.find((tool) => tool.name === args.quoteForToolId);
+      if (
+        !quotedTarget ||
+        quotedTarget.cost !== 'metered' ||
+        quotedTarget.quoteToolId !== args.toolId ||
+        !args.quoteForArgsCanonical
+      ) {
+        throw new ConvexError({
+          code: 'quote_metadata_invalid',
+          message: 'La cotización no corresponde a una operación metered de esta capacidad.',
+        });
+      }
+    }
     let approvedProposalId: typeof args.approvalProposalId | null = null;
     if (decision.requiresProposal) {
       if (!args.approvalProposalId) {
@@ -754,6 +816,9 @@ export const enqueueExtensionInvocationServer = mutation({
         ? { nonRetryable: true, effect: 'external_write', approvalTool: EXTENSION_WRITE_PROPOSAL_TOOL }
         : {}),
       ...(args.approvalProposalId ? { approvalProposalId: String(args.approvalProposalId) } : {}),
+      ...(args.quoteActivityId ? { quoteActivityId: String(args.quoteActivityId) } : {}),
+      ...(args.quoteForToolId ? { quoteForToolId: String(args.quoteForToolId) } : {}),
+      ...(args.quoteForArgsCanonical ? { quoteForArgsCanonical: String(args.quoteForArgsCanonical) } : {}),
     };
     const inputJson = JSON.stringify(input);
     if (inputJson.length > 32_000) {
@@ -829,6 +894,148 @@ export const enqueueExtensionInvocationServer = mutation({
       }
     }
 
+    // G4 — cotización verificada + reserva atómica contra el ledger diario.
+    // La cotización es una actividad completada de la MISMA capacidad; su input
+    // (server-side) vincula operación y args, así que el modelo no puede forjarla.
+    let costReservation: {
+      amountUsd: number;
+      provider: string;
+      service: string;
+      day: string;
+      quoteActivityId: string;
+    } | null = null;
+    if (decision.tool?.cost === 'metered') {
+      const quoteActivityId = typeof args.quoteActivityId === 'string' ? args.quoteActivityId.trim() : '';
+      if (!quoteActivityId) {
+        throw new ConvexError({
+          code: 'quote_required',
+          message: 'La operación tiene costo: primero obtén una cotización y adjunta su activityId.',
+        });
+      }
+      const quoteRow = await ctx.db
+        .query('harnessActivities')
+        .withIndex('by_tenant_activity', (q) =>
+          q.eq('tenantId', args.tenantId).eq('activityId', quoteActivityId),
+        )
+        .first();
+      if (!quoteRow || quoteRow.activity !== 'extension_invoke') {
+        throw new ConvexError({ code: 'quote_not_found', message: 'La cotización no existe.' });
+      }
+      if (quoteRow.status !== 'completed') {
+        throw new ConvexError({ code: 'quote_not_ready', message: 'La cotización aún no está completada.' });
+      }
+      const quoteInput = (quoteRow.input ?? {}) as Record<string, unknown>;
+      if (
+        String(quoteInput.organizationId ?? '') !== String(organizationId) ||
+        String(quoteInput.sessionId ?? '') !== String(args.sessionId) ||
+        String(quoteInput.agentKey ?? '') !== args.agentKey
+      ) {
+        throw new ConvexError({
+          code: 'quote_scope_mismatch',
+          message: 'La cotización pertenece a otra organización, sesión o agente.',
+        });
+      }
+      if (
+        String(quoteInput.extensionId ?? '') !== String(args.extensionId) ||
+        String(quoteInput.toolId ?? '') !== String(decision.tool.quoteToolId)
+      ) {
+        throw new ConvexError({ code: 'quote_tool_mismatch', message: 'La cotización es de otra herramienta.' });
+      }
+      if (
+        String(quoteInput.quoteForToolId ?? '') !== args.toolId ||
+        String(quoteInput.quoteForArgsCanonical ?? '') !== quoteArgsCanonical(args.args ?? {})
+      ) {
+        throw new ConvexError({
+          code: 'quote_operation_mismatch',
+          message: 'La cotización fue emitida para otra operación o argumentos.',
+        });
+      }
+      const expectedQuoteArgs = pickQuoteArgs(args.args ?? {}, decision.tool.quoteArgKeys);
+      if (canonicalJson(quoteInput.args ?? {}) !== canonicalJson(expectedQuoteArgs)) {
+        throw new ConvexError({
+          code: 'quote_args_mismatch',
+          message: 'Los argumentos cotizados no coinciden con la operación.',
+        });
+      }
+      const quote = extractCostQuote(quoteRow.result);
+      if (!quote) {
+        throw new ConvexError({
+          code: 'quote_invalid',
+          message: 'La cotización no expone cost_quote con un monto USD válido.',
+        });
+      }
+      if (quoteExpiresAt(quote, quoteRow.finishedAt) <= now) {
+        throw new ConvexError({ code: 'quote_expired', message: 'La cotización expiró.' });
+      }
+
+      const provider = String(extension.authProvider ?? extension.key).slice(0, 64);
+      const service = extension.key;
+      const day = utcDay(now);
+      const usage = await ctx.db
+        .query('integrationUsage')
+        .withIndex('by_org_provider_service_day', (q) =>
+          q
+            .eq('organizationId', organizationId)
+            .eq('provider', provider)
+            .eq('service', service)
+            .eq('day', day),
+        )
+        .first();
+      const cap = resolveUsdCap(extension.config, process.env.EXTENSION_DAILY_USD_CAP);
+      const budget = decideBudgetReservation({
+        capUsd: cap,
+        reservedUsd: usage?.reservedCostUsd ?? 0,
+        settledUsd: usage?.settledCostUsd ?? 0,
+        amountUsd: quote.amountUsd,
+      });
+      if (!budget.ok) {
+        throw new ConvexError({ code: budget.code, message: budget.message });
+      }
+      const globalCap = resolveUsdCap(null, process.env.EXTENSION_GLOBAL_DAILY_USD_CAP);
+      if (globalCap !== null) {
+        const rows = await ctx.db
+          .query('integrationUsage')
+          .withIndex('by_provider_day', (q) => q.eq('provider', provider).eq('day', day))
+          .collect();
+        const used = rows.reduce(
+          (sum, row) => sum + (row.reservedCostUsd ?? 0) + (row.settledCostUsd ?? 0),
+          0,
+        );
+        if (used + quote.amountUsd > globalCap + 1e-9) {
+          throw new ConvexError({
+            code: 'global_budget_exceeded',
+            message: 'La operación excede el presupuesto diario global del proveedor.',
+          });
+        }
+      }
+      const timestamp = new Date(now).toISOString();
+      if (usage) {
+        await ctx.db.patch(usage._id, {
+          reservedCostUsd: (usage.reservedCostUsd ?? 0) + quote.amountUsd,
+          updatedAt: timestamp,
+        });
+      } else {
+        await ctx.db.insert('integrationUsage', {
+          organizationId,
+          provider,
+          service,
+          day,
+          count: 0,
+          reservedCostUsd: quote.amountUsd,
+          settledCostUsd: 0,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+      }
+      costReservation = {
+        amountUsd: quote.amountUsd,
+        provider,
+        service,
+        day,
+        quoteActivityId,
+      };
+    }
+
     const storedKey = idempotencyKey;
     const suffix = Math.random().toString(36).slice(2, 8);
     const activityId = `act_${now.toString(36)}_${suffix}`;
@@ -852,6 +1059,18 @@ export const enqueueExtensionInvocationServer = mutation({
       createdBy: args.actorAddress.toLowerCase().slice(0, 80),
       createdAt: nowIso,
       updatedAt: nowIso,
+      ...(args.missionId ? { missionId: args.missionId } : {}),
+      ...(costReservation
+        ? {
+            budgetEstimatedUsd: costReservation.amountUsd,
+            budgetReservedUsd: costReservation.amountUsd,
+            budgetSettlementState: 'reserved' as const,
+            budgetQuoteActivityId: costReservation.quoteActivityId,
+            budgetDay: costReservation.day,
+            budgetProvider: costReservation.provider,
+            budgetService: costReservation.service,
+          }
+        : {}),
     });
 
     if (approvedProposalId) {
@@ -1058,6 +1277,42 @@ export const listAgentCapabilitiesServer = query({
         updatedAt: assignment?.updatedAt ?? extension.updatedAt,
       };
     });
+  },
+});
+
+/**
+ * Lectura server-only del ledger diario de una capacidad con costo (G4).
+ * No devuelve datos de otras organizaciones.
+ */
+export const getExtensionUsageServer = query({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+    service: v.string(),
+    day: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const row = await ctx.db
+      .query('integrationUsage')
+      .withIndex('by_org_provider_service_day', (q) =>
+        q
+          .eq('organizationId', args.organizationId)
+          .eq('provider', args.provider)
+          .eq('service', args.service)
+          .eq('day', args.day),
+      )
+      .first();
+    if (!row) return null;
+    return {
+      provider: row.provider,
+      service: row.service,
+      day: row.day,
+      count: row.count,
+      reservedCostUsd: row.reservedCostUsd ?? 0,
+      settledCostUsd: row.settledCostUsd ?? 0,
+    };
   },
 });
 

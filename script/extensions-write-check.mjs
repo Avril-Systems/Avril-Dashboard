@@ -87,7 +87,15 @@ const extension = await client.mutation(anyApi.extensions.upsertExtensionServer,
   endpointUrl: 'https://api.you.com/mcp/free',
   tools: [
     { name: 'you-search', permission: 'write', requiresHumanApproval: true },
-    { name: 'you-extract', permission: 'write', requiresHumanApproval: true, cost: 'metered' },
+    { name: 'you-extract', permission: 'read', requiresHumanApproval: false },
+    {
+      name: 'you-expand',
+      permission: 'write',
+      requiresHumanApproval: true,
+      cost: 'metered',
+      quoteToolId: 'you-extract',
+      quoteArgKeys: ['url'],
+    },
   ],
   enabled: true,
   actor: 'e2e-g3',
@@ -102,7 +110,7 @@ await client.mutation(anyApi.extensions.assignExtensionToAgentServer, {
   agentKey: AGENT,
   extensionId: extension.extensionId,
   enabled: true,
-  allowedTools: ['you-search', 'you-extract'],
+  allowedTools: ['you-search', 'you-extract', 'you-expand'],
   actor: 'e2e-g3',
 });
 ok('asignación al agente');
@@ -202,9 +210,9 @@ await expectRejected(
 );
 
 // 6. Tool con costo: bloqueada hasta G4 incluso con aprobación.
-const meteredProposal = await proposeAndClaim('you-extract', { url: 'https://example.com' });
+const meteredProposal = await proposeAndClaim('you-expand', { url: 'https://example.com' });
 await expectRejected(
-  'tool con costo bloqueada hasta G4',
+  'tool con costo exige cotización',
   client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
     serverSecret: SECRET,
     actorAddress: ADMIN,
@@ -214,11 +222,11 @@ await expectRejected(
     sessionId: SESSION,
     agentKey: AGENT,
     extensionId: extension.extensionId,
-    toolId: 'you-extract',
+    toolId: 'you-expand',
     args: { url: 'https://example.com' },
     approvalProposalId: meteredProposal,
   }),
-  'cost_reservation_not_implemented',
+  'quote_required',
 );
 
 // 7. Lectura no consume aprobaciones.

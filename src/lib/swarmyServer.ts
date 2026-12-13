@@ -274,6 +274,8 @@ export type SessionExtensionTool = {
   requiresHumanApproval: boolean;
   inputSchema?: unknown;
   cost?: 'none' | 'metered';
+  quoteToolId?: string;
+  quoteArgKeys?: string[];
 };
 
 export type SessionExtensionRow = {
@@ -321,6 +323,9 @@ export async function enqueueExtensionInvocation(input: {
   harnessType?: string;
   forceNew?: boolean;
   approvalProposalId?: string;
+  quoteActivityId?: string;
+  quoteForToolId?: string;
+  quoteForArgsCanonical?: string;
 }): Promise<{ activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean }> {
   const c = getSwarmyConfig();
   const client = new ConvexHttpClient(c.url);
@@ -338,6 +343,9 @@ export async function enqueueExtensionInvocation(input: {
     harnessType: input.harnessType,
     ...(input.forceNew ? { forceNew: true } : {}),
     ...(input.approvalProposalId ? { approvalProposalId: input.approvalProposalId } : {}),
+    ...(input.quoteActivityId ? { quoteActivityId: input.quoteActivityId } : {}),
+    ...(input.quoteForToolId ? { quoteForToolId: input.quoteForToolId } : {}),
+    ...(input.quoteForArgsCanonical ? { quoteForArgsCanonical: input.quoteForArgsCanonical } : {}),
   })) as { activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean };
 }
 
@@ -437,6 +445,9 @@ export async function upsertExtension(input: {
     permission: 'read' | 'write';
     requiresHumanApproval: boolean;
     inputSchema?: unknown;
+    cost?: 'none' | 'metered';
+    quoteToolId?: string;
+    quoteArgKeys?: string[];
   }>;
   defaultCredentialRef?: string;
   enabled: boolean;

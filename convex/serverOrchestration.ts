@@ -5,6 +5,7 @@ import { deriveCompanyDisplayName, isPlaceholderChatTitle } from './lib/companyD
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import { activityMatchesScope, orderAndLimitActivities } from './lib/activityScope';
 import { missionOperationIssue } from './lib/missionBudget';
+import { extractActualCost, extractCommercialPrice } from './lib/extensionCosts';
 import {
   HARNESS_TYPES,
   getActivityDef,
@@ -904,6 +905,16 @@ function publicActivity(
     sessionId?: string;
     missionId?: string;
     budgetReservedTokens?: number;
+    budgetEstimatedUsd?: number;
+    budgetReservedUsd?: number;
+    budgetSettledUsd?: number;
+    budgetCommercialUsd?: number;
+    budgetCostSource?: string;
+    budgetSettlementState?: string;
+    budgetQuoteActivityId?: string;
+    budgetDay?: string;
+    budgetProvider?: string;
+    budgetService?: string;
   },
   includeResult: boolean
 ) {
@@ -922,6 +933,16 @@ function publicActivity(
     ...(row.sessionId ? { sessionId: row.sessionId } : {}),
     ...(row.missionId ? { missionId: row.missionId } : {}),
     ...(row.budgetReservedTokens !== undefined ? { budgetReservedTokens: row.budgetReservedTokens } : {}),
+    ...(row.budgetEstimatedUsd !== undefined ? { budgetEstimatedUsd: row.budgetEstimatedUsd } : {}),
+    ...(row.budgetReservedUsd !== undefined ? { budgetReservedUsd: row.budgetReservedUsd } : {}),
+    ...(row.budgetSettledUsd !== undefined ? { budgetSettledUsd: row.budgetSettledUsd } : {}),
+    ...(row.budgetCommercialUsd !== undefined ? { budgetCommercialUsd: row.budgetCommercialUsd } : {}),
+    ...(row.budgetCostSource !== undefined ? { budgetCostSource: row.budgetCostSource } : {}),
+    ...(row.budgetSettlementState !== undefined ? { budgetSettlementState: row.budgetSettlementState } : {}),
+    ...(row.budgetQuoteActivityId !== undefined ? { budgetQuoteActivityId: row.budgetQuoteActivityId } : {}),
+    ...(row.budgetDay !== undefined ? { budgetDay: row.budgetDay } : {}),
+    ...(row.budgetProvider !== undefined ? { budgetProvider: row.budgetProvider } : {}),
+    ...(row.budgetService !== undefined ? { budgetService: row.budgetService } : {}),
     status: row.status,
     summary: resultSummaryOf(result),
     ...(includeResult
@@ -1235,6 +1256,122 @@ export const claimNextHarnessActivity = mutation({
 });
 
 /** Cierra una actividad reclamada. `blocked` se usa cuando falta un recurso/adaptador, nunca como éxito. */
+/**
+ * G4 — ciclo de vida de la reserva de costo de una actividad externa.
+ *
+ * - completed: liquida el costo real del proveedor o, si no lo reporta, el
+ *   cotizado (conservador) y libera el excedente.
+ * - failed: no hubo efecto externo conocido; libera la reserva.
+ * - blocked: resultado incierto; conserva la reserva y la marca `uncertain`.
+ *
+ * Idempotente por `budgetSettlementState`: una segunda finalización no vuelve a
+ * mover el ledger ni a escribir el uso de misión.
+ */
+async function settleExtensionCost(
+  ctx: any,
+  row: any,
+  status: 'completed' | 'failed' | 'blocked',
+  result: unknown,
+  now: number,
+): Promise<void> {
+  const reserved = Number(row.budgetReservedUsd ?? 0);
+  if (!Number.isFinite(reserved) || reserved <= 0) return;
+  if (row.budgetSettlementState !== 'reserved') return;
+
+  const timestamp = new Date(now).toISOString();
+  if (status === 'blocked') {
+    await ctx.db.patch(row._id, { budgetSettlementState: 'uncertain', updatedAt: timestamp });
+    return;
+  }
+
+  const organizationId = row.organizationId;
+  const provider = String(row.budgetProvider ?? '');
+  const service = String(row.budgetService ?? '');
+  const day = String(row.budgetDay ?? '');
+  const usage =
+    organizationId && provider && service && day
+      ? await ctx.db
+          .query('integrationUsage')
+          .withIndex('by_org_provider_service_day', (q: any) =>
+            q
+              .eq('organizationId', organizationId)
+              .eq('provider', provider)
+              .eq('service', service)
+              .eq('day', day),
+          )
+          .first()
+      : null;
+
+  if (status === 'failed') {
+    if (usage) {
+      await ctx.db.patch(usage._id, {
+        reservedCostUsd: Math.max(0, (usage.reservedCostUsd ?? 0) - reserved),
+        updatedAt: timestamp,
+      });
+    }
+    await ctx.db.patch(row._id, {
+      budgetSettlementState: 'released',
+      budgetSettledUsd: 0,
+      updatedAt: timestamp,
+    });
+    return;
+  }
+
+  const actual = extractActualCost(result);
+  const settled = actual ?? Number(row.budgetEstimatedUsd ?? reserved);
+  const commercial = extractCommercialPrice(result);
+  const costSource = actual === null ? ('estimated' as const) : ('provider' as const);
+
+  if (usage) {
+    await ctx.db.patch(usage._id, {
+      reservedCostUsd: Math.max(0, (usage.reservedCostUsd ?? 0) - reserved),
+      settledCostUsd: (usage.settledCostUsd ?? 0) + settled,
+      updatedAt: timestamp,
+    });
+  }
+  await ctx.db.patch(row._id, {
+    budgetSettledUsd: settled,
+    ...(commercial !== null ? { budgetCommercialUsd: commercial } : {}),
+    budgetCostSource: costSource,
+    budgetSettlementState: 'settled',
+    updatedAt: timestamp,
+  });
+
+  // Reutiliza el ledger de Agent Missions cuando la operación está dentro de
+  // una misión. No crea tablas ni presupuestos nuevos: es una fila de uso.
+  if (row.missionId && organizationId && row.sessionId) {
+    const turnId = `activity:${row.activityId}`;
+    const existing = await ctx.db
+      .query('agentMissionUsage')
+      .withIndex('by_mission_turn', (q: any) =>
+        q.eq('missionId', row.missionId).eq('turnId', turnId),
+      )
+      .first();
+    if (!existing) {
+      await ctx.db.insert('agentMissionUsage', {
+        missionId: row.missionId,
+        organizationId,
+        sessionId: row.sessionId,
+        turnId,
+        agentKey: row.agentKey ?? row.harnessType,
+        kind: 'extension_cost',
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: settled,
+        estimatedCostUsd: Number(row.budgetEstimatedUsd ?? reserved),
+        ...(actual !== null ? { actualCostUsd: actual } : {}),
+        ...(commercial !== null ? { commercialPriceUsd: commercial } : {}),
+        ...(row.input && typeof row.input === 'object' && row.input.extensionId
+          ? { extensionId: String(row.input.extensionId) }
+          : {}),
+        activityId: row.activityId,
+        costSource,
+        createdAt: timestamp,
+      });
+    }
+  }
+}
+
 export const completeHarnessActivity = mutation({
   args: {
     serverSecret: v.string(),
@@ -1289,6 +1426,8 @@ export const completeHarnessActivity = mutation({
       claimedBy: undefined,
       leaseExpiresAt: undefined,
     });
+
+    await settleExtensionCost(ctx, row, args.status, args.result, now);
 
     const eventType =
       args.status === "completed" ? "activity.completed" : args.status === "blocked" ? "activity.blocked" : "activity.failed";

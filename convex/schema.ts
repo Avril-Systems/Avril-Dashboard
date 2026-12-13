@@ -732,6 +732,18 @@ export default defineSchema({
     inputTokens: v.number(),
     outputTokens: v.number(),
     costUsd: v.number(),
+    /** G4 — costo cotizado de una operación externa. */
+    estimatedCostUsd: v.optional(v.number()),
+    /** G4 — costo real reportado por el proveedor (null si no lo reporta). */
+    actualCostUsd: v.optional(v.number()),
+    /** G4 — precio comercial al usuario (futuro; hoy nulo). */
+    commercialPriceUsd: v.optional(v.number()),
+    /** G4 — capacidad que originó el costo. */
+    extensionId: v.optional(v.string()),
+    /** G4 — actividad de la operación costosa. */
+    activityId: v.optional(v.string()),
+    /** G4 — origen del costo liquidado. */
+    costSource: v.optional(v.union(v.literal('provider'), v.literal('estimated'))),
     /** S4 — reserva viva de un turno de chat aún no liquidado. */
     reservedTokens: v.optional(v.number()),
     status: v.optional(
@@ -1111,6 +1123,30 @@ export default defineSchema({
     missionId: v.optional(v.id('agentMissions')),
     /** Reserva de presupuesto viva mientras la actividad usa inferencia (O1). */
     budgetReservedTokens: v.optional(v.number()),
+    /** G4 — costo cotizado antes de autorizar una operación externa con costo. */
+    budgetEstimatedUsd: v.optional(v.number()),
+    /** G4 — reserva viva; nunca se libera si el resultado externo es incierto. */
+    budgetReservedUsd: v.optional(v.number()),
+    /** G4 — costo liquidado (real del proveedor o estimado si no lo reporta). */
+    budgetSettledUsd: v.optional(v.number()),
+    /** G4 — precio comercial al usuario (futuro; hoy queda nulo). */
+    budgetCommercialUsd: v.optional(v.number()),
+    /** G4 — origen del costo liquidado. */
+    budgetCostSource: v.optional(v.union(v.literal('provider'), v.literal('estimated'))),
+    /** G4 — estado del ciclo de la reserva. */
+    budgetSettlementState: v.optional(
+      v.union(
+        v.literal('reserved'),
+        v.literal('settled'),
+        v.literal('released'),
+        v.literal('uncertain'),
+      ),
+    ),
+    /** G4 — actividad de cotización que autorizó esta operación. */
+    budgetQuoteActivityId: v.optional(v.string()),
+    budgetDay: v.optional(v.string()),
+    budgetProvider: v.optional(v.string()),
+    budgetService: v.optional(v.string()),
   })
     .index("by_tenant_activity", ["tenantId", "activityId"])
     .index("by_activity", ["activityId"])
@@ -1156,6 +1192,10 @@ export default defineSchema({
          * presupuesto) estas tools permanecen bloqueadas.
          */
         cost: v.optional(v.union(v.literal("none"), v.literal("metered"))),
+        /** Tool read de la misma capacidad que emite `cost_quote` para esta tool. */
+        quoteToolId: v.optional(v.string()),
+        /** Subconjunto de args que se envían a la tool de cotización. */
+        quoteArgKeys: v.optional(v.array(v.string())),
       })
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
@@ -1419,9 +1459,16 @@ export default defineSchema({
     /** Día UTC en formato YYYY-MM-DD. */
     day: v.string(),
     count: v.number(),
+    /** G4 — USD reservados por operaciones con costo aún no liquidadas. */
+    reservedCostUsd: v.optional(v.number()),
+    /** G4 — USD liquidados (costo real o estimado conservador). */
+    settledCostUsd: v.optional(v.number()),
     createdAt: v.string(),
     updatedAt: v.string(),
-  }).index('by_org_provider_service_day', ['organizationId', 'provider', 'service', 'day']),
+  })
+    .index('by_org_provider_service_day', ['organizationId', 'provider', 'service', 'day'])
+    .index('by_org_provider_day', ['organizationId', 'provider', 'day'])
+    .index('by_provider_day', ['provider', 'day']),
 
   /**
    * Endpoint y actor autorizados por organización para un gateway gestionado.
