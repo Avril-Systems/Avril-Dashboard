@@ -1144,10 +1144,12 @@ export default defineSchema({
     ),
     /** Nombre de variable de entorno a resolver en servidor. Nunca el valor. */
     defaultCredentialRef: v.optional(v.string()),
-    /** Modo de autenticación saliente. `oauth` usa una conexión por organización. */
-    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('oauth'))),
-    /** Proveedor OAuth de la conexión (p. ej. 'digitalocean'). Solo con authMode=oauth. */
+    /** Modo de autenticación saliente: OAuth por organización o gateway gestionado. */
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('oauth'), v.literal('gateway'))),
+    /** Proveedor OAuth o de gateway (p. ej. 'google', 'digitalocean'). */
     authProvider: v.optional(v.string()),
+    /** Actor del endpoint de gateway; se deriva de la organización. */
+    authActorId: v.optional(v.string()),
     authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     createdBy: v.string(),
@@ -1404,4 +1406,21 @@ export default defineSchema({
     createdAt: v.string(),
     updatedAt: v.string(),
   }).index('by_org_provider_service_day', ['organizationId', 'provider', 'service', 'day']),
+
+  /**
+   * Endpoint y actor autorizados por organización para un gateway gestionado.
+   * El servidor los fija; ni el cliente ni el modelo eligen endpoint/actor.
+   */
+  gatewayTargets: defineTable({
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+    endpointUrl: v.string(),
+    actorId: v.string(),
+    enabled: v.boolean(),
+    createdBy: v.string(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_org_provider', ['organizationId', 'provider'])
+    .index('by_org', ['organizationId']),
 });

@@ -410,8 +410,9 @@ export async function upsertExtension(input: {
   name: string;
   type: 'mcp' | 'api' | 'tool' | 'skill';
   endpointUrl?: string;
-  authMode?: 'none' | 'api_key' | 'oauth';
+  authMode?: 'none' | 'api_key' | 'oauth' | 'gateway';
   authProvider?: string;
+  authActorId?: string;
   authHeaderName?: string;
   config?: unknown;
   tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
@@ -430,7 +431,10 @@ export async function upsertExtension(input: {
     type: input.type,
     ...(input.endpointUrl ? { endpointUrl: input.endpointUrl } : {}),
     ...(input.authMode ? { authMode: input.authMode } : {}),
-    ...(input.authMode === 'oauth' && input.authProvider ? { authProvider: input.authProvider } : {}),
+    ...((input.authMode === 'oauth' || input.authMode === 'gateway') && input.authProvider
+      ? { authProvider: input.authProvider }
+      : {}),
+    ...(input.authMode === 'gateway' && input.authActorId ? { authActorId: input.authActorId } : {}),
     ...(input.authHeaderName ? { authHeaderName: input.authHeaderName } : {}),
     ...(input.config !== undefined ? { config: input.config } : {}),
     tools: input.tools,
@@ -438,6 +442,39 @@ export async function upsertExtension(input: {
     enabled: input.enabled,
     actor: input.actorAddress.toLowerCase(),
   })) as { extensionId: string; created: boolean };
+}
+
+/** Falla si el actor no es admin de la organización (antes de operaciones con red). */
+export async function assertExtensionAdmin(organizationId: string, actorAddress: string): Promise<void> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  await client.query(anyApi.extensions.assertExtensionAdminServer, {
+    serverSecret: c.serverSecret,
+    organizationId,
+    actorAddress,
+  });
+}
+
+/** Fija el endpoint/actor autorizados por organización para un gateway. */
+export async function upsertGatewayTarget(input: {
+  organizationId: string;
+  provider: string;
+  endpointUrl: string;
+  actorId: string;
+  enabled: boolean;
+  actorAddress: string;
+}): Promise<{ targetId: string; created: boolean }> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.mutation(anyApi.extensions.upsertGatewayTargetServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    organizationId: input.organizationId,
+    provider: input.provider,
+    endpointUrl: input.endpointUrl,
+    actorId: input.actorId,
+    enabled: input.enabled,
+  })) as { targetId: string; created: boolean };
 }
 
 export async function assignExtensionToAgent(input: {

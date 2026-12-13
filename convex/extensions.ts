@@ -15,6 +15,7 @@ import { requireOrgRole } from './lib/extensionAccess';
 import { resolveExtensionExecutionLane, resolveExtensionHarnessType } from './lib/extensionAttribution';
 import { buildExtensionIdempotencyKey } from './lib/activityIdempotency';
 import { consumeIntegrationQuota, resolveDailyQuota } from './lib/integrationQuota';
+import { isGatewayActorId, isGatewayEndpoint, isGatewayProviderId } from './lib/gatewayProviders';
 import {
   decideExtensionInvocation,
   isSafeCredentialRef,
@@ -66,8 +67,9 @@ export const upsertExtensionServer = mutation({
     config: v.optional(v.any()),
     tools: v.array(extensionToolValidator),
     defaultCredentialRef: v.optional(v.string()),
-    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('oauth'))),
+    authMode: v.optional(v.union(v.literal('none'), v.literal('api_key'), v.literal('oauth'), v.literal('gateway'))),
     authProvider: v.optional(v.string()),
+    authActorId: v.optional(v.string()),
     authHeaderName: v.optional(v.string()),
     enabled: v.boolean(),
     actor: v.string(),
@@ -84,6 +86,7 @@ export const upsertExtensionServer = mutation({
       tools: args.tools,
       authMode: args.authMode,
       authProvider: args.authProvider,
+      authActorId: args.authActorId,
       authHeaderName: args.authHeaderName,
     });
     if (!validation.ok) {
@@ -104,6 +107,19 @@ export const upsertExtensionServer = mutation({
     const endpointUrl = args.endpointUrl ? normalizeEndpoint(args.endpointUrl) ?? undefined : undefined;
     const timestamp = nowIso();
 
+    if (args.authMode === 'gateway') {
+      const target = await ctx.db
+        .query('gatewayTargets')
+        .withIndex('by_org_provider', (q) =>
+          q.eq('organizationId', args.organizationId).eq('provider', args.authProvider ?? ''),
+        )
+        .first();
+      if (!target || !target.enabled) throw new Error('gateway_target_not_configured');
+      if (target.endpointUrl !== endpointUrl || target.actorId !== args.authActorId) {
+        throw new Error('gateway_target_mismatch');
+      }
+    }
+
     const existing = await ctx.db
       .query('extensions')
       .withIndex('by_org_key', (q) => q.eq('organizationId', args.organizationId).eq('key', args.key))
@@ -118,7 +134,8 @@ export const upsertExtensionServer = mutation({
         tools: args.tools,
         defaultCredentialRef: args.defaultCredentialRef,
         authMode: args.authMode ?? 'none',
-        authProvider: args.authMode === 'oauth' ? args.authProvider : undefined,
+        authProvider: args.authMode === 'oauth' || args.authMode === 'gateway' ? args.authProvider : undefined,
+        authActorId: args.authMode === 'gateway' ? args.authActorId : undefined,
         authHeaderName: args.authHeaderName,
         enabled: args.enabled,
         updatedAt: timestamp,
@@ -136,7 +153,8 @@ export const upsertExtensionServer = mutation({
       tools: args.tools,
       defaultCredentialRef: args.defaultCredentialRef,
       authMode: args.authMode ?? 'none',
-      authProvider: args.authMode === 'oauth' ? args.authProvider : undefined,
+      authProvider: args.authMode === 'oauth' || args.authMode === 'gateway' ? args.authProvider : undefined,
+      authActorId: args.authMode === 'gateway' ? args.authActorId : undefined,
       authHeaderName: args.authHeaderName,
       enabled: args.enabled,
       createdBy: args.actor,
@@ -172,11 +190,112 @@ export const listExtensionsServer = query({
       endpointUrl: row.endpointUrl,
       authMode: row.authMode ?? 'none',
       authProvider: row.authProvider ?? null,
+      authActorId: row.authActorId ?? null,
       authHeaderName: row.authHeaderName ?? null,
       tools: row.tools,
       enabled: row.enabled,
       updatedAt: row.updatedAt,
     }));
+  },
+});
+
+/**
+ * Target autorizado por organización para un gateway gestionado.
+ * El endpoint y el actor los fija un admin; el resto del sistema solo puede
+ * usar exactamente esos valores.
+ */
+export const upsertGatewayTargetServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    actorAddress: v.string(),
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+    endpointUrl: v.string(),
+    actorId: v.string(),
+    enabled: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'admin');
+
+    if (!isGatewayProviderId(args.provider)) throw new Error('unsupported_gateway_provider');
+    if (!isGatewayEndpoint(args.provider, args.endpointUrl)) throw new Error('gateway_endpoint_not_allowed');
+    if (!isGatewayActorId(args.actorId)) throw new Error('invalid_gateway_actor');
+
+    const organization = await ctx.db.get(args.organizationId);
+    if (!organization) throw new Error('organization_not_found');
+
+    const endpointUrl = normalizeEndpoint(args.endpointUrl) ?? args.endpointUrl;
+    const timestamp = nowIso();
+    const existing = await ctx.db
+      .query('gatewayTargets')
+      .withIndex('by_org_provider', (q) =>
+        q.eq('organizationId', args.organizationId).eq('provider', args.provider),
+      )
+      .first();
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        endpointUrl,
+        actorId: args.actorId,
+        enabled: args.enabled,
+        updatedAt: timestamp,
+      });
+      return { targetId: existing._id, created: false as const };
+    }
+    const targetId = await ctx.db.insert('gatewayTargets', {
+      organizationId: args.organizationId,
+      provider: args.provider,
+      endpointUrl,
+      actorId: args.actorId,
+      enabled: args.enabled,
+      createdBy: args.actorAddress.toLowerCase(),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    return { targetId, created: true as const };
+  },
+});
+
+/** Target autorizado (server-only). */
+export const getGatewayTargetServer = query({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    provider: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const target = await ctx.db
+      .query('gatewayTargets')
+      .withIndex('by_org_provider', (q) =>
+        q.eq('organizationId', args.organizationId).eq('provider', args.provider),
+      )
+      .first();
+    if (!target) return null;
+    return {
+      targetId: target._id,
+      organizationId: target.organizationId,
+      provider: target.provider,
+      endpointUrl: target.endpointUrl,
+      actorId: target.actorId,
+      enabled: target.enabled,
+      updatedAt: target.updatedAt,
+    };
+  },
+});
+
+/** Comprueba rol admin antes de una operación con red (descubrimiento). */
+export const assertExtensionAdminServer = query({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    actorAddress: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const role = await requireOrgRole(ctx, args.organizationId, args.actorAddress, 'admin');
+    return { ok: true as const, role };
   },
 });
 
@@ -407,6 +526,7 @@ export const authorizeExtensionInvocationServer = query({
         tools: extension.tools,
         authMode: extension.authMode ?? 'none',
         authProvider: extension.authProvider,
+        authActorId: extension.authActorId,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -495,6 +615,7 @@ export const enqueueExtensionInvocationServer = mutation({
         tools: extension.tools,
         authMode: extension.authMode ?? 'none',
         authProvider: extension.authProvider,
+        authActorId: extension.authActorId,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -575,6 +696,23 @@ export const enqueueExtensionInvocationServer = mutation({
       const quota = await consumeIntegrationQuota(ctx, {
         organizationId,
         provider: 'google',
+        service: extension.key,
+        limit,
+      });
+      if (!quota.allowed) {
+        throw new ConvexError({
+          code: 'quota_exceeded',
+          message: `Cuota diaria agotada para ${extension.key}: ${quota.used}/${quota.limit} el ${quota.day} (UTC).`,
+        });
+      }
+    }
+
+    // Cuota del gateway gestionado: se consume antes de encolar, igual que Google.
+    if ((extension.authMode ?? 'none') === 'gateway') {
+      const limit = resolveDailyQuota(extension.config, process.env.DOAG_DAILY_QUOTA);
+      const quota = await consumeIntegrationQuota(ctx, {
+        organizationId,
+        provider: extension.authProvider ?? 'gateway',
         service: extension.key,
         limit,
       });
@@ -694,6 +832,7 @@ export const resolveExtensionInvocationServer = query({
         tools: extension.tools,
         authMode: extension.authMode ?? 'none',
         authProvider: extension.authProvider,
+        authActorId: extension.authActorId,
         enabled: extension.enabled,
       },
       assignment: assignment
@@ -712,6 +851,23 @@ export const resolveExtensionInvocationServer = query({
       return { allowed: false as const, code: decision.code };
     }
 
+    if ((extension.authMode ?? 'none') === 'gateway') {
+      const target = await ctx.db
+        .query('gatewayTargets')
+        .withIndex('by_org_provider', (q) =>
+          q.eq('organizationId', extension.organizationId).eq('provider', extension.authProvider ?? ''),
+        )
+        .first();
+      if (
+        !target ||
+        !target.enabled ||
+        String(target.endpointUrl) !== String(extension.endpointUrl) ||
+        String(target.actorId) !== String(extension.authActorId)
+      ) {
+        return { allowed: false as const, code: 'gateway_target_mismatch' as const };
+      }
+    }
+
     return {
       allowed: true as const,
       code: decision.code,
@@ -726,6 +882,7 @@ export const resolveExtensionInvocationServer = query({
       endpointUrl: extension.endpointUrl ?? null,
       authMode: extension.authMode ?? 'none',
       authProvider: extension.authProvider ?? null,
+      authActorId: extension.authActorId ?? null,
       authHeaderName: extension.authHeaderName ?? null,
       credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
       toolId: args.toolId,

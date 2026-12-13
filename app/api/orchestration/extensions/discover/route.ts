@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import { readSession } from '@/src/lib/sessionAuth';
 import { connectMcp } from '@/src/lib/mcpClient';
-import { upsertExtension } from '@/src/lib/swarmyServer';
+import { assertExtensionAdmin, upsertExtension, upsertGatewayTarget } from '@/src/lib/swarmyServer';
+import { isGatewayProviderId } from '@/convex/lib/gatewayProviders';
+import {
+  GatewayConfigError,
+  GatewayRuntimeError,
+  discoverGatewayTools,
+} from '@/src/lib/gateway/digitalOceanGateway';
 import { isOAuthProviderId } from '@/convex/lib/oauthProviders';
 import { assertOAuthAdmin } from '@/src/lib/oauth/convexStore';
 import { OAuthRuntimeError, discoverProviderServers, discoverProviderTools } from '@/src/lib/oauth/runtime';
@@ -11,8 +17,9 @@ type Body = {
   key?: string;
   name?: string;
   endpointUrl?: string;
-  authMode?: 'none' | 'api_key' | 'oauth';
+  authMode?: 'none' | 'api_key' | 'oauth' | 'gateway';
   authProvider?: string;
+  authActorId?: string;
   authHeaderName?: string;
 };
 
@@ -85,6 +92,15 @@ export async function POST(req: Request) {
       { ok: false, error: { code: 'BAD_REQUEST', message: 'endpointUrl es obligatorio salvo en authMode=oauth.' } },
       { status: 400 },
     );
+  }
+  if (authMode === 'gateway') {
+    return discoverGatewayExtension(body, {
+      key,
+      name,
+      endpointUrl,
+      organizationId: session.organizationId,
+      actorAddress: session.address,
+    });
   }
   if (authMode === 'api_key') {
     return NextResponse.json(
@@ -447,4 +463,148 @@ function publicServerSummary(server: {
     ...(server.missingScopes?.length ? { missingScopes: server.missingScopes } : {}),
     ...(server.error ? { error: server.error } : {}),
   };
+}
+
+/**
+ * Descubrimiento con gateway gestionado por Avril.
+ *
+ * El admin fija el endpoint y el actor de la organización; se persisten como
+ * target autorizado y la extensión solo puede usar exactamente esos valores.
+ * No acepta credenciales del cliente: el token de servicio vive en el servidor.
+ */
+async function discoverGatewayExtension(
+  body: Body,
+  context: { key: string; name: string; endpointUrl: string; organizationId: string; actorAddress: string },
+) {
+  const provider = body.authProvider?.trim() ?? '';
+  const actorId = body.authActorId?.trim() ?? '';
+  if (!isGatewayProviderId(provider)) {
+    return NextResponse.json(
+      { ok: false, error: { code: 'UNSUPPORTED_PROVIDER', message: 'Proveedor de gateway no soportado.' } },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await assertExtensionAdmin(context.organizationId, context.actorAddress);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const forbidden = /forbidden|Rol insuficiente|no pertenece/i.test(message);
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: forbidden ? 'FORBIDDEN' : 'GATEWAY_ADMIN_CHECK_FAILED',
+          message: forbidden ? 'Tu rol no permite descubrir capacidades.' : 'No se pudo validar el rol.',
+        },
+      },
+      { status: forbidden ? 403 : 400 },
+    );
+  }
+
+  try {
+    await upsertGatewayTarget({
+      organizationId: context.organizationId,
+      provider,
+      endpointUrl: context.endpointUrl,
+      actorId,
+      enabled: true,
+      actorAddress: context.actorAddress,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const invalid = /not_allowed|invalid_gateway_actor|unsupported_gateway/i.test(message);
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: invalid ? 'GATEWAY_TARGET_INVALID' : 'GATEWAY_TARGET_FAILED',
+          message: invalid ? 'Endpoint o actor no válidos para el gateway.' : 'No se pudo fijar el target.',
+        },
+      },
+      { status: 400 },
+    );
+  }
+
+  let discovered;
+  try {
+    discovered = await discoverGatewayTools({
+      provider,
+      endpointUrl: context.endpointUrl,
+      actorId,
+      timeoutMs: 15_000,
+    });
+  } catch (error) {
+    if (error instanceof GatewayConfigError) {
+      const status = error.code === 'missing_service_token' ? 503 : 400;
+      return NextResponse.json(
+        { ok: false, error: { code: error.code.toUpperCase(), message: 'Configuración del gateway inválida.' } },
+        { status },
+      );
+    }
+    if (error instanceof GatewayRuntimeError) {
+      return NextResponse.json(
+        { ok: false, error: { code: 'GATEWAY_DISCOVERY_FAILED', message: 'No se pudo descubrir el catálogo.' } },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json(
+      { ok: false, error: { code: 'GATEWAY_DISCOVERY_FAILED', message: 'No se pudo descubrir el catálogo.' } },
+      { status: 502 },
+    );
+  }
+
+  if (!discovered.tools.length) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: 'MCP_NO_READ_ONLY_TOOLS',
+          message: `El gateway expuso ${discovered.total} tools y ninguna es read-only.`,
+        },
+      },
+      { status: 422 },
+    );
+  }
+
+  try {
+    const saved = await upsertExtension({
+      organizationId: context.organizationId,
+      key: context.key,
+      name: context.name,
+      type: 'mcp',
+      endpointUrl: discovered.endpointUrl,
+      authMode: 'gateway',
+      authProvider: provider,
+      authActorId: actorId,
+      tools: discovered.tools,
+      enabled: true,
+      actorAddress: context.actorAddress,
+    });
+    return NextResponse.json({
+      ok: true,
+      extensionId: saved.extensionId,
+      created: saved.created,
+      endpointUrl: discovered.endpointUrl,
+      provider,
+      actorId,
+      tools: discovered.tools,
+      discovered: discovered.total,
+      note: 'Solo se registraron tools read-only del gateway. Asígnalas a un agente con el toggle existente.',
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: 'MCP_REGISTER_FAILED',
+          message: /gateway_target_mismatch/i.test(message)
+            ? 'El endpoint/actor no coincide con el target autorizado.'
+            : 'No se pudo registrar la capacidad.',
+        },
+      },
+      { status: 400 },
+    );
+  }
 }
