@@ -1318,6 +1318,7 @@ export default function OfficeAgentChat({
               onConfirmProposal: (proposalId, overrides) => void confirmProposalById(proposalId, overrides),
               onCancelProposal: (proposalId) => void cancelProposalById(proposalId),
               sessionId,
+              agentKey: activeAgentKey,
               activeAgentKeys: agents.map((agent) => agent.agentKey),
               onTeamActivated: (keys) => {
                 void sendText(buildTeamContinuationMessage(keys));

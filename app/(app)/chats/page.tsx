@@ -282,7 +282,7 @@ export default function ChatsPage() {
     setStreamingText('');
   }
 
-  async function runChatAction(messageId: string, actionId: string, intent: 'connect' | 'request') {
+  async function runChatAction(messageId: string, actionId: string, intent: 'connect' | 'request' | 'enable') {
     if (!selectedChatId) {
       return { ok: false, error: { code: 'CHAT_MISSING', message: 'Selecciona un chat.' } };
     }
@@ -790,6 +790,7 @@ export default function ChatsPage() {
               onConfirmProposal: () => undefined,
               onCancelProposal: () => undefined,
               sessionId: null,
+              agentKey: null,
               activeAgentKeys: [],
               onTeamActivated: () => undefined,
               onAction: (messageId, actionId, intent) => runChatAction(messageId, actionId, intent),

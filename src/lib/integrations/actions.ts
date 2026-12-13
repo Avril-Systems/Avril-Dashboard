@@ -17,6 +17,7 @@ import {
 } from '../../modules/generativeUi/schema.ts';
 import type { OrgRole } from '../sessionAuth.ts';
 import { getIntegrationState } from './status.ts';
+import { getCapabilityAssignmentStatus } from './capabilityAssignment.ts';
 
 export const ACTION_TTL_MS = 15 * 60 * 1000;
 
@@ -31,6 +32,8 @@ export async function enrichActionBlocks(input: {
   organizationId: string;
   actorAddress: string;
   role: OrgRole;
+  sessionId?: string;
+  agentKey?: string;
   continuation?: ActionContinuation;
   now?: number;
 }): Promise<{ blocks: GenUiBlock[]; rejected: number }> {
@@ -59,6 +62,16 @@ export async function enrichActionBlocks(input: {
       continue;
     }
 
+    const capability = await getCapabilityAssignmentStatus({
+      organizationId: input.organizationId,
+      actorAddress: input.actorAddress,
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      ...(input.agentKey ? { agentKey: input.agentKey } : {}),
+      source: state.source,
+      provider: state.provider,
+      role: input.role,
+    }).catch(() => null);
+
     const parsed = actionBlockSchema.safeParse({
       id: block.id,
       ...(block.sources ? { sources: block.sources } : {}),
@@ -73,6 +86,9 @@ export async function enrichActionBlocks(input: {
         canConnect: state.canConnect,
         canRequest: state.canRequest,
         requiresRole: state.requiresRole,
+        assigned: capability?.assigned ?? false,
+        canEnable: capability?.canEnable ?? false,
+        canRequestEnable: capability?.canRequestEnable ?? false,
         actionId: newActionId(),
         expiresAt: now + ACTION_TTL_MS,
         ...(state.reason ? { reason: state.reason } : {}),

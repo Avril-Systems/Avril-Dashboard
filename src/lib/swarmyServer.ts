@@ -445,6 +445,44 @@ export async function upsertExtension(input: {
 }
 
 /** Falla si el actor no es admin de la organización (antes de operaciones con red). */
+/** Extensiones registradas por la organización (sin secretos). */
+export async function listExtensions(
+  organizationId: string,
+  actorAddress: string,
+): Promise<
+  Array<{
+    extensionId: string;
+    key: string;
+    name: string;
+    type: string;
+    endpointUrl?: string;
+    authMode: string;
+    authProvider: string | null;
+    authActorId: string | null;
+    tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
+    enabled: boolean;
+  }>
+> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensions.listExtensionsServer, {
+    serverSecret: c.serverSecret,
+    actorAddress,
+    organizationId,
+  })) as Array<{
+    extensionId: string;
+    key: string;
+    name: string;
+    type: string;
+    endpointUrl?: string;
+    authMode: string;
+    authProvider: string | null;
+    authActorId: string | null;
+    tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
+    enabled: boolean;
+  }>;
+}
+
 export async function assertExtensionAdmin(organizationId: string, actorAddress: string): Promise<void> {
   const c = getSwarmyConfig();
   const client = new ConvexHttpClient(c.url);

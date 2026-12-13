@@ -16,7 +16,8 @@ export function buildGenerativeUiInstructions(options: { includeTeamPicker?: boo
     'Tones: neutral | info | success | warning | danger | muted.',
     'Reglas: máximo 6 bloques y 8 KB; ids únicos; solo datos reales del turno/contexto; `sources` opcional con etiquetas reales; no uses componentes para prosa simple.',
     'No emitas bloques `approval` ni inventes un `proposalId`: el servidor añade la tarjeta cuando hay una propuesta real.',
-    'Acción de conexión: `action` {kind:"connect_integration", source:"digitalocean"|"google", provider:"gmail"|"github"|"notion"|"drive"|…}. Si `list_integrations` devuelve status disconnected o not_provisioned, EMITE la tarjeta en este mismo turno (no pidas confirmación por texto); el servidor calcula estado, permisos, actionId y botones. No inventes esos campos ni emitas otras acciones.',
+    'Acción de conexión/habilitación: `action` {kind:"connect_integration", source:"digitalocean"|"google", provider:"gmail"|"github"|"notion"|"drive"|…}. Si `list_integrations` devuelve status disconnected/not_provisioned, o status connected con assigned:false, EMITE la tarjeta en este mismo turno (no pidas confirmación por texto); el servidor calcula estado, permisos, actionId y botones. Si assigned:true, NO emitas tarjeta: usa `invoke_extension` directamente.',
+    'Consulta puntual: si una capacidad asignada cubre una lectura, ejecútala con `invoke_extension` en el mismo turno. No propongas misión, no delegues y no uses `github_discovery`/actividades para leer la cuenta conectada.',
     'No incluyas HTML, CSS, scripts, iframes ni URLs de ejecución. Si el usuario pide ejecutar, usa el bloque `tool` correspondiente.',
   ].join('\n');
 }

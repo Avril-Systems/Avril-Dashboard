@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { readActiveOrg, unauthorizedResponse } from '@/src/lib/orgSession';
 import { oauthError, oauthRateLimited, sensitive } from '@/src/lib/oauth/http';
 import { getIntegrationState, type IntegrationSource } from '@/src/lib/integrations/status';
+import { getCapabilityAssignmentStatus } from '@/src/lib/integrations/capabilityAssignment';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,34 @@ export async function GET(req: Request) {
       actorAddress: session.address,
       role: session.role,
     });
-    return sensitive(NextResponse.json({ ok: true, ...state }));
+    const sessionId = url.searchParams.get('sessionId')?.trim() ?? '';
+    const agentKey = url.searchParams.get('agentKey')?.trim() ?? '';
+    const capability =
+      sessionId && agentKey
+        ? await getCapabilityAssignmentStatus({
+            organizationId: session.organizationId,
+            actorAddress: session.address,
+            sessionId,
+            agentKey,
+            source: state.source,
+            provider: state.provider,
+            role: session.role,
+          }).catch(() => null)
+        : null;
+    return sensitive(
+      NextResponse.json({
+        ok: true,
+        ...state,
+        ...(capability
+          ? {
+              assigned: capability.assigned,
+              canEnable: capability.canEnable,
+              canRequestEnable: capability.canRequestEnable,
+              tools: capability.tools,
+            }
+          : {}),
+      }),
+    );
   } catch {
     return oauthError(502, 'INTEGRATION_STATUS_FAILED', 'No se pudo consultar la integración.');
   }

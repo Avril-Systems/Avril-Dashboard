@@ -50,3 +50,23 @@ test('buildTurnGenUi conserva la acción enriquecida', () => {
   assert.equal(result.doc.blocks.length, 1);
   assert.equal(result.doc.blocks[0].type, 'action');
 });
+
+test('el paquete de GitHub incluye repositorios e issues, no escrituras', async () => {
+  const { resolveCapabilityPack } = await import('../src/lib/integrations/capabilities.ts');
+  const pack = resolveCapabilityPack('digitalocean', 'github', []);
+  assert.ok(pack.includes('github_list_auth_user_repos'));
+  assert.ok(pack.includes('github_list_issues'));
+  assert.ok(pack.includes('github_list_pull_requests'));
+  assert.ok(pack.every((tool) => !/create|update|delete|merge|send/i.test(tool)));
+});
+
+test('proveedores sin pack usan solo lecturas seguras', async () => {
+  const { resolveCapabilityPack } = await import('../src/lib/integrations/capabilities.ts');
+  const pack = resolveCapabilityPack('digitalocean', 'custom', [
+    'custom_list_items',
+    'custom_get_item',
+    'custom_create_item',
+    'custom_delete_item',
+  ]);
+  assert.deepEqual(pack, ['custom_list_items', 'custom_get_item']);
+});

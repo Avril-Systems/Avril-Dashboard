@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 
-export type ChatActionIntent = 'connect' | 'request';
+export type ChatActionIntent = 'connect' | 'request' | 'enable';
 
 export type ChatActionResult = {
   ok: boolean;
@@ -10,6 +10,8 @@ export type ChatActionResult = {
   connectUrl?: string | null;
   verificationCode?: string | null;
   message?: string;
+  assigned?: boolean;
+  tools?: string[];
   error?: { code?: string; message?: string };
 };
 
@@ -21,6 +23,8 @@ export type GenUiActions = {
   onCancelProposal: (proposalId: string) => void;
   /** Sesión activa para acciones acotadas, como activar el equipo desde el chat. */
   sessionId: string | null;
+  /** Agente activo para consultar si la capacidad ya está habilitada. */
+  agentKey?: string | null;
   /** Agentes ya activos, para no ofrecer duplicados en `team_picker`. */
   activeAgentKeys: string[];
   /** Tras activar, el chat continúa con intenciones y planificación. */

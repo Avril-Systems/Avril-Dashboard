@@ -43,6 +43,7 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
   const messageId = useMessageId();
   const { displayName, source, provider, scopes, canConnect, canRequest, requiresRole, actionId } = block.props;
   const [status, setStatus] = useState(block.props.status);
+  const [assigned, setAssigned] = useState(block.props.assigned === true);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ connectUrl: string | null; verificationCode: string | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,26 +51,30 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
 
   const poll = useCallback(async () => {
     try {
-      const response = await fetch(
-        `/api/integrations/status?source=${encodeURIComponent(source)}&provider=${encodeURIComponent(provider)}`,
-        { cache: 'no-store', credentials: 'include' },
-      );
+      const params = new URLSearchParams({ source, provider });
+      if (actions?.sessionId) params.set('sessionId', actions.sessionId);
+      if (actions?.agentKey) params.set('agentKey', actions.agentKey);
+      const response = await fetch(`/api/integrations/status?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       const body = await response.json().catch(() => null);
       if (response.ok && body?.ok) {
         setStatus(body.status as ActionStatus);
+        if (body.assigned === true) setAssigned(true);
         if (body.status === 'connected') setLink(null);
       }
     } catch {
       // silencio: el siguiente tick reintenta
     }
-  }, [source, provider]);
+  }, [source, provider, actions?.sessionId, actions?.agentKey]);
 
   useEffect(() => {
-    if (status === 'connected') return;
     void poll();
+    if (assigned) return;
     const timer = setInterval(() => void poll(), 5000);
     return () => clearInterval(timer);
-  }, [status, poll]);
+  }, [status, assigned, poll]);
 
   async function run(intent: ChatActionIntent) {
     if (!actions?.onAction || !messageId || busy) return;
@@ -83,6 +88,7 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
         return;
       }
       if (result.status) setStatus(result.status as ActionStatus);
+      if (result.assigned === true) setAssigned(true);
       if (result.connectUrl) {
         setLink({ connectUrl: result.connectUrl, verificationCode: result.verificationCode ?? null });
       }
@@ -110,7 +116,9 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
 
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
         {connected
-          ? `${displayName} está conectado. Puedes continuar la actividad original.`
+          ? assigned
+            ? `${displayName} está conectado y habilitado para este agente. Puedes continuar.`
+            : `${displayName} está conectado. Habilítalo para este agente para que el orquestador pueda consultar sus datos.`
           : status === 'pending'
             ? 'Falta autorizar en el proveedor. Abre el enlace y compara el código antes de aprobar.'
             : status === 'requested'
@@ -132,7 +140,7 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
       ) : null}
 
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {connected ? (
+        {connected && assigned ? (
           <button
             type="button"
             onClick={() => messageId && actions?.onContinue?.(messageId, actionId, block.props.continuation)}
@@ -141,6 +149,28 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
           >
             Continuar
           </button>
+        ) : null}
+
+        {connected && !assigned ? (
+          block.props.canEnable ? (
+            <button
+              type="button"
+              onClick={() => void run('enable')}
+              disabled={busy || !actions?.onAction || !messageId}
+              className="rounded-full border border-brand/40 bg-brand/10 px-3 py-1 text-[11px] text-brand disabled:opacity-50"
+            >
+              {busy ? 'Habilitando…' : 'Habilitar para este agente'}
+            </button>
+          ) : block.props.canRequestEnable ? (
+            <button
+              type="button"
+              onClick={() => void run('request')}
+              disabled={busy || !actions?.onAction || !messageId}
+              className="rounded-full border px-3 py-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              {busy ? 'Enviando…' : 'Solicitar habilitación'}
+            </button>
+          ) : null
         ) : null}
 
         <button

@@ -86,6 +86,10 @@ import { baseToolNamesForRole, MAX_LOADED_TOOLS, selectAgentTools } from './tool
 import { toolInputSchema } from './toolSchema';
 import { readToolArtifact } from '../memory/toolArtifacts.ts';
 import { listIntegrationStates } from '../../lib/integrations/status.ts';
+import { listExtensions } from '../../lib/swarmyServer.ts';
+import { buildGatewayHeaders, getGatewayServiceToken } from '../../lib/gateway/digitalOceanGateway.ts';
+import { buildOAuthMcpHeaders, getOAuthAccessToken } from '../../lib/oauth/runtime.ts';
+import { getCapabilityAssignmentStatus } from '../../lib/integrations/capabilityAssignment.ts';
 import type { ToolCall } from './toolProtocol';
 
 export type AgentToolOutcome =
@@ -198,16 +202,45 @@ function compactMcpTool(tool: McpTool) {
   };
 }
 
+/** Valida argumentos de una tool MCP contra su inputSchema antes de encolar. */
+async function validateMcpArgs(
+  endpointUrl: string,
+  cacheKey: string,
+  toolId: string,
+  args: Record<string, unknown>,
+  headers?: Record<string, string>,
+): Promise<string | null> {
+  const listed = await listEndpointTools(endpointUrl, cacheKey, headers);
+  if (!listed.ok) return `No se pudo leer el esquema de la herramienta: ${listed.error}`;
+  const tool = listed.tools.find((candidate) => candidate.name === toolId);
+  if (!tool) return `La herramienta '${toolId}' no existe en el endpoint.`;
+  const schema = (tool.inputSchema ?? {}) as {
+    properties?: Record<string, unknown>;
+    required?: string[];
+  };
+  const allowed = Object.keys(schema.properties ?? {});
+  if (allowed.length) {
+    const unknown = Object.keys(args).filter((key) => !allowed.includes(key));
+    if (unknown.length) {
+      return `Argumentos no permitidos: ${unknown.join(', ')}. Válidos: ${allowed.join(', ')}.`;
+    }
+  }
+  const missing = (schema.required ?? []).filter((key) => args[key] === undefined);
+  if (missing.length) return `Faltan argumentos requeridos: ${missing.join(', ')}.`;
+  return null;
+}
+
 async function listEndpointTools(
   endpoint: string,
   cacheKey: string,
+  headers?: Record<string, string>,
 ): Promise<{ ok: true; tools: McpTool[] } | { ok: false; error: string }> {
   const cached = extensionToolsCache.get(cacheKey);
   if (cached && Date.now() - cached.at < EXTENSION_TOOLS_CACHE_MS) {
     return { ok: true, tools: cached.tools };
   }
 
-  const connection = await connectMcp(endpoint, 8_000);
+  const connection = await connectMcp(endpoint, 8_000, headers ? { headers } : {});
   if (!connection.ok) {
     return { ok: false, error: `MCP ${connection.kind ?? 'error'}: ${connection.message}` };
   }
@@ -499,6 +532,28 @@ async function getActivityResult(args: Record<string, unknown>, scope: ActivityR
  *
  * Nunca ejecuta nada; solo describe lo que el agente ya tiene permitido.
  */
+async function extensionHeaders(
+  context: { organizationId?: string | null; actorAddress?: string | null },
+  extensionId: string,
+): Promise<Record<string, string> | null> {
+  if (!context.organizationId || !context.actorAddress) return null;
+  const extensions = await listExtensions(context.organizationId, context.actorAddress);
+  const meta = extensions.find((extension) => extension.extensionId === extensionId);
+  if (!meta) return null;
+  if (meta.authMode === 'gateway') {
+    if (!meta.authActorId) throw new Error('gateway_actor_missing');
+    return buildGatewayHeaders({ token: getGatewayServiceToken(), actorId: meta.authActorId });
+  }
+  if (meta.authMode === 'oauth' && meta.authProvider) {
+    const token = await getOAuthAccessToken({
+      organizationId: context.organizationId,
+      provider: meta.authProvider,
+    });
+    return buildOAuthMcpHeaders(token.accessToken);
+  }
+  return null;
+}
+
 async function listExtensionTools(
   context: {
     sessionId: string;
@@ -558,9 +613,22 @@ async function listExtensionTools(
       continue;
     }
 
+    let headers: Record<string, string> | null = null;
+    try {
+      headers = await extensionHeaders(context, row.extensionId);
+    } catch (error) {
+      extensions.push({
+        ...base,
+        transport: 'mcp',
+        tools: [],
+        error: `No se pudo autenticar la capacidad: ${error instanceof Error ? error.message : 'error'}`,
+      });
+      continue;
+    }
     const listed = await listEndpointTools(
       row.endpointUrl,
       `${context.organizationId ?? 'org'}:${row.extensionId}:${row.endpointUrl}`,
+      headers ?? undefined,
     );
     if (!listed.ok) {
       extensions.push({ ...base, transport: 'mcp', tools: [], error: listed.error });
@@ -730,21 +798,38 @@ export async function executeAgentTool(
           role: (context.actorRole as any) ?? 'viewer',
           ...(query ? { query } : {}),
         });
+        const integrations = [];
+        for (const state of states) {
+          const capability =
+            state.status === 'connected' || state.status === 'pending'
+              ? await getCapabilityAssignmentStatus({
+                  organizationId: context.organizationId,
+                  actorAddress: context.actorAddress,
+                  sessionId: context.sessionId,
+                  agentKey: context.agentKey ?? 'agent',
+                  source: state.source,
+                  provider: state.provider,
+                  role: ((context.actorRole as any) ?? 'viewer') as 'owner' | 'admin' | 'operator' | 'viewer',
+                }).catch(() => null)
+              : null;
+          integrations.push({
+            source: state.source,
+            provider: state.provider,
+            displayName: state.displayName,
+            status: state.status,
+            canConnect: state.canConnect,
+            canRequest: state.canRequest,
+            requiresRole: state.requiresRole,
+            assigned: capability?.assigned ?? false,
+            canEnable: capability?.canEnable ?? false,
+            canRequestEnable: capability?.canRequestEnable ?? false,
+            ...(state.reason ? { reason: state.reason } : {}),
+          });
+        }
         return {
           tool: call.tool,
           ok: true,
-          data: {
-            integrations: states.map((state) => ({
-              source: state.source,
-              provider: state.provider,
-              displayName: state.displayName,
-              status: state.status,
-              canConnect: state.canConnect,
-              canRequest: state.canRequest,
-              requiresRole: state.requiresRole,
-              ...(state.reason ? { reason: state.reason } : {}),
-            })),
-          },
+          data: { integrations },
         };
       }
       case 'list_extension_tools':
@@ -784,6 +869,22 @@ export async function executeAgentTool(
           }
           if (!extension.allowedTools.includes(toolId)) {
             return { tool: call.tool, ok: false, error: `La tool '${toolId}' no está permitida para '${extensionKey}'.` };
+          }
+          if (extension.endpointUrl) {
+            let headers: Record<string, string> | null = null;
+            try {
+              headers = await extensionHeaders(context, extension.extensionId);
+            } catch {
+              headers = null;
+            }
+            const argsError = await validateMcpArgs(
+              extension.endpointUrl,
+              `${context.organizationId ?? 'org'}:${extension.extensionId}:${extension.endpointUrl}`,
+              toolId,
+              (call.args.args as Record<string, unknown>) ?? {},
+              headers ?? undefined,
+            );
+            if (argsError) return { tool: call.tool, ok: false, error: argsError };
           }
           const queued = await enqueueExtensionInvocation({
             sessionId: context.sessionId,

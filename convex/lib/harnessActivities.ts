@@ -181,7 +181,7 @@ export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
         key: 'github_discovery_original',
         label: 'Pipeline original de prospección',
         description:
-          'Ejecuta el prototipo original de Alejandro: 7 búsquedas, gate HTTP, ≥3 repos, log de rechazos y salidas raw/verificados/top 5/histórico. Tarda ~2–3 min con GITHUB_TOKEN.',
+          'Descubrimiento público con el GITHUB_TOKEN del worker (no usa la cuenta GitHub conectada de la organización). Prototipo original: 7 búsquedas, gate HTTP, ≥3 repos, log de rechazos y salidas raw/verificados/top 5/histórico.',
         defaultTitle: 'Prospección original (GitHub)',
         origin: 'original',
         sourceUrl: 'https://github.com/alevarlaz65-afk/agente-de-proespectos-prototipo-corregido',
@@ -191,7 +191,7 @@ export const HARNESS_CATALOG: Record<HarnessType, HarnessDef> = {
         key: 'github_discovery',
         label: 'Descubrimiento rápido (adicional)',
         description:
-          'Consulta la API de GitHub, descarta perfiles inactivos y guarda todos los verificados con top 5 marcado. Capa adicional del Dashboard.',
+          'Descubrimiento público con el GITHUB_TOKEN del worker (no usa la cuenta GitHub conectada de la organización). Consulta la API de GitHub, descarta perfiles inactivos y guarda los verificados con top 5 marcado.',
         defaultTitle: 'Prospección GitHub',
         origin: 'additional',
         inputFields: [

@@ -73,3 +73,21 @@ El modelo nunca fija `actionId`, estado, permisos, endpoints ni credenciales.
 - Google Workspace directo requiere la app OAuth configurada en el servidor.
 - El endpoint DO solo habilita tools de los packs configurados; conectar otro
   proveedor no añade sus tools hasta ampliar el endpoint.
+
+## 7. Capacidades granulares (2026-12-13)
+
+- Al conectar, la tarjeta distingue **conexión** (`status`) de **habilitación del
+  agente** (`assigned`). Si `assigned:false`, ofrece **Habilitar para este agente**.
+- La habilitación crea una extensión granular por integración
+  (`doag-github`, etc.) con un paquete mínimo de consulta; no asigna las 100
+  tools del endpoint ni toca otros agentes.
+- `ensureEndpointTools` añade al endpoint solo las tools que faltan (versión
+  nueva, sin borrar las existentes).
+- `allowedTools` se fusiona con la asignación previa; nunca se sobrescribe.
+- `github_list_auth_user_repos` requirió añadir tools al endpoint y crear la
+  extensión granular; el worker ejecutó la lectura real (HTTP 200, cuenta
+  `AgentMotus`).
+- `list_extension_tools` y la validación de argumentos ahora envían las
+  cabeceras del gateway; antes devolvían `MCP auth: HTTP authentication failed`.
+- `github_discovery` queda descrito como descubrimiento público con
+  `GITHUB_TOKEN` del worker, no como acceso a la cuenta conectada.

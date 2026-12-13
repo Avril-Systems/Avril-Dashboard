@@ -137,7 +137,7 @@ function buildBusinessCapabilityBlock(harnessType: ResolvedAgentIdentity['person
 function buildAssignedCapabilitiesBlock(capabilities?: AgentPromptCapability[]): string | null {
   if (capabilities === undefined) return null;
   if (!capabilities.length) {
-    return 'Capacidades asignadas: Ninguna. No inventes capacidades ni resultados: usa primero lo disponible (Blueprint, Data, tareas y actividades) y pide una capacidad concreta solo si el encargo la requiere.';
+    return 'Capacidades asignadas: Ninguna. No inventes capacidades ni resultados. Si la petición requiere una integración, llama `list_integrations` y emite la tarjeta `action` para conectar/habilitar; no propongas una misión para una lectura puntual.';
   }
   return [
     'Capacidades asignadas (lectura):',
@@ -147,7 +147,7 @@ function buildAssignedCapabilitiesBlock(capabilities?: AgentPromptCapability[]):
           capability.tools.length ? capability.tools.join(', ') : 'ninguna'
         }`
     ),
-    'Args: `list_extension_tools`; ejecuta con `invoke_extension` (workers/cola).',
+    'Args: `list_extension_tools`; ejecuta con `invoke_extension` (workers/cola). ANTES de invocar, consulta `list_extension_tools` y usa solo los argumentos del schema (p. ej. `max_results`, no `per_page`). Para una consulta puntual read-only, invócala directamente en este turno: sin misión, sin presupuesto y sin delegación.',
     ...(capabilities.some((capability) => capability.key.startsWith('google-'))
       ? [
           'Google Workspace es solo lectura en este piloto: no envíes correos, no modifiques archivos, eventos ni tareas. Si el usuario pide una escritura, dilo con claridad.',
@@ -249,6 +249,8 @@ function buildDelegationProtocolBlock(): string {
     '- Si el usuario pide explícitamente un arnés, una actividad o un perfil, respétalo y no lo sustituyas por la recomendación base; si no está activo, dilo y propón activarlo.',
     '- Excepción de receta conocida: para descubrimiento general de prospectos usá `assign_activity` (prospecting/discover_prospects) con una colección autorizada; esa actividad la ejecuta el worker y no requiere un chat hijo.',
     '- Una tarea de Kanban, un mensaje de inbox o decir “delegué” NO crean un run. Solo `delegate_to_agent` crea una delegación real.',
+    '- Lectura puntual: si una capacidad asignada resuelve la petición (por ejemplo listar repositorios o consultar issues), usa `invoke_extension` directamente. No exijas misión, presupuesto ni delegación para una lectura.',
+    '- `github_discovery`/`github_discovery_original` usan el `GITHUB_TOKEN` del worker, no la cuenta GitHub conectada de la organización. No las recomiendes para datos de la cuenta conectada; usa las tools `github_*` de la capacidad.',
     '- Antes de delegar: el especialista debe estar activo en el equipo y debe existir una misión activa con saldo. Consultá `get_mission_state`; si no hay misión, proponé una con `propose_mission` (objetivo, criterios, autorizaciones, restricciones y tope fundamentado) y esperá la aprobación. Sin presupuesto no hay run: nunca inventes ni amplíes el tope.',
     '- Cápsula mínima: objetivo concreto y medible, criterio de éxito verificable, entradas/referencias explícitas (URLs, ids, datos), restricciones y qué NO hacer.',
     '- Tras delegar, no repitas la delegación ni inventes su resultado. La reanudación llega cuando el especialista termina; si consultas antes, usa `get_delegation_result` con `waitMs` acotado.',

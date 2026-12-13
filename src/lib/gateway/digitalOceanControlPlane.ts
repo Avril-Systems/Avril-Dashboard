@@ -33,6 +33,16 @@ export type GatewayEndpoint = {
   actorId: string | null;
 };
 
+export type GatewayEndpointVersion = {
+  id: string;
+  versionNumber: number;
+  actorId: string | null;
+  mcpUrl: string;
+  tools: string[];
+  policy: { defaultAction: 'deny' | 'allow'; rules: Array<{ tool: string; action: 'allow' | 'deny' }> };
+  preloadTools: string[];
+};
+
 export type GatewayProviderCredential = {
   id: string;
   provider: string;
@@ -191,6 +201,89 @@ export async function listConnections(options: {
     if (rows.length < 100) break;
   }
   return connections;
+}
+
+export async function listEndpointVersions(
+  endpointId: string,
+  options: { token?: string; fetchImpl?: FetchImpl } = {},
+): Promise<GatewayEndpointVersion[]> {
+  const json = await request('GET', `/endpoints/${encodeURIComponent(endpointId)}/versions?per_page=5`, options);
+  const rows = Array.isArray(json.versions) ? json.versions : [];
+  return rows.map((raw) => {
+    const row = raw as Record<string, unknown>;
+    const config = row.config && typeof row.config === 'object' ? (row.config as Record<string, unknown>) : {};
+    const policy = row.policy && typeof row.policy === 'object' ? (row.policy as Record<string, unknown>) : {};
+    return {
+      id: typeof row.id === 'string' ? row.id : '',
+      versionNumber: typeof row.version_number === 'number' ? row.version_number : 0,
+      actorId: typeof row.actor_id === 'string' ? row.actor_id : null,
+      mcpUrl: typeof row.mcp_url === 'string' ? row.mcp_url : '',
+      tools: Array.isArray(row.tools) ? row.tools.filter((tool): tool is string => typeof tool === 'string') : [],
+      policy: {
+        defaultAction: policy.defaultAction === 'allow' ? 'allow' : 'deny',
+        rules: Array.isArray(policy.rules)
+          ? policy.rules
+              .filter((rule): rule is Record<string, unknown> => Boolean(rule) && typeof rule === 'object')
+              .map((rule) => ({
+                tool: typeof rule.tool === 'string' ? rule.tool : '',
+                action: (rule.action === 'allow' ? 'allow' : 'deny') as 'allow' | 'deny',
+              }))
+              .filter((rule) => rule.tool)
+          : [],
+      },
+      preloadTools: Array.isArray(config.preloadTools)
+        ? config.preloadTools.filter((tool): tool is string => typeof tool === 'string')
+        : [],
+    };
+  });
+}
+
+export async function createEndpointVersion(
+  endpointId: string,
+  input: {
+    actorId: string;
+    tools: string[];
+    preloadTools: string[];
+    policy: { defaultAction: 'deny' | 'allow'; rules: Array<{ tool: string; action: 'allow' | 'deny' }> };
+    token?: string;
+    fetchImpl?: FetchImpl;
+  },
+): Promise<GatewayEndpointVersion> {
+  const json = await request('POST', `/endpoints/${encodeURIComponent(endpointId)}/versions`, {
+    token: input.token,
+    fetchImpl: input.fetchImpl,
+    body: {
+      actor_id: input.actorId,
+      tools: input.tools,
+      config: { preloadTools: input.preloadTools },
+      policy: input.policy,
+    },
+  });
+  const raw = (json.version ?? json) as Record<string, unknown>;
+  const config = raw.config && typeof raw.config === 'object' ? (raw.config as Record<string, unknown>) : {};
+  const policy = raw.policy && typeof raw.policy === 'object' ? (raw.policy as Record<string, unknown>) : {};
+  return {
+    id: typeof raw.id === 'string' ? raw.id : '',
+    versionNumber: typeof raw.version_number === 'number' ? raw.version_number : 0,
+    actorId: typeof raw.actor_id === 'string' ? raw.actor_id : null,
+    mcpUrl: typeof raw.mcp_url === 'string' ? raw.mcp_url : '',
+    tools: Array.isArray(raw.tools) ? raw.tools.filter((tool): tool is string => typeof tool === 'string') : [],
+    policy: {
+      defaultAction: policy.defaultAction === 'allow' ? 'allow' : 'deny',
+      rules: Array.isArray(policy.rules)
+        ? policy.rules
+            .filter((rule): rule is Record<string, unknown> => Boolean(rule) && typeof rule === 'object')
+            .map((rule) => ({
+              tool: typeof rule.tool === 'string' ? rule.tool : '',
+              action: (rule.action === 'allow' ? 'allow' : 'deny') as 'allow' | 'deny',
+            }))
+            .filter((rule) => rule.tool)
+        : [],
+    },
+    preloadTools: Array.isArray(config.preloadTools)
+      ? config.preloadTools.filter((tool): tool is string => typeof tool === 'string')
+      : [],
+  };
 }
 
 export async function createConnection(input: {

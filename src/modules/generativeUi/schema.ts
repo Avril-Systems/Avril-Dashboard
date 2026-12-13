@@ -299,6 +299,10 @@ export const actionBlockPropsSchema = z.object({
   canConnect: z.boolean(),
   canRequest: z.boolean(),
   requiresRole: z.enum(['owner', 'admin', 'operator']),
+  /** La capacidad ya está asignada a este agente (no volver a pedir permiso). */
+  assigned: z.boolean().optional(),
+  canEnable: z.boolean().optional(),
+  canRequestEnable: z.boolean().optional(),
   actionId: z.string().trim().regex(/^act_[a-z0-9]{8,40}$/, 'actionId inválido.'),
   expiresAt: z.number().int().positive(),
   reason: z.string().trim().max(300).optional(),

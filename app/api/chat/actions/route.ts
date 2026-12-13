@@ -16,6 +16,10 @@ import { oauthError, oauthRateLimited, sensitive } from '@/src/lib/oauth/http';
 import { getIntegrationState } from '@/src/lib/integrations/status';
 import { findPersistedAction, isActionExpired } from '@/src/lib/integrations/actions';
 import {
+  CapabilityAssignmentError,
+  ensureIntegrationCapability,
+} from '@/src/lib/integrations/capabilityAssignment';
+import {
   connectDigitalOceanProvider,
   connectGoogleProvider,
   IntegrationConnectionError,
@@ -27,7 +31,7 @@ type Body = {
   chatId?: string;
   messageId?: string;
   actionId?: string;
-  intent?: 'connect' | 'request';
+  intent?: 'connect' | 'request' | 'enable';
   sessionId?: string;
   agentKey?: string;
 };
@@ -57,7 +61,7 @@ export async function POST(req: Request) {
   const chatId = body.chatId?.trim() ?? '';
   const messageId = body.messageId?.trim() ?? '';
   const actionId = body.actionId?.trim() ?? '';
-  const intent = body.intent === 'request' ? 'request' : 'connect';
+  const intent = body.intent === 'request' ? 'request' : body.intent === 'enable' ? 'enable' : 'connect';
   if (!isSafeId(chatId) || !isSafeId(actionId) || !messageId) {
     return oauthError(400, 'BAD_REQUEST', 'chatId, messageId y actionId son obligatorios.');
   }
@@ -115,7 +119,7 @@ export async function POST(req: Request) {
     return oauthError(502, 'INTEGRATION_STATUS_FAILED', 'No se pudo verificar el estado de la integración.');
   }
 
-  if (live.status === 'connected') {
+  if (live.status === 'connected' && intent === 'connect') {
     return sensitive(
       NextResponse.json({
         ok: true,
@@ -131,6 +135,47 @@ export async function POST(req: Request) {
     return oauthError(409, 'INTEGRATION_BLOCKED', 'La integración no está disponible para esta organización.');
   }
 
+  if (intent === 'enable') {
+    if (session.role !== 'owner' && session.role !== 'admin') {
+      return oauthError(403, 'FORBIDDEN', 'Solo owner o admin pueden habilitar capacidades.');
+    }
+    if (!body.sessionId || !body.agentKey) {
+      return oauthError(400, 'SESSION_REQUIRED', 'Habilitar una capacidad requiere sesión y agente.');
+    }
+    if (live.status !== 'connected') {
+      return oauthError(409, 'INTEGRATION_NOT_CONNECTED', 'Conecta la integración antes de habilitarla.');
+    }
+    try {
+      await assertExtensionAdmin(session.organizationId, session.address);
+      const result = await ensureIntegrationCapability({
+        organizationId: session.organizationId,
+        actorAddress: session.address,
+        sessionId: body.sessionId,
+        agentKey: body.agentKey,
+        source: live.source,
+        provider: live.provider,
+      });
+      return sensitive(
+        NextResponse.json({
+          ok: true,
+          status: 'connected',
+          assigned: true,
+          alreadyAssigned: result.alreadyAssigned,
+          tools: result.tools,
+          source: live.source,
+          provider: live.provider,
+          connectUrl: null,
+          verificationCode: null,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof CapabilityAssignmentError) {
+        return oauthError(409, error.code, error.message);
+      }
+      return oauthError(502, 'CAPABILITY_ENABLE_FAILED', 'No se pudo habilitar la capacidad.');
+    }
+  }
+
   if (intent === 'request') {
     if (session.role !== 'operator') {
       return oauthError(403, 'FORBIDDEN', 'Solo un operator puede solicitar autorización.');
@@ -140,7 +185,7 @@ export async function POST(req: Request) {
         chatId,
         authorId: session.address,
         content: [
-          `Solicitud de conexión: ${live.displayName} (${live.source}/${live.provider}).`,
+          `Solicitud de conexión/habilitación: ${live.displayName} (${live.source}/${live.provider}).`,
           'Un owner o admin debe autorizarla desde Ajustes → Herramientas y MCPs conectados.',
           `Acción: ${actionId}.`,
         ].join(' '),

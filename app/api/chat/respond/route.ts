@@ -3716,6 +3716,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           organizationId: org.organizationId,
           actorAddress: actorAddress ?? '',
           role: org.role,
+          ...(agentTarget ? { sessionId: agentTarget.sessionId, agentKey: agentTarget.agentKey } : {}),
           ...(Object.keys(continuation).length ? { continuation } : {}),
         })
       : { blocks: [] as GenUiBlock[], rejected: 0 };
