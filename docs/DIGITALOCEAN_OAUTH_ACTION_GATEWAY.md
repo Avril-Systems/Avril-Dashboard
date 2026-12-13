@@ -1,7 +1,10 @@
 # DigitalOcean Action Gateway — OAuth por organización
 
-**Estado:** implementado en la rama `feat/oauth-action-gateway` (base `ab95f25`).
-**No desplegado, no mergeado y sin ejecuciones reales contra DigitalOcean.**
+**Estado:** implementado en la rama `feat/oauth-action-gateway` (base `ab95f25`) y
+validado en la fase 2.1. Esquema y funciones están desplegados en el dev
+`dev:academic-chinchilla-476` (no producción). **Sin merge y sin ejecuciones reales
+contra DigitalOcean.**
+Auditoría, evidencia y bloqueos: [`OAUTH_ACTION_GATEWAY_VALIDATION.md`](./OAUTH_ACTION_GATEWAY_VALIDATION.md).
 Las pruebas de este documento son simuladas; se indica explícitamente qué queda
 sin verificar.
 
