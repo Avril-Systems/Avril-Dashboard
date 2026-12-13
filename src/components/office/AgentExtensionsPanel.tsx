@@ -587,6 +587,56 @@ export default function AgentExtensionsPanel({ sessionId, agentKey }: { sessionI
                 </p>
                 {view.note && <p className="mt-1 text-[10px] text-amber-200">{view.note}</p>}
                 {view.message && <p className="mt-1 text-[10px] text-rose-300">{view.message}</p>}
+                {(view.estimatedUsd !== undefined ||
+                  view.settledUsd !== undefined ||
+                  view.uncertainReservation ||
+                  view.costOverage) && (
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <span>
+                      costo: estimado {view.estimatedUsd !== undefined ? `$${view.estimatedUsd.toFixed(4)}` : '—'} ·
+                      liquidado {view.settledUsd !== undefined ? `$${view.settledUsd.toFixed(4)}` : '—'}
+                      {view.costSource ? ` (${view.costSource})` : ''}
+                    </span>
+                    {view.uncertainReservation && (
+                      <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1 py-0.5 text-amber-200">
+                        reserva incierta · no liberada
+                      </span>
+                    )}
+                    {view.costOverage && (
+                      <span className="rounded border border-rose-500/40 bg-rose-500/10 px-1 py-0.5 text-rose-200">
+                        costo &gt; cotizado
+                      </span>
+                    )}
+                  </p>
+                )}
+                {view.artifacts?.length ? (
+                  <p className="mt-1 flex flex-wrap gap-2 text-[10px]">
+                    {view.artifacts.map((artifact) => (
+                      <span key={artifact.artifactId} className="flex items-center gap-1">
+                        <a
+                          className="text-sky-300 underline-offset-2 hover:underline"
+                          href={`/api/orchestration/extensions/artifacts/${artifact.artifactId}?inline=1`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {artifact.name}
+                        </a>
+                        <a
+                          className="text-muted-foreground underline-offset-2 hover:underline"
+                          href={`/api/orchestration/extensions/artifacts/${artifact.artifactId}?download=1`}
+                        >
+                          descargar
+                        </a>
+                        <span className="text-muted-foreground">({artifact.mimeType})</span>
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+                {view.artifactErrors?.length ? (
+                  <p className="mt-1 text-[10px] text-amber-200">
+                    artefactos no persistidos: {view.artifactErrors.join(' · ')}
+                  </p>
+                ) : null}
               </div>
             );
           })}

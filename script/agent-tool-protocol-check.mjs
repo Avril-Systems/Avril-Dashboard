@@ -141,6 +141,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
     'data_upsert_record',
     'get_activity_result',
     'get_company_blueprint',
+    'get_extension_artifact',
     'get_harness_contract',
     'get_mission_state',
     'get_my_intention',
@@ -148,6 +149,7 @@ test('toolsForAgent: orquestador ve las suyas; arnés solo list/assign', () => {
     'invoke_extension',
     'list_activities',
     'list_agent_messages',
+    'list_extension_artifacts',
     'list_extension_tools',
     'list_extensions',
     'list_integrations',
@@ -183,6 +185,8 @@ test('isToolAllowedForAgent bloquea tools de orquestador en un arnés', () => {
   assert.equal(isToolAllowedForAgent('invoke_extension', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('propose_extension_action', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('quote_extension_action', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('list_extension_artifacts', 'marketing'), true);
+  assert.equal(isToolAllowedForAgent('get_extension_artifact', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('get_company_blueprint', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('get_harness_contract', 'marketing'), true);
   assert.equal(isToolAllowedForAgent('consult_agent', 'marketing'), true);

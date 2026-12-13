@@ -150,6 +150,7 @@ function buildAssignedCapabilitiesBlock(capabilities?: AgentPromptCapability[]):
     'Args: `list_extension_tools`; ejecuta con `invoke_extension` (workers/cola). ANTES de invocar, consulta `list_extension_tools` y usa solo los argumentos del schema (p. ej. `max_results`, no `per_page`). Para una consulta puntual read-only, invócala directamente en este turno: sin misión, sin presupuesto y sin delegación.',
     'Las tools `write` de una capacidad no se ejecutan con `invoke_extension`: propón la operación con `propose_extension_action` y espera la confirmación del operador. No la presentes como ejecutada hasta ver el resultado real.',
     'Si la tool tiene costo (`cost: metered`), primero llama `quote_extension_action` y adjunta el `quoteActivityId` en `propose_extension_action`. Sin cotización el servidor rechaza la operación; nunca inventes montos.',
+    'Los binarios de una capacidad quedan como artefactos: reutilízalos por `artifactId` con `list_extension_artifacts`/`get_extension_artifact`. Nunca incrustes base64 ni binarios en el chat.',
     ...(capabilities.some((capability) => capability.key.startsWith('google-'))
       ? [
           'Google Workspace es solo lectura en este piloto: no envíes correos, no modifiques archivos, eventos ni tareas. Si el usuario pide una escritura, dilo con claridad.',

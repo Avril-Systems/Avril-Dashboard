@@ -69,6 +69,16 @@ const TOOLS = [
       properties: { units: { type: 'integer', minimum: 1, maximum: 10 } },
     },
   },
+  {
+    name: 'artifact_text',
+    description: 'Devuelve un artefacto de texto para G5.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'artifact_image',
+    description: 'Devuelve un artefacto PNG mínimo para G5.',
+    inputSchema: { type: 'object', properties: {} },
+  },
 ];
 
 function reply(id, result) {
@@ -178,6 +188,46 @@ rl.on('line', async (line) => {
               ok: true,
               units: args.units,
               cost_actual: { amountUsd: 0.01, currency: 'USD' },
+            }),
+          },
+        ],
+      });
+      return;
+    }
+    if (name === 'artifact_text') {
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              ok: true,
+              artifact: {
+                base64: Buffer.from('hola artefacto G5').toString('base64'),
+                mimeType: 'text/plain',
+                name: 'nota.txt',
+                retentionDays: 1,
+              },
+            }),
+          },
+        ],
+      });
+      return;
+    }
+    if (name === 'artifact_image') {
+      // PNG 1x1 transparente.
+      reply(id, {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              ok: true,
+              artifact: {
+                base64:
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                mimeType: 'image/png',
+                name: 'pixel.png',
+                retentionDays: 7,
+              },
             }),
           },
         ],

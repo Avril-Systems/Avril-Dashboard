@@ -75,6 +75,8 @@ const SOURCES: Record<string, string> = {
   invoke_extension: 'Swarmy · harnessActivities (activity extension_invoke)',
   propose_extension_action: 'Aprobación · agentToolProposals (escritura de capacidad)',
   quote_extension_action: 'Costo · cotización de capacidad (cost_quote)',
+  list_extension_artifacts: 'Artefactos · Convex Storage (metadata)',
+  get_extension_artifact: 'Artefactos · Convex Storage (metadata y descarga)',
   get_company_blueprint: 'Convex · workspaceBlueprints',
   save_company_blueprint: 'Convex · workspaceBlueprints (pendiente de revisión)',
   get_harness_contract: 'Contratos · Blueprint + capacidades + intenciones',

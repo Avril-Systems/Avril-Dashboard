@@ -32,6 +32,8 @@ export type AgentToolName =
   | 'invoke_extension'
   | 'quote_extension_action'
   | 'propose_extension_action'
+  | 'list_extension_artifacts'
+  | 'get_extension_artifact'
   | 'get_company_blueprint'
   | 'save_company_blueprint'
   | 'get_harness_contract'
@@ -231,6 +233,26 @@ export const AGENT_TOOLS: AgentToolDef[] = [
       { name: 'extensionKey', type: 'string', required: true, description: 'key de la capacidad (ver list_extensions).' },
       { name: 'toolId', type: 'string', required: true, description: 'Tool metered que se piensa ejecutar.' },
       { name: 'args', type: 'object', description: 'Args de la operación que se cotiza (sin secretos).' },
+    ],
+  },
+  {
+    name: 'list_extension_artifacts',
+    kind: 'read',
+    description:
+      'Lista artefactos de capacidades de la organización (imágenes, videos, PDFs, texto). Devuelve metadata y referencias; nunca base64. Cualquier agente autorizado de la organización puede reutilizarlos.',
+    args: [
+      { name: 'extensionKey', type: 'string', description: 'Filtra por capacidad.' },
+      { name: 'activityId', type: 'string', description: 'Filtra por la actividad que los produjo.' },
+      { name: 'limit', type: 'number', description: 'Máximo de artefactos (default 20).' },
+    ],
+  },
+  {
+    name: 'get_extension_artifact',
+    kind: 'read',
+    description:
+      'Obtiene metadata, vista previa textual y ruta de descarga autorizada de un artefacto por su artifactId. No devuelve el binario ni base64.',
+    args: [
+      { name: 'artifactId', type: 'string', required: true, description: 'artifactId devuelto por list_extension_artifacts o Runs.' },
     ],
   },
   {
@@ -826,6 +848,8 @@ const HARNESS_TOOL_NAMES: AgentToolName[] = [
   'invoke_extension',
   'quote_extension_action',
   'propose_extension_action',
+  'list_extension_artifacts',
+  'get_extension_artifact',
   'get_company_blueprint',
   'get_harness_contract',
   'consult_agent',

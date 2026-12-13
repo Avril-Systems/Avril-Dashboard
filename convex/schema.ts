@@ -1216,6 +1216,44 @@ export default defineSchema({
     .index("by_org_key", ["organizationId", "key"]),
 
   /**
+   * G5 — artefactos de capacidades externas en Convex Storage.
+   *
+   * Atribución completa (organización, sesión, agente, actividad, capacidad y
+   * tool). El binario vive en `_storage`; esta fila solo guarda metadata y una
+   * referencia opaca. La retención se evalúa en cada lectura.
+   */
+  extensionArtifacts: defineTable({
+    organizationId: v.id('organizations'),
+    activityId: v.string(),
+    sessionId: v.id('orchestrationSessions'),
+    agentKey: v.string(),
+    extensionKey: v.string(),
+    toolId: v.string(),
+    storageId: v.optional(v.string()),
+    status: v.union(
+      v.literal('pending'),
+      v.literal('available'),
+      v.literal('expired'),
+      v.literal('deleted'),
+    ),
+    name: v.string(),
+    mimeType: v.string(),
+    bytes: v.number(),
+    sha256: v.string(),
+    /** Vista previa textual acotada; nunca binario ni base64. */
+    preview: v.optional(v.string()),
+    retentionUntil: v.number(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_org_activity', ['organizationId', 'activityId'])
+    .index('by_org_createdAt', ['organizationId', 'createdAt'])
+    .index('by_org_session', ['organizationId', 'sessionId'])
+    .index('by_activity', ['activityId'])
+    .index('by_storage', ['storageId'])
+    .index('by_retention', ['retentionUntil']),
+
+  /**
    * Asignación de una capacidad a un agente concreto dentro de una sesión.
    * El aislamiento es (organizationId, sessionId, agentKey): dos sesiones con el
    * mismo agentKey no comparten capacidades.

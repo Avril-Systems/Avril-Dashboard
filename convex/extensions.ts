@@ -1219,6 +1219,10 @@ export const resolveExtensionInvocationServer = query({
       authActorId: extension.authActorId ?? null,
       authHeaderName: extension.authHeaderName ?? null,
       credentialRef: assignment?.credentialRef ?? extension.defaultCredentialRef ?? null,
+      artifactRetentionDays:
+        extension.config && typeof extension.config === 'object' && !Array.isArray(extension.config)
+          ? Number((extension.config as Record<string, unknown>).artifactRetentionDays) || null
+          : null,
       toolId: args.toolId,
       permission: decision.tool?.permission ?? 'read',
     };
@@ -1364,6 +1368,15 @@ export const listExtensionRunsServer = query({
           finishedAt: row.finishedAt ?? null,
           error: row.error ?? null,
           summary: (result?.summary ?? null) as Record<string, unknown> | null,
+          estimatedUsd: row.budgetEstimatedUsd ?? null,
+          reservedUsd: row.budgetReservedUsd ?? null,
+          settledUsd: row.budgetSettledUsd ?? null,
+          commercialUsd: row.budgetCommercialUsd ?? null,
+          costSource: row.budgetCostSource ?? null,
+          settlementState: row.budgetSettlementState ?? null,
+          quoteActivityId: row.budgetQuoteActivityId ?? null,
+          artifacts: Array.isArray(result?.artifacts) ? result.artifacts : [],
+          artifactErrors: Array.isArray(result?.artifactErrors) ? result.artifactErrors : [],
         };
       });
   },

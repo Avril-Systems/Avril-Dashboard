@@ -197,6 +197,23 @@ export async function deleteWorkspaceCascade(
     add(counts, table, await deleteWhere(ctx, table, 'organizationId', organizationId));
   }
 
+  // G5 — artefactos: primero el binario, después la fila.
+  const extensionArtifacts = await collectWhere(ctx, 'extensionArtifacts', 'organizationId', organizationId);
+  for (const artifact of extensionArtifacts) {
+    if (artifact.storageId) {
+      try {
+        await ctx.storage.delete(artifact.storageId);
+      } catch {
+        // El binario ya no existe.
+      }
+    }
+  }
+  add(
+    counts,
+    'extensionArtifacts',
+    await deleteByIds(ctx, 'extensionArtifacts', extensionArtifacts.map((artifact: any) => artifact._id)),
+  );
+
   // Contexto compartido de la empresa.
   for (const table of ['workspaceBlueprintRevisions', 'workspaceBlueprints']) {
     add(counts, table, await deleteWhere(ctx, table, 'organizationId', organizationId));

@@ -349,6 +349,55 @@ export async function enqueueExtensionInvocation(input: {
   })) as { activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean };
 }
 
+export type ExtensionArtifactRow = {
+  artifactId: string;
+  activityId: string;
+  extensionKey: string;
+  toolId: string;
+  name: string;
+  mimeType: string;
+  bytes: number;
+  sha256: string;
+  preview: string | null;
+  url: string | null;
+  createdAt: string;
+  retentionUntil: number;
+  sessionId: string;
+  agentKey: string;
+};
+
+export async function listExtensionArtifacts(input: {
+  organizationId: string;
+  actorAddress: string;
+  activityId?: string;
+  extensionKey?: string;
+  limit?: number;
+}): Promise<ExtensionArtifactRow[]> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensionArtifacts.listExtensionArtifactsServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    organizationId: input.organizationId,
+    ...(input.activityId ? { activityId: input.activityId } : {}),
+    ...(input.extensionKey ? { extensionKey: input.extensionKey } : {}),
+    ...(input.limit ? { limit: input.limit } : {}),
+  })) as ExtensionArtifactRow[];
+}
+
+export async function getExtensionArtifact(input: {
+  artifactId: string;
+  actorAddress: string;
+}): Promise<ExtensionArtifactRow | null> {
+  const c = getSwarmyConfig();
+  const client = new ConvexHttpClient(c.url);
+  return (await client.query(anyApi.extensionArtifacts.getExtensionArtifactServer, {
+    serverSecret: c.serverSecret,
+    actorAddress: input.actorAddress,
+    artifactId: input.artifactId,
+  })) as ExtensionArtifactRow | null;
+}
+
 export async function resolveExtensionInvocation(input: {
   organizationId: string;
   sessionId: string;

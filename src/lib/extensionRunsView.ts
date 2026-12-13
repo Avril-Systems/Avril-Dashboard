@@ -21,6 +21,22 @@ export type ExtensionRunRaw = {
   finishedAt?: string | null;
   error?: string | null;
   summary?: Record<string, unknown> | null;
+  estimatedUsd?: number | null;
+  reservedUsd?: number | null;
+  settledUsd?: number | null;
+  commercialUsd?: number | null;
+  costSource?: string | null;
+  settlementState?: string | null;
+  quoteActivityId?: string | null;
+  artifacts?: unknown;
+  artifactErrors?: unknown;
+};
+
+export type ExtensionArtifactView = {
+  artifactId: string;
+  name: string;
+  mimeType: string;
+  bytes: number;
 };
 
 export type ExtensionRunDisplayStatus =
@@ -53,6 +69,17 @@ export type ExtensionRunView = {
   provider?: string;
   requestId?: string;
   latencyMs?: number;
+  estimatedUsd?: number;
+  reservedUsd?: number;
+  settledUsd?: number;
+  commercialUsd?: number;
+  costSource?: 'provider' | 'estimated';
+  settlementState?: string;
+  uncertainReservation?: boolean;
+  costOverage?: boolean;
+  quoteActivityId?: string;
+  artifacts?: ExtensionArtifactView[];
+  artifactErrors?: string[];
 };
 
 const MAX_MESSAGE_CHARS = 320;
@@ -215,6 +242,19 @@ export function extensionRunStatus(row: ExtensionRunRaw): {
 }
 
 /** Interpreta una fila de `listExtensionRuns` y devuelve la vista mostrable. */
+function artifactViews(value: unknown): ExtensionArtifactView[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((entry) => ({
+      artifactId: typeof entry.artifactId === 'string' ? entry.artifactId.slice(0, 120) : '',
+      name: typeof entry.name === 'string' ? redactText(entry.name).slice(0, 120) : 'artifact',
+      mimeType: typeof entry.mimeType === 'string' ? entry.mimeType.slice(0, 80) : 'application/octet-stream',
+      bytes: finiteNumber(entry.bytes) ?? 0,
+    }))
+    .filter((entry) => entry.artifactId);
+}
+
 export function toExtensionRunView(row: ExtensionRunRaw): ExtensionRunView {
   const summary = asRecord(row.summary);
   const rawError = typeof row.error === 'string' ? row.error.trim() : '';
@@ -230,6 +270,20 @@ export function toExtensionRunView(row: ExtensionRunRaw): ExtensionRunView {
   const message = rawError
     ? redactText(humanReadableError(rawError)).slice(0, MAX_MESSAGE_CHARS)
     : undefined;
+
+  const estimatedUsd = finiteNumber(row.estimatedUsd);
+  const reservedUsd = finiteNumber(row.reservedUsd);
+  const settledUsd = finiteNumber(row.settledUsd);
+  const commercialUsd = finiteNumber(row.commercialUsd);
+  const costSource =
+    row.costSource === 'provider' || row.costSource === 'estimated' ? row.costSource : undefined;
+  const artifacts = artifactViews(row.artifacts);
+  const artifactErrors = Array.isArray(row.artifactErrors)
+    ? row.artifactErrors
+        .filter((entry): entry is string => typeof entry === 'string')
+        .slice(0, 5)
+        .map((entry) => redactText(entry).slice(0, 200))
+    : [];
 
   return {
     ...(row.activityId ? { activityId: row.activityId } : {}),
@@ -252,5 +306,22 @@ export function toExtensionRunView(row: ExtensionRunRaw): ExtensionRunView {
     ...(typeof summary.requestId === 'string' && summary.requestId.trim()
       ? { requestId: redactText(summary.requestId.trim()).slice(0, 120) }
       : {}),
+    ...(estimatedUsd !== undefined ? { estimatedUsd } : {}),
+    ...(reservedUsd !== undefined ? { reservedUsd } : {}),
+    ...(settledUsd !== undefined ? { settledUsd } : {}),
+    ...(commercialUsd !== undefined ? { commercialUsd } : {}),
+    ...(costSource ? { costSource } : {}),
+    ...(typeof row.settlementState === 'string' && row.settlementState.trim()
+      ? { settlementState: row.settlementState.trim().slice(0, 40) }
+      : {}),
+    ...(row.settlementState === 'uncertain' ? { uncertainReservation: true } : {}),
+    ...(estimatedUsd !== undefined && settledUsd !== undefined && settledUsd > estimatedUsd + 1e-9
+      ? { costOverage: true }
+      : {}),
+    ...(typeof row.quoteActivityId === 'string' && row.quoteActivityId.trim()
+      ? { quoteActivityId: row.quoteActivityId.trim().slice(0, 120) }
+      : {}),
+    ...(artifacts.length ? { artifacts } : {}),
+    ...(artifactErrors.length ? { artifactErrors } : {}),
   };
 }

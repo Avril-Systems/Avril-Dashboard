@@ -1,6 +1,7 @@
 /** Registro único de actividades -> ejecutor real. Originales + adicionales. */
 import { compactSearchResults, connectMcp, extractTextItems } from '../src/lib/mcpClient.ts';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { FetchBlockedError, fetchPublicUrl } from '../src/lib/webFetch.ts';
 import { AdapterBlockedError } from './harness-adapters.mjs';
 import { buildOAuthMcpHeaders, detectGatewayApprovalRequired, getOAuthAccessToken } from '../src/lib/oauth/runtime.ts';
@@ -14,6 +15,7 @@ import { runDiscoverProspects } from './harness-prospects-adapter.mjs';
 import { resolveExtensionCredential, buildCredentialHeaders } from '../convex/lib/extensionCredentials.ts';
 import { getStdioServer, isStdioServerAllowed } from '../convex/lib/extensionServers.ts';
 import { callStdioMcpTool } from '../src/lib/mcpStdioClient.ts';
+import { artifactPreviewForMime, normalizeArtifactEntries } from '../convex/lib/extensionArtifacts.ts';
 import {
   runOriginalB2B,
   runOriginalMarketing,
@@ -53,6 +55,123 @@ function parseExtensionJson(text) {
   } catch {
     return null;
   }
+}
+
+/** Localiza `artifact`/`artifacts` en el resultado estructurado o en el texto JSON. */
+function findArtifactPayload(called) {
+  const structured = called?.data?.structured;
+  if (structured && typeof structured === 'object' && !Array.isArray(structured)) {
+    if (structured.artifacts !== undefined) return { kind: 'structured', value: structured.artifacts };
+    if (structured.artifact !== undefined) return { kind: 'structured', value: structured.artifact };
+  }
+  const parsed = parseExtensionJson(called?.data?.text);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    if (parsed.artifacts !== undefined) return { kind: 'text', value: parsed.artifacts, parsed };
+    if (parsed.artifact !== undefined) return { kind: 'text', value: parsed.artifact, parsed };
+  }
+  return null;
+}
+
+/**
+ * Sube los binarios a Convex Storage y devuelve el resultado sin base64.
+ * Un fallo de almacenamiento se reporta (`artifactErrors`) sin perder el
+ * resultado de la tool; el binario nunca se persiste en la actividad.
+ */
+async function storeExtensionArtifacts({ called, plan, toolId, input, ctx }) {
+  const payload = findArtifactPayload(called);
+  if (!payload) return null;
+  const normalized = normalizeArtifactEntries(payload.value);
+  const errors = [...normalized.errors];
+  const uploaded = [];
+  const defaultRetention = Number.isFinite(plan.artifactRetentionDays)
+    ? Number(plan.artifactRetentionDays)
+    : 30;
+
+  for (const artifact of normalized.artifacts) {
+    try {
+      if (
+        !ctx?.convex ||
+        !ctx?.anyApi ||
+        !ctx?.activityId ||
+        !ctx?.organizationId ||
+        !ctx?.sessionId ||
+        !ctx?.agentKey
+      ) {
+        throw new Error('contexto de actividad incompleto');
+      }
+      const bytes = Buffer.from(artifact.base64, 'base64');
+      if (!bytes.length) throw new Error('binario vacío');
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const preview =
+        artifact.preview ??
+        (artifact.mimeType.startsWith('text/') || artifact.mimeType === 'application/json'
+          ? artifactPreviewForMime(bytes.toString('utf8'), artifact.mimeType)
+          : undefined);
+      const created = await ctx.convex.mutation(
+        ctx.anyApi.extensionArtifacts.createExtensionArtifactUploadServer,
+        {
+          serverSecret: ctx.serverSecret,
+          organizationId: ctx.organizationId,
+          activityId: ctx.activityId,
+          sessionId: ctx.sessionId,
+          agentKey: ctx.agentKey,
+          extensionKey: String(plan.extensionKey ?? ''),
+          toolId,
+          name: artifact.name,
+          mimeType: artifact.mimeType,
+          bytes: bytes.length,
+          sha256,
+          retentionDays: artifact.retentionDays ?? defaultRetention,
+          ...(preview ? { preview } : {}),
+        },
+      );
+      const response = await fetch(created.uploadUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': artifact.mimeType },
+        body: bytes,
+      });
+      if (!response.ok) throw new Error(`upload_failed:${response.status}`);
+      const body = await response.json().catch(() => null);
+      const storageId = body?.storageId;
+      if (!storageId) throw new Error('upload_without_storage_id');
+      await ctx.convex.mutation(ctx.anyApi.extensionArtifacts.finalizeExtensionArtifactServer, {
+        serverSecret: ctx.serverSecret,
+        artifactId: created.artifactId,
+        storageId,
+        bytes: bytes.length,
+        sha256,
+      });
+      uploaded.push({
+        artifactId: created.artifactId,
+        name: artifact.name,
+        mimeType: artifact.mimeType,
+        bytes: bytes.length,
+        sha256,
+      });
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  // Limpia SIEMPRE ambas representaciones: el mismo payload puede viajar en
+  // `structured` y en `text`; el binario no debe sobrevivir en ninguna.
+  let structured = called?.data?.structured ?? null;
+  let text = called?.data?.text;
+  if (structured && typeof structured === 'object' && !Array.isArray(structured)) {
+    const clone = { ...structured };
+    delete clone.artifact;
+    delete clone.artifacts;
+    structured = clone;
+  }
+  const parsedText = parseExtensionJson(text);
+  if (parsedText && typeof parsedText === 'object' && !Array.isArray(parsedText)) {
+    const clone = { ...parsedText };
+    delete clone.artifact;
+    delete clone.artifacts;
+    text = JSON.stringify(clone);
+  }
+
+  return { uploaded, errors, structured, text };
 }
 
 /**
@@ -511,8 +630,10 @@ async function runExtensionInvocation(input, ctx) {
     );
   }
 
-  const structured = called.data?.structured ?? null;
-  const rawText = typeof called.data?.text === 'string' ? called.data.text : null;
+  const artifactResult = await storeExtensionArtifacts({ called, plan, toolId, input, ctx });
+  const structured = artifactResult?.structured ?? called.data?.structured ?? null;
+  const rawText =
+    artifactResult?.text ?? (typeof called.data?.text === 'string' ? called.data.text : null);
   const isGoogleWorkspace = plan.authProvider === 'google';
   // Google devuelve cuerpos de correos/docs. Se persiste solo una vista previa;
   // el original se consulta en Google (viewUrl) y no queda en la actividad.
@@ -542,6 +663,8 @@ async function runExtensionInvocation(input, ctx) {
       citationCount: citations.length,
       bytes: typeof called.data?.bytes === 'number' ? called.data.bytes : rawText?.length ?? 0,
       deliveredBytes: visibleText?.length ?? 0,
+      artifactCount: artifactResult?.uploaded.length ?? 0,
+      ...(artifactResult?.errors.length ? { artifactErrors: artifactResult.errors.slice(0, 5) } : {}),
       truncated: projection ? !projection.complete : called.data?.truncated === true,
       sourceTruncated: called.data?.truncated === true,
       ...(projection
@@ -566,6 +689,8 @@ async function runExtensionInvocation(input, ctx) {
         : {}),
     },
     items,
+    ...(artifactResult?.uploaded.length ? { artifacts: artifactResult.uploaded } : {}),
+    ...(artifactResult?.errors.length ? { artifactErrors: artifactResult.errors.slice(0, 5) } : {}),
     ...(projection
       ? {
           structured: {

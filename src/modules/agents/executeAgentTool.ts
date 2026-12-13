@@ -65,10 +65,12 @@ import { extractCostQuote, pickQuoteArgs, quoteArgsCanonical } from '@/convex/li
 import {
   assignHarnessActivity,
   enqueueExtensionInvocation,
+  getExtensionArtifact,
   getHarnessActivityResult,
   getHarnessConnections,
   getRunEvents,
   isSafeId,
+  listExtensionArtifacts,
   listSessionExtensions,
   listTenantActivities,
   sendRunCommand,
@@ -1155,6 +1157,72 @@ export async function executeAgentTool(
             toolId,
             waitedMs,
             note: 'Cotización real. Adjunta quoteActivityId en propose_extension_action; el servidor la revalidará.',
+          },
+        };
+      }
+      case 'list_extension_artifacts': {
+        if (!context.organizationId) throw new Error('Falta la organización de la sesión.');
+        if (!context.actorAddress) throw new Error('Esta herramienta requiere sesión de operador verificada.');
+        const extensionKey = asString(call.args.extensionKey, 80);
+        const activityId = asString(call.args.activityId, 120);
+        const limitValue = Number(call.args.limit ?? 20);
+        const rows = await listExtensionArtifacts({
+          organizationId: context.organizationId,
+          actorAddress: context.actorAddress,
+          ...(activityId ? { activityId } : {}),
+          ...(extensionKey ? { extensionKey } : {}),
+          limit: Number.isFinite(limitValue) ? Math.max(1, Math.min(Math.trunc(limitValue), 50)) : 20,
+        });
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            count: rows.length,
+            artifacts: rows.map((row) => ({
+              artifactId: row.artifactId,
+              name: row.name,
+              mimeType: row.mimeType,
+              bytes: row.bytes,
+              createdAt: row.createdAt,
+              activityId: row.activityId,
+              extensionKey: row.extensionKey,
+              agentKey: row.agentKey,
+              ...(row.preview ? { preview: row.preview.slice(0, 500) } : {}),
+            })),
+            note: 'Metadata y artifactId reales; el binario se consulta por la API autorizada. No inventes contenido.',
+          },
+        };
+      }
+      case 'get_extension_artifact': {
+        if (!context.actorAddress) throw new Error('Esta herramienta requiere sesión de operador verificada.');
+        const artifactId = asString(call.args.artifactId, 120);
+        if (!artifactId) return { tool: call.tool, ok: false, error: 'Falta artifactId.' };
+        const artifact = await getExtensionArtifact({
+          artifactId,
+          actorAddress: context.actorAddress,
+        });
+        if (!artifact) {
+          return { tool: call.tool, ok: false, error: 'El artefacto no existe, expiró o no pertenece a tu organización.' };
+        }
+        return {
+          tool: call.tool,
+          ok: true,
+          data: {
+            artifact: {
+              artifactId: artifact.artifactId,
+              name: artifact.name,
+              mimeType: artifact.mimeType,
+              bytes: artifact.bytes,
+              sha256: artifact.sha256,
+              createdAt: artifact.createdAt,
+              retentionUntil: artifact.retentionUntil,
+              activityId: artifact.activityId,
+              extensionKey: artifact.extensionKey,
+              agentKey: artifact.agentKey,
+              ...(artifact.preview ? { preview: artifact.preview.slice(0, 1_500) } : {}),
+            },
+            downloadPath: `/api/orchestration/extensions/artifacts/${artifact.artifactId}?download=1`,
+            note: 'Usa artifactId para referenciarlo o descárgalo por la ruta autorizada. No hay base64 en el contexto.',
           },
         };
       }
