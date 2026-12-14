@@ -102,3 +102,16 @@ test('P5: POST /v1/proposals/:id/decide confirma una propuesta una sola vez', as
     assert.equal(second.status, 409);
   });
 });
+
+
+test('P5: /openapi.json publica el contrato', async () => {
+  const store = await JsonStore.open(null);
+  await withServer({ store, model: new FakeModel([]), tools: new FakeToolExecutor() }, async (base) => {
+    const response = await fetch(`${base}/openapi.json`);
+    assert.equal(response.status, 200);
+    const spec = await response.json();
+    assert.equal(spec.openapi, '3.1.0');
+    assert.ok(spec.paths['/v1/turns']);
+    assert.ok(spec.paths['/v1/proposals/{id}/decide']);
+  });
+});

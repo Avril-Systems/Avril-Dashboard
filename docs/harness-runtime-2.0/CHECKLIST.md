@@ -84,14 +84,15 @@ anotar el bloqueo.
 - [x] Tests de reclamación, recuperación, fallo y reapertura (4/4)
 - [x] Scheduler de jobs por intervalo que encola sin ráfagas (`Scheduler.tick`)
 - [x] Comando `avril daemon` (cola + scheduler + handler de kernel)
-- [ ] Heartbeat/observabilidad del daemon
+- [x] Heartbeat del daemon (`writeHeartbeat/readHeartbeat`) y estado de cola en `avril daemon`
 
 ## P5 — API
 
 - [x] `POST /v1/turns`, `GET /v1/turns/:id`, `GET /v1/turns/:id/events` (SSE), `cancel`, `capabilities`
 - [x] Auth por token opcional; `avril serve`
 - [x] Tests con fetch local (2/2)
-- [ ] Contrato `/v1` publicado (OpenAPI) y compatibilidad con proxy `/api/chat/respond`
+- [x] Contrato `/v1` publicado en `GET /openapi.json`
+- [ ] Proxy de compatibilidad con `/api/chat/respond` (flag ya existe)
 
 ## P6 — Contexto v2
 

@@ -87,3 +87,23 @@ test('P4: scheduler encola por vencimiento sin ráfagas', async () => {
   assert.equal((await queue.list()).length, 1);
   assert.equal(await scheduler.tick(120_000, queue), 1);
 });
+
+
+test('P4: heartbeat se escribe y se lee', async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { writeHeartbeat, readHeartbeat } = await import('../src/daemon.ts');
+  const dir = await mkdtemp(path.join(tmpdir(), 'avril-hb-'));
+  const file = path.join(dir, 'heartbeat.json');
+  assert.equal(await readHeartbeat(file), null);
+  await writeHeartbeat(file, {
+    workerId: 'w1',
+    at: '2026-12-14T00:00:00.000Z',
+    queue: { queued: 1, running: 0, failed: 0, completed: 3 },
+    updatedAt: 1,
+  });
+  const heartbeat = await readHeartbeat(file);
+  assert.equal(heartbeat.workerId, 'w1');
+  assert.equal(heartbeat.queue.completed, 3);
+});

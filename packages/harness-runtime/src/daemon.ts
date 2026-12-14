@@ -238,3 +238,29 @@ export class Scheduler {
     return enqueued;
   }
 }
+
+
+/** ---------- Heartbeat del daemon (P4) ---------- */
+
+export type DaemonHeartbeat = {
+  workerId: string;
+  at: string;
+  queue: { queued: number; running: number; failed: number; completed: number };
+  updatedAt: number;
+};
+
+export async function writeHeartbeat(path: string | null, heartbeat: DaemonHeartbeat): Promise<void> {
+  if (!path) return;
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, JSON.stringify(heartbeat), 'utf8');
+  await rename(tmp, path);
+}
+
+export async function readHeartbeat(path: string): Promise<DaemonHeartbeat | null> {
+  try {
+    return JSON.parse(await readFile(path, 'utf8')) as DaemonHeartbeat;
+  } catch {
+    return null;
+  }
+}

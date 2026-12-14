@@ -51,6 +51,26 @@ function readBody(request: IncomingMessage, limit: number): Promise<string> {
   });
 }
 
+export const OPENAPI_SPEC = {
+  openapi: '3.1.0',
+  info: { title: 'Avril Harness API', version: '1.0.0' },
+  paths: {
+    '/health': { get: { summary: 'Liveness' } },
+    '/v1/capabilities': { get: { summary: 'Capacidades del runtime' } },
+    '/v1/turns': {
+      post: {
+        summary: 'Crea un turno asíncrono',
+        requestBody: { required: true },
+        responses: { '202': { description: 'turnId' } },
+      },
+    },
+    '/v1/turns/{id}': { get: { summary: 'Estado y resultado del turno' } },
+    '/v1/turns/{id}/events': { get: { summary: 'SSE de eventos' } },
+    '/v1/turns/{id}/cancel': { post: { summary: 'Cancela el turno' } },
+    '/v1/proposals/{id}/decide': { post: { summary: 'Confirma una propuesta' } },
+  },
+} as const;
+
 function sendJson(response: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
   response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
@@ -66,6 +86,10 @@ export function createHarnessServer(deps: HarnessServerDeps): Server {
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (request.method === 'GET' && url.pathname === '/health') {
         sendJson(response, 200, { ok: true });
+        return;
+      }
+      if (request.method === 'GET' && url.pathname === '/openapi.json') {
+        sendJson(response, 200, OPENAPI_SPEC);
         return;
       }
       if (deps.token) {

@@ -15,7 +15,7 @@ import { runTurn, type TurnCommand } from './kernel.ts';
 import { createBuiltinTools } from './tools/builtin.ts';
 import { createOpenAICompatibleModel } from './models/openaiCompatible.ts';
 import { createHarnessServer } from './server.ts';
-import { FileQueue, Scheduler, runDaemonOnce } from './daemon.ts';
+import { FileQueue, Scheduler, runDaemonOnce, writeHeartbeat } from './daemon.ts';
 import type { ModelPort } from '../../harness-core/src/ports/index.ts';
 import { InMemoryAudit, InMemoryTelemetry } from '../../harness-core/src/index.ts';
 import { JsonProvenanceStore } from './provenanceStore.ts';
@@ -146,6 +146,18 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     });
     while (running) {
       await scheduler.tick(Date.now(), queue);
+      const items = await queue.list();
+      await writeHeartbeat(path.join(home, 'daemon-heartbeat.json'), {
+        workerId,
+        at: new Date().toISOString(),
+        queue: {
+          queued: items.filter((item) => item.status === 'queued').length,
+          running: items.filter((item) => item.status === 'running').length,
+          failed: items.filter((item) => item.status === 'failed').length,
+          completed: items.filter((item) => item.status === 'completed').length,
+        },
+        updatedAt: Date.now(),
+      });
       await runDaemonOnce({
         queue,
         workerId,
