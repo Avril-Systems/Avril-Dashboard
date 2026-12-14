@@ -126,7 +126,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
   const storePath = path.join(home, 'state.json');
 
   if (command === 'doctor') {
-    const resolved = resolveModel([], out.env);
+    const resolved = resolveModel(argv, out.env);
     out.stdout(
       [
         'avril doctor',

@@ -136,3 +136,12 @@ test('H3: resolveModel devuelve el id real del modelo, no la etiqueta', () => {
   assert.equal(configured.modelId, 'deepseek-v4');
   assert.match(configured.label, /deepseek-v4 @/);
 });
+
+
+test('H3: doctor --fake reporta el modelo fake disponible', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'avril-doctor-'));
+  const io = capture();
+  const code = await runCli(['doctor', '--fake'], { env: { AVRIL_HOME: home }, stdout: io.stdout, stderr: io.stderr });
+  assert.equal(code, 0, io.errors());
+  assert.match(io.text(), /model: fake/);
+});
