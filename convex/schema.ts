@@ -766,6 +766,21 @@ export default defineSchema({
    * INTERPRETATIVO del modelo (objetivo, plan, próximos pasos, último error).
    * No duplica resultados: solo referencias y resúmenes cortos.
    */
+  /**
+   * P2 — idempotencia persistente de turnos del kernel.
+   * Una fila por (organización, sesión, agente, idempotencyKey). Guarda el
+   * resultado ya producido para no re-ejecutar el turno.
+   */
+  harnessTurns: defineTable({
+    organizationId: v.id('organizations'),
+    sessionId: v.string(),
+    agentKey: v.string(),
+    idempotencyKey: v.string(),
+    result: v.any(),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  }).index('by_scope_key', ['organizationId', 'sessionId', 'agentKey', 'idempotencyKey']),
+
   agentCheckpoints: defineTable({
     organizationId: v.id('organizations'),
     sessionId: v.id('orchestrationSessions'),

@@ -164,3 +164,25 @@ test('Convex adapter: appendEvent usa appendOrchestrationEvent', async () => {
   assert.equal(deps.calls.events.length, 1);
   assert.equal(deps.calls.events[0].sessionId, 'sess_c');
 });
+
+
+test('Convex adapter: idempotencia usa las funciones de harnessTurns', async () => {
+  const saved = [];
+  const deps = fakeDeps({
+    async getTurnResult(input) {
+      assert.equal(input.idempotencyKey, 'k1');
+      return { result: { text: 'cacheado' } };
+    },
+    async saveTurnResult(input) {
+      saved.push(input);
+      return 'id';
+    },
+  });
+  const store = createConvexStore(deps);
+  const cached = await store.getTurnResult(SCOPE, 'k1');
+  assert.deepEqual(cached, { result: { text: 'cacheado' } });
+  await store.saveTurnResult(SCOPE, 'k1', { text: 'nuevo' });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].idempotencyKey, 'k1');
+  assert.deepEqual(saved[0].result, { text: 'nuevo' });
+});

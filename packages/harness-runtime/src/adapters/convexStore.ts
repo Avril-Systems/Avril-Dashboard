@@ -43,6 +43,8 @@ export type ConvexStoreDeps = {
   recordInferenceUsage: Dep;
   createAgentCheckpoint: Dep;
   getLatestAgentCheckpoint?: Dep;
+  getTurnResult?: Dep;
+  saveTurnResult?: Dep;
   createAgentToolProposal: Dep;
   claimAgentToolProposal: Dep;
   appendOrchestrationEvent?: Dep;
@@ -173,6 +175,29 @@ export function createConvexStore(deps: ConvexStoreDeps): StorePort {
         budget: {},
       });
       return { checkpointId };
+    },
+
+    async getTurnResult(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null> {
+      if (!deps.getTurnResult || !scope.sessionId || !scope.agentKey) return null;
+      const row = await deps.getTurnResult({
+        organizationId: scope.organizationId,
+        sessionId: scope.sessionId,
+        agentKey: scope.agentKey,
+        idempotencyKey,
+      });
+      if (!row) return null;
+      return { result: row.result };
+    },
+
+    async saveTurnResult(scope: Scope, idempotencyKey: string, result: unknown): Promise<void> {
+      if (!deps.saveTurnResult || !scope.sessionId || !scope.agentKey) return;
+      await deps.saveTurnResult({
+        organizationId: scope.organizationId,
+        sessionId: scope.sessionId,
+        agentKey: scope.agentKey,
+        idempotencyKey,
+        result,
+      });
     },
 
     async getLatestCheckpoint(scope: Scope) {

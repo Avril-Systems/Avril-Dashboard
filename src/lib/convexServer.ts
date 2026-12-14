@@ -1471,3 +1471,36 @@ export async function saveResearchProfile(args: {
     ...args,
   })) as ResearchProfileRow;
 }
+
+/**
+ * P2 — idempotencia persistente de turnos del kernel.
+ * Solo servidor: usa el secreto compartido y la tabla `harnessTurns`.
+ */
+export async function getHarnessTurnResult(args: {
+  organizationId: string;
+  sessionId: string;
+  agentKey: string;
+  idempotencyKey: string;
+}): Promise<{ result: unknown } | null> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).query('harnessTurns:getTurnResultServer', {
+    ...args,
+    serverSecret,
+  });
+}
+
+export async function saveHarnessTurnResult(args: {
+  organizationId: string;
+  sessionId: string;
+  agentKey: string;
+  idempotencyKey: string;
+  result: unknown;
+}): Promise<string> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('harnessTurns:saveTurnResultServer', {
+    ...args,
+    serverSecret,
+  });
+}

@@ -68,7 +68,8 @@ anotar el bloqueo.
 - [ ] Validación de paridad con trazas reales de `route.ts` (entorno aislado)
 - [x] Escrituras `direct` ejecutan en el turno (incluye `delegate_to_agent`); reutiliza `executeConfirmedAgentTool` y su flujo de delegación
 - [x] Presupuesto de familia: cálculo reutilizado + gate opt-in por comando (`enforceFamilyBudget`)
-- [x] Idempotencia local de turno (`idempotencyKey` + `getTurnResult/saveTurnResult` en JsonStore); Convex pendiente de función de soporte
+- [x] Idempotencia persistente: `JsonStore` y Convex (`harnessTurns` + funciones server) integradas en el adaptador
+- [ ] Desplegar/validar `harnessTurns` en entorno Convex aislado
 
 ## P3 — CLI
 
