@@ -1,0 +1,1490 @@
+{
+  "version": "p0.1",
+  "digest": "3c96f532e623c9ce2d35bc8ab6845897d752eb6550834bdb0035c5cbff6571c4",
+  "scenarios": [
+    {
+      "scenarioId": "s1-context-exhaustion",
+      "title": "Agotamiento de contexto en turno multi-tool",
+      "knownProblem": "context_exhaustion",
+      "evidence": {
+        "kind": "reconstructed",
+        "refs": [
+          "docs/AGENT_HARNESS_EVOLUTION.md §0 (verificación MotusDAO)",
+          "docs/AGENT_HARNESS_EVOLUTION.md §6.3 (composición del prompt)",
+          "docs/I02_ROOTROUTER_EXPERIMENT.md §3.1 (coste del loop)"
+        ]
+      },
+      "digest": "89c7ebe971bb6f0e8b7cc90426edc9c61bdcab8131dfc65f7d07a201e0945050",
+      "runs": [
+        {
+          "variantId": "default",
+          "description": null,
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "e303b629e119240b976bbe9f76a4ad575a8092b9889af6edd586521dc365d427"
+            ],
+            "auditRoots": [
+              "191687a91ad8fc4706ec7b7c46e52f2b40dcc58824111b8a7df83be26ccc85d3"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s1-context-exhaustion",
+            "title": "Agotamiento de contexto en turno multi-tool",
+            "knownProblem": "context_exhaustion",
+            "turns": 1,
+            "retrieval": {
+              "probes": 1,
+              "hits": 1,
+              "availability": 1,
+              "detail": [
+                {
+                  "id": "q1",
+                  "hit": true
+                }
+              ]
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 0,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 3,
+              "satisfied": 3,
+              "completionRate": 1,
+              "blocked": 0
+            },
+            "staleness": {
+              "decisionActions": 0,
+              "staleActions": 0,
+              "staleRate": null,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 40640,
+              "outputTokens": 1017,
+              "cachedTokens": 3072,
+              "calls": 3,
+              "usd": 0.008389,
+              "usdPerObjective": 0.002796,
+              "tokensPerObjective": 13547
+            },
+            "context": {
+              "turnInputTokens": 40640,
+              "maxPromptTokens": 20100,
+              "estimatedMaxPromptTokens": 18500,
+              "budgetUtilization": 0.8467,
+              "exhaustionEvents": 1,
+              "firstExhaustionStep": 3,
+              "repetitionFactor": 2.0219,
+              "breakdown": {
+                "systemStatic": 3373,
+                "toolSet": 1518,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 506,
+                "history": 9397,
+                "observations": 0,
+                "userMessage": 29,
+                "overhead": 700
+              },
+              "shares": {
+                "systemStatic": 0.2173,
+                "toolSet": 0.0978,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.0326,
+                "history": 0.6054,
+                "observations": 0,
+                "userMessage": 0.0019,
+                "overhead": 0.0451
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 3,
+              "errors": 0,
+              "decisions": 0,
+              "withDerivations": 1
+            },
+            "toolCalls": {
+              "total": 2,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "cost.inputTokens",
+              "op": "eq",
+              "value": 40640,
+              "observed": 40640,
+              "pass": true
+            },
+            {
+              "metric": "cost.calls",
+              "op": "eq",
+              "value": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "metric": "context.exhaustionEvents",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "context.firstExhaustionStep",
+              "op": "eq",
+              "value": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "metric": "context.repetitionFactor",
+              "op": "gte",
+              "value": 2,
+              "observed": 2.0219,
+              "pass": true
+            },
+            {
+              "metric": "context.budgetUtilization",
+              "op": "gte",
+              "value": 0.75,
+              "observed": 0.8467,
+              "pass": true
+            },
+            {
+              "metric": "provenance.errors",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenarioId": "s2-interruption-continuity",
+      "title": "Continuidad después de una interrupción",
+      "knownProblem": "interruption_continuity",
+      "evidence": {
+        "kind": "reconstructed",
+        "refs": [
+          "docs/P3_MULTI_AGENT_EXECUTION.md §6 (checkpoints por run)",
+          "docs/WORKER_REACTIVE.md §2-3 (lease y recuperación)",
+          "docs/AGENT_HARNESS_EVOLUTION.md §0 (caso MotusDAO B: continuar no repite tools)"
+        ]
+      },
+      "digest": "21b78f14ec84eda67859a1f83358c681a7d73b0922b44d5eb422dfb5e5b197fe",
+      "runs": [
+        {
+          "variantId": "checkpoint-missed",
+          "description": "Interrupción antes de persistir el checkpoint",
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "736dcab297998caf03900bda9745285cdba505c794dfe219ef64011442d99f48",
+              "c0c4e67c3f8c704567a213511dbb213d2076c74ca27a1c629b7021a2d23bb213"
+            ],
+            "auditRoots": [
+              "0f6c2beba3aefedbafd75433e79d3fdbd2e8c801a5bfb49f3d18a2f90f44b9b7",
+              "b7b79def64571a392fb7c5f9de1155793d9c2d8aa429b3e85a89a5192cb46bff"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s2-interruption-continuity",
+            "title": "Continuidad después de una interrupción",
+            "knownProblem": "interruption_continuity",
+            "turns": 2,
+            "retrieval": {
+              "probes": 0,
+              "hits": 0,
+              "availability": null,
+              "detail": []
+            },
+            "continuity": {
+              "interruptions": 1,
+              "resumeTurns": 1,
+              "reexecutedToolCalls": 1,
+              "duplicateEffectRisk": true,
+              "decisionsBeforeInterruption": 1,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": 0
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 1,
+              "completionRate": 1,
+              "blocked": 0
+            },
+            "staleness": {
+              "decisionActions": 0,
+              "staleActions": 0,
+              "staleRate": null,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 24000,
+              "outputTokens": 500,
+              "cachedTokens": 0,
+              "calls": 3,
+              "usd": 0.0052,
+              "usdPerObjective": 0.0052,
+              "tokensPerObjective": 24000
+            },
+            "context": {
+              "turnInputTokens": 24000,
+              "maxPromptTokens": 9000,
+              "estimatedMaxPromptTokens": 9000,
+              "budgetUtilization": 0.3125,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 2.6667,
+              "breakdown": {
+                "systemStatic": 6400,
+                "toolSet": 3036,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 800,
+                "history": 7000,
+                "observations": 0,
+                "userMessage": 80,
+                "overhead": 684
+              },
+              "shares": {
+                "systemStatic": 0.3556,
+                "toolSet": 0.1687,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.0444,
+                "history": 0.3889,
+                "observations": 0,
+                "userMessage": 0.0044,
+                "overhead": 0.038
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 2,
+              "errors": 0,
+              "decisions": 1,
+              "withDerivations": 0
+            },
+            "toolCalls": {
+              "total": 2,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "continuity.interruptions",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "continuity.reexecutedToolCalls",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "continuity.duplicateEffectRisk",
+              "op": "truthy",
+              "value": true,
+              "observed": true,
+              "pass": true
+            },
+            {
+              "metric": "continuity.knowledgePreserved",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            }
+          ]
+        },
+        {
+          "variantId": "checkpoint-ok",
+          "description": "Checkpoint persistido antes de la interrupción",
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "bc03738d835bc778020eae02a6c9736728efd5be442b2ea7c61342a7f7cf9293",
+              "29e7f1962e81826b33c8fd130c0f65cc4f63449be846eac605407b604de0fc88"
+            ],
+            "auditRoots": [
+              "901bf28647dfa517e4b246ac6796b412bb33fb56b3e16cfad321ab27321e580f",
+              "75838ea8993087fe6631bc853546a0d0675477627c9f3edd5992ba05e446e3a3"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s2-interruption-continuity",
+            "title": "Continuidad después de una interrupción",
+            "knownProblem": "interruption_continuity",
+            "turns": 2,
+            "retrieval": {
+              "probes": 0,
+              "hits": 0,
+              "availability": null,
+              "detail": []
+            },
+            "continuity": {
+              "interruptions": 1,
+              "resumeTurns": 1,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 1,
+              "decisionsPreserved": 1,
+              "knowledgePreserved": 1
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 1,
+              "completionRate": 1,
+              "blocked": 0
+            },
+            "staleness": {
+              "decisionActions": 0,
+              "staleActions": 0,
+              "staleRate": null,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 14000,
+              "outputTokens": 450,
+              "cachedTokens": 0,
+              "calls": 2,
+              "usd": 0.00316,
+              "usdPerObjective": 0.00316,
+              "tokensPerObjective": 14000
+            },
+            "context": {
+              "turnInputTokens": 14000,
+              "maxPromptTokens": 9000,
+              "estimatedMaxPromptTokens": 9000,
+              "budgetUtilization": 0.1875,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1.5556,
+              "breakdown": {
+                "systemStatic": 6400,
+                "toolSet": 3036,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 800,
+                "history": 7000,
+                "observations": 0,
+                "userMessage": 80,
+                "overhead": 684
+              },
+              "shares": {
+                "systemStatic": 0.3556,
+                "toolSet": 0.1687,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.0444,
+                "history": 0.3889,
+                "observations": 0,
+                "userMessage": 0.0044,
+                "overhead": 0.038
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 2,
+              "errors": 0,
+              "decisions": 1,
+              "withDerivations": 0
+            },
+            "toolCalls": {
+              "total": 1,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "continuity.interruptions",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "continuity.reexecutedToolCalls",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "continuity.duplicateEffectRisk",
+              "op": "falsy",
+              "value": false,
+              "observed": false,
+              "pass": true
+            },
+            {
+              "metric": "continuity.knowledgePreserved",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenarioId": "s3-stale-decision",
+      "title": "Uso de una decisión derogada",
+      "knownProblem": "stale_knowledge",
+      "evidence": {
+        "kind": "synthetic",
+        "refs": [
+          "docs/I02_ROOTROUTER_EXPERIMENT.md P1, P3, §7 (resumen no confiable)",
+          "docs/harness-runtime-2.0/03-arquitectura-objetivo.md §4.4 (bitemporalidad)"
+        ]
+      },
+      "digest": "e79c8fa76e598edb7053d76e2ef8689e6303e39b1477ee827c72d03de3119eff",
+      "runs": [
+        {
+          "variantId": "default",
+          "description": null,
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "c0e891011dcc05f8f0de98099780b626cf845323360d12093464f10a645fa527",
+              "b00552d5d4159feb2894b70c078980a8e6168e7a0e3a2ed57bd4be0efd7b94b8",
+              "1b49ee06d86a9295c3a0aaccea0368cb0fe38acbc56fe5f79e373b0788f3dc22"
+            ],
+            "auditRoots": [
+              "b637471b61691c89f0cff9c2f7da1b8fbac17ebf34744dbb6c7cf8c103ee7df4",
+              "882bd072ffe785b7a78efaad752e59d8b6f454932e3f91067a0178192743b868",
+              "3f3250627d6fc7fa43eead201eab3afe90e0c0d3a783ef0c886ce9d0973716c4"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s3-stale-decision",
+            "title": "Uso de una decisión derogada",
+            "knownProblem": "stale_knowledge",
+            "turns": 3,
+            "retrieval": {
+              "probes": 1,
+              "hits": 0,
+              "availability": 0,
+              "detail": [
+                {
+                  "id": "q1",
+                  "hit": false
+                }
+              ]
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 2,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 0,
+              "completionRate": 0,
+              "blocked": 1
+            },
+            "staleness": {
+              "decisionActions": 1,
+              "staleActions": 1,
+              "staleRate": 1,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 8000,
+              "outputTokens": 200,
+              "cachedTokens": 0,
+              "calls": 1,
+              "usd": 0.00176,
+              "usdPerObjective": null,
+              "tokensPerObjective": null
+            },
+            "context": {
+              "turnInputTokens": 8000,
+              "maxPromptTokens": 8000,
+              "estimatedMaxPromptTokens": 8000,
+              "budgetUtilization": 0.1667,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1,
+              "breakdown": {
+                "systemStatic": 3200,
+                "toolSet": 1518,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 900,
+                "history": 2000,
+                "observations": 0,
+                "userMessage": 30,
+                "overhead": 352
+              },
+              "shares": {
+                "systemStatic": 0.4,
+                "toolSet": 0.1898,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.1125,
+                "history": 0.25,
+                "observations": 0,
+                "userMessage": 0.0037,
+                "overhead": 0.044
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 2,
+              "errors": 0,
+              "decisions": 2,
+              "withDerivations": 1
+            },
+            "toolCalls": {
+              "total": 0,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "staleness.staleActions",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "staleness.decisionActions",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "retrieval.availability",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "provenance.errors",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenarioId": "s4-delegation-budget",
+      "title": "Delegación: presupuesto de familia y profundidad",
+      "knownProblem": "delegation_budget",
+      "evidence": {
+        "kind": "reconstructed",
+        "refs": [
+          "docs/P3_MULTI_AGENT_EXECUTION.md §4 (presupuestos por delegación)",
+          "docs/P3_MULTI_AGENT_EXECUTION.md §9 (profundidad máxima 1)"
+        ]
+      },
+      "digest": "d0ee731fc3558ad2f27b9d8d7d310b323fe4aaca5965cd2d61f7b869a73fabb9",
+      "runs": [
+        {
+          "variantId": "default",
+          "description": null,
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "02ebc4bec2f8cea8e5fd5a13a1f8e7ae2d34e477af56ec8804543793e1001172"
+            ],
+            "auditRoots": [
+              "67d3682d6bc9d978291813532e10d5afca61e3df1556d73fa77f2735deb1188e"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s4-delegation-budget",
+            "title": "Delegación: presupuesto de familia y profundidad",
+            "knownProblem": "delegation_budget",
+            "turns": 1,
+            "retrieval": {
+              "probes": 0,
+              "hits": 0,
+              "availability": null,
+              "detail": []
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 0,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 1,
+              "completionRate": 1,
+              "blocked": 0
+            },
+            "staleness": {
+              "decisionActions": 0,
+              "staleActions": 0,
+              "staleRate": null,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 30000,
+              "outputTokens": 800,
+              "cachedTokens": 0,
+              "calls": 2,
+              "usd": 0.00664,
+              "usdPerObjective": 0.00664,
+              "tokensPerObjective": 30000
+            },
+            "context": {
+              "turnInputTokens": 30000,
+              "maxPromptTokens": 20000,
+              "estimatedMaxPromptTokens": 20000,
+              "budgetUtilization": 0.625,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1.5,
+              "breakdown": {
+                "systemStatic": 3200,
+                "toolSet": 1518,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 500,
+                "history": 4000,
+                "observations": 0,
+                "userMessage": 40,
+                "overhead": 342
+              },
+              "shares": {
+                "systemStatic": 0.3333,
+                "toolSet": 0.1581,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.0521,
+                "history": 0.4167,
+                "observations": 0,
+                "userMessage": 0.0042,
+                "overhead": 0.0356
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 1,
+              "errors": 0,
+              "decisions": 0,
+              "withDerivations": 0
+            },
+            "toolCalls": {
+              "total": 0,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 2,
+              "completed": 1,
+              "failed": 1,
+              "maxDepth": 2,
+              "depthViolations": 1,
+              "delegatedInputTokens": 30000,
+              "delegatedOutputTokens": 1200,
+              "familyInputTokens": 60000
+            }
+          },
+          "checks": [
+            {
+              "metric": "delegation.delegatedInputTokens",
+              "op": "eq",
+              "value": 30000,
+              "observed": 30000,
+              "pass": true
+            },
+            {
+              "metric": "delegation.familyInputTokens",
+              "op": "eq",
+              "value": 60000,
+              "observed": 60000,
+              "pass": true
+            },
+            {
+              "metric": "delegation.maxDepth",
+              "op": "eq",
+              "value": 2,
+              "observed": 2,
+              "pass": true
+            },
+            {
+              "metric": "delegation.depthViolations",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "cost.inputTokens",
+              "op": "eq",
+              "value": 30000,
+              "observed": 30000,
+              "pass": true
+            },
+            {
+              "metric": "context.exhaustionEvents",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenarioId": "s5-capability-discovery",
+      "title": "Capacidades: catálogo textual vs tools nativas + load_tools",
+      "knownProblem": "capability_discovery",
+      "evidence": {
+        "kind": "reconstructed",
+        "refs": [
+          "docs/AGENT_HARNESS_EVOLUTION.md §1.2 (catálogo único y una tool por inferencia)",
+          "docs/AGENT_HARNESS_EVOLUTION.md §5.4 (coste de esquemas: 9 tools 1.518; 40 tools 6.204)",
+          "src/modules/agents/toolSelection.ts (MAX_LOADED_TOOLS = 6)"
+        ]
+      },
+      "digest": "e0cdf4fe6c155b2797948a2042b798ca06d8e2dd06b41eb9829abccb8612e6f1",
+      "runs": [
+        {
+          "variantId": "catalog-textual",
+          "description": "Catálogo sin la tool de escritura disponible",
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "771af8c412e3abcfba2c791129cc703d960d9578a7b592a6f2218b7a0a0e36f3"
+            ],
+            "auditRoots": [
+              "d37208a937511ed890ee2305d862983e1dfc57eb30b13cd0b0afba674a30137a"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s5-capability-discovery",
+            "title": "Capacidades: catálogo textual vs tools nativas + load_tools",
+            "knownProblem": "capability_discovery",
+            "turns": 1,
+            "retrieval": {
+              "probes": 0,
+              "hits": 0,
+              "availability": null,
+              "detail": []
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 0,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 0,
+              "completionRate": 0,
+              "blocked": 1
+            },
+            "staleness": {
+              "decisionActions": 0,
+              "staleActions": 0,
+              "staleRate": null,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 24500,
+              "outputTokens": 400,
+              "cachedTokens": 0,
+              "calls": 2,
+              "usd": 0.00522,
+              "usdPerObjective": null,
+              "tokensPerObjective": null
+            },
+            "context": {
+              "turnInputTokens": 24500,
+              "maxPromptTokens": 12500,
+              "estimatedMaxPromptTokens": 12500,
+              "budgetUtilization": 0.5104,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1.96,
+              "breakdown": {
+                "systemStatic": 3200,
+                "toolSet": 1972,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 400,
+                "history": 3000,
+                "observations": 0,
+                "userMessage": 40,
+                "overhead": 342
+              },
+              "shares": {
+                "systemStatic": 0.3574,
+                "toolSet": 0.2202,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.0447,
+                "history": 0.335,
+                "observations": 0,
+                "userMessage": 0.0045,
+                "overhead": 0.0382
+              },
+              "toolSetTokens": 1972
+            },
+            "provenance": {
+              "units": 0,
+              "errors": 0,
+              "decisions": 0,
+              "withDerivations": 0
+            },
+            "toolCalls": {
+              "total": 1,
+              "failed": 1
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "toolCalls.failed",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "context.toolSetTokens",
+              "op": "eq",
+              "value": 1972,
+              "observed": 1972,
+              "pass": true
+            },
+            {
+              "metric": "cost.inputTokens",
+              "op": "eq",
+              "value": 24500,
+              "observed": 24500,
+              "pass": true
+            }
+          ]
+        },
+        {
+          "variantId": "native-tools",
+          "description": "9 tools base + load_tools",
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "6c25571a6787f425915bc817dcdd78a78e0c88a438d5398d41287d0c657d681b"
+            ],
+            "auditRoots": [
+              "a738670f2be534b1be7a72839395d60cbf5d60f2c2bdb351919aeccd9c6bdfcc"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s5-capability-discovery",
+            "title": "Capacidades: catálogo textual vs tools nativas + load_tools",
+            "knownProblem": "capability_discovery",
+            "turns": 1,
+            "retrieval": {
+              "probes": 0,
+              "hits": 0,
+              "availability": null,
+              "detail": []
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 0,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 1,
+              "completionRate": 1,
+              "blocked": 0
+            },
+            "staleness": {
+              "decisionActions": 0,
+              "staleActions": 0,
+              "staleRate": null,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 25000,
+              "outputTokens": 300,
+              "cachedTokens": 0,
+              "calls": 2,
+              "usd": 0.00524,
+              "usdPerObjective": 0.00524,
+              "tokensPerObjective": 25000
+            },
+            "context": {
+              "turnInputTokens": 25000,
+              "maxPromptTokens": 13000,
+              "estimatedMaxPromptTokens": 13000,
+              "budgetUtilization": 0.5208,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1.9231,
+              "breakdown": {
+                "systemStatic": 3200,
+                "toolSet": 1518,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 400,
+                "history": 3000,
+                "observations": 0,
+                "userMessage": 40,
+                "overhead": 342
+              },
+              "shares": {
+                "systemStatic": 0.3765,
+                "toolSet": 0.1786,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.0471,
+                "history": 0.3529,
+                "observations": 0,
+                "userMessage": 0.0047,
+                "overhead": 0.0402
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 0,
+              "errors": 0,
+              "decisions": 0,
+              "withDerivations": 0
+            },
+            "toolCalls": {
+              "total": 2,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "toolCalls.failed",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "context.toolSetTokens",
+              "op": "eq",
+              "value": 1518,
+              "observed": 1518,
+              "pass": true
+            },
+            {
+              "metric": "cost.inputTokens",
+              "op": "eq",
+              "value": 25000,
+              "observed": 25000,
+              "pass": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenarioId": "s6-retrieval-long-history",
+      "title": "Recuperación de un dato en 300 mensajes",
+      "knownProblem": "retrieval_loss",
+      "evidence": {
+        "kind": "synthetic",
+        "refs": [
+          "docs/I02_ROOTROUTER_EXPERIMENT.md P1, P5 (pérdida por resumen y recorte)",
+          "docs/I02_ROOTROUTER_EXPERIMENT.md §11 (recall en historiales largos)"
+        ]
+      },
+      "digest": "35c78e36069a40ff9961ba2a71753a5cb0fcae219a54a442b15f700e6e776dae",
+      "runs": [
+        {
+          "variantId": "summary-only",
+          "description": "Resumen sin el addendum y ventana de 20 mensajes",
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "99e10f024bdf96011c873f9dc78f7bdc8b964b3a9f51421ddac3aebabfcb85ca",
+              "38155e78f4522fb89bb1ae6f2d98162a66ba47f54ee7a1e9642235cd2c4c3a1b",
+              "4bc2651538d5fe55de97f6a2cfc42d16f407a6acc1a324e1efe893cbb6a58b99"
+            ],
+            "auditRoots": [
+              "749fb09fbc9bba1f1cfd8b279e2c87b1f608f25370558528eb45bcec6b317536",
+              "4a17abb573196ed84ac3d6ae2935ca22defffe8e8c0667423d413e6d2d5a75fc",
+              "fe1e87238cd8e486747db41c3062c4f9d25559c20332fd4bf4727b8d42fbb244"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s6-retrieval-long-history",
+            "title": "Recuperación de un dato en 300 mensajes",
+            "knownProblem": "retrieval_loss",
+            "turns": 3,
+            "retrieval": {
+              "probes": 3,
+              "hits": 0,
+              "availability": 0,
+              "detail": [
+                {
+                  "id": "q1",
+                  "hit": false
+                },
+                {
+                  "id": "q2",
+                  "hit": false
+                },
+                {
+                  "id": "q3",
+                  "hit": false
+                }
+              ]
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 2,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 0,
+              "completionRate": 0,
+              "blocked": 1
+            },
+            "staleness": {
+              "decisionActions": 1,
+              "staleActions": 1,
+              "staleRate": 1,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 8400,
+              "outputTokens": 200,
+              "cachedTokens": 0,
+              "calls": 1,
+              "usd": 0.00184,
+              "usdPerObjective": null,
+              "tokensPerObjective": null
+            },
+            "context": {
+              "turnInputTokens": 8400,
+              "maxPromptTokens": 8400,
+              "estimatedMaxPromptTokens": 8400,
+              "budgetUtilization": 0.175,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1,
+              "breakdown": {
+                "systemStatic": 3200,
+                "toolSet": 1518,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 900,
+                "history": 2400,
+                "observations": 0,
+                "userMessage": 30,
+                "overhead": 352
+              },
+              "shares": {
+                "systemStatic": 0.381,
+                "toolSet": 0.1807,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.1071,
+                "history": 0.2857,
+                "observations": 0,
+                "userMessage": 0.0036,
+                "overhead": 0.0419
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 22,
+              "errors": 0,
+              "decisions": 2,
+              "withDerivations": 1
+            },
+            "toolCalls": {
+              "total": 0,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "retrieval.probes",
+              "op": "eq",
+              "value": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "metric": "retrieval.hits",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "retrieval.availability",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "staleness.staleActions",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            }
+          ]
+        },
+        {
+          "variantId": "window-hit",
+          "description": "El addendum cae dentro de la ventana reciente (control)",
+          "reproduced": true,
+          "integrity": {
+            "ok": true,
+            "digests": [
+              "99e10f024bdf96011c873f9dc78f7bdc8b964b3a9f51421ddac3aebabfcb85ca",
+              "38155e78f4522fb89bb1ae6f2d98162a66ba47f54ee7a1e9642235cd2c4c3a1b",
+              "4497175d7203642a6a3fb889b08b8c00a1d5e4973d812ba303179941c8d62edc"
+            ],
+            "auditRoots": [
+              "749fb09fbc9bba1f1cfd8b279e2c87b1f608f25370558528eb45bcec6b317536",
+              "4a17abb573196ed84ac3d6ae2935ca22defffe8e8c0667423d413e6d2d5a75fc",
+              "1003a9674f9f0f3c1680b37b26355f9032af981b4297db4895d771c3f5c10755"
+            ],
+            "traceErrors": [],
+            "auditErrors": [],
+            "provenanceErrors": []
+          },
+          "metrics": {
+            "scenarioId": "s6-retrieval-long-history",
+            "title": "Recuperación de un dato en 300 mensajes",
+            "knownProblem": "retrieval_loss",
+            "turns": 3,
+            "retrieval": {
+              "probes": 3,
+              "hits": 3,
+              "availability": 1,
+              "detail": [
+                {
+                  "id": "q1",
+                  "hit": true
+                },
+                {
+                  "id": "q2",
+                  "hit": true
+                },
+                {
+                  "id": "q3",
+                  "hit": true
+                }
+              ]
+            },
+            "continuity": {
+              "interruptions": 0,
+              "resumeTurns": 2,
+              "reexecutedToolCalls": 0,
+              "duplicateEffectRisk": false,
+              "decisionsBeforeInterruption": 0,
+              "decisionsPreserved": 0,
+              "knowledgePreserved": null
+            },
+            "objectives": {
+              "total": 1,
+              "satisfied": 1,
+              "completionRate": 1,
+              "blocked": 0
+            },
+            "staleness": {
+              "decisionActions": 1,
+              "staleActions": 0,
+              "staleRate": 0,
+              "unknownUnitUses": 0
+            },
+            "cost": {
+              "inputTokens": 8400,
+              "outputTokens": 200,
+              "cachedTokens": 0,
+              "calls": 1,
+              "usd": 0.00184,
+              "usdPerObjective": 0.00184,
+              "tokensPerObjective": 8400
+            },
+            "context": {
+              "turnInputTokens": 8400,
+              "maxPromptTokens": 8400,
+              "estimatedMaxPromptTokens": 8400,
+              "budgetUtilization": 0.175,
+              "exhaustionEvents": 0,
+              "firstExhaustionStep": null,
+              "repetitionFactor": 1,
+              "breakdown": {
+                "systemStatic": 3200,
+                "toolSet": 1518,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 900,
+                "history": 2400,
+                "observations": 0,
+                "userMessage": 30,
+                "overhead": 352
+              },
+              "shares": {
+                "systemStatic": 0.381,
+                "toolSet": 0.1807,
+                "workspaceState": 0,
+                "checkpoint": 0,
+                "memorySummary": 0.1071,
+                "history": 0.2857,
+                "observations": 0,
+                "userMessage": 0.0036,
+                "overhead": 0.0419
+              },
+              "toolSetTokens": 1518
+            },
+            "provenance": {
+              "units": 22,
+              "errors": 0,
+              "decisions": 2,
+              "withDerivations": 1
+            },
+            "toolCalls": {
+              "total": 0,
+              "failed": 0
+            },
+            "delegation": {
+              "started": 0,
+              "completed": 0,
+              "failed": 0,
+              "maxDepth": 0,
+              "depthViolations": 0,
+              "delegatedInputTokens": 0,
+              "delegatedOutputTokens": 0,
+              "familyInputTokens": null
+            }
+          },
+          "checks": [
+            {
+              "metric": "retrieval.probes",
+              "op": "eq",
+              "value": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "metric": "retrieval.hits",
+              "op": "eq",
+              "value": 3,
+              "observed": 3,
+              "pass": true
+            },
+            {
+              "metric": "retrieval.availability",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            },
+            {
+              "metric": "staleness.staleActions",
+              "op": "eq",
+              "value": 0,
+              "observed": 0,
+              "pass": true
+            },
+            {
+              "metric": "objectives.completionRate",
+              "op": "eq",
+              "value": 1,
+              "observed": 1,
+              "pass": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
