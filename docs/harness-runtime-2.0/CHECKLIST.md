@@ -170,6 +170,7 @@ anotar el bloqueo.
 
 - [x] Identificador de modelo correcto en CLI (`resolveModel.modelId`)
 - [x] Mismo kernel en CLI/API/daemon y puente/flag del Dashboard
+- [x] Runner compone provenance, auditoría y telemetría con el turno (`createHarnessComposition`)
 - [x] Validación de Convex/Docker/continuidad registrada como pendiente de infraestructura
 
 ## Validación V4 — cierre offline (2026-12-14)

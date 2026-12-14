@@ -11,6 +11,7 @@ import { getAgentToolPort } from './agentToolPort.ts';
 import { runTurn, type TurnResult } from '../../../packages/harness-runtime/src/kernel.ts';
 import { createOpenAICompatibleModel } from '../../../packages/harness-runtime/src/models/openaiCompatible.ts';
 import { createRootRouterSelectionProvider } from '../../../packages/harness-runtime/src/adapters/rootRouter.ts';
+import { createHarnessComposition } from '../../../packages/harness-runtime/src/composition.ts';
 import { createSelectionContextEngine } from '../../../packages/harness-runtime/src/context/engines.ts';
 import { resolveKernelBudgetTokens } from '../../../packages/harness-runtime/src/budgetMap.ts';
 
@@ -68,13 +69,13 @@ export async function runKernelTurn(input: KernelTurnInput): Promise<KernelTurnO
         tools: input.tools ?? [],
         maxSteps: input.maxSteps,
       },
-      {
+      createHarnessComposition({
         store,
         model,
         tools,
         contextEngine: createSelectionContextEngine(),
         contextSelection: createRootRouterSelectionProvider(),
-      },
+      }),
     )) {
       events.push(event);
     }
