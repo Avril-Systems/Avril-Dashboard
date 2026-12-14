@@ -17,7 +17,8 @@ import { createOpenAICompatibleModel } from './models/openaiCompatible.ts';
 import { createHarnessServer } from './server.ts';
 import { FileQueue, Scheduler, runDaemonOnce } from './daemon.ts';
 import type { ModelPort } from '../../harness-core/src/ports/index.ts';
-import { InMemoryAudit, InMemoryProvenance, InMemoryTelemetry } from '../../harness-core/src/index.ts';
+import { InMemoryAudit, InMemoryTelemetry } from '../../harness-core/src/index.ts';
+import { JsonProvenanceStore } from './provenanceStore.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -127,6 +128,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       return 1;
     }
     const store = await JsonStore.open(storePath);
+    const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
     const queue = await FileQueue.open(path.join(home, 'queue.json'));
     const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
     const tools = createBuiltinTools();
@@ -171,7 +173,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
               model: resolved.model,
               tools,
               telemetry: new InMemoryTelemetry(),
-              provenance: new InMemoryProvenance(),
+              provenance,
               audit: new InMemoryAudit(),
             },
           )) {
@@ -196,6 +198,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       store,
       model: resolved.model,
       tools: createBuiltinTools(),
+      provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
       token: out.env.AVRIL_API_TOKEN ?? null,
     });
     await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', () => resolve()));
@@ -254,7 +257,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       model: resolved.model,
       tools: toolPort,
       telemetry: new InMemoryTelemetry(),
-      provenance: new InMemoryProvenance(),
+      provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
       audit: new InMemoryAudit(),
     })) {
       if (event.type === 'turn.completed') {

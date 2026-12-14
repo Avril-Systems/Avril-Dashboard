@@ -96,6 +96,9 @@ anotar el bloqueo.
 ## P6 — Contexto v2
 
 - [x] Recuperación L1 vía `ContextSelectionProvider` (bloque `<memoria_recuperada>` como dato)
+- [x] RootRouter: adaptador SDK (`selectContext`) con interfaz versionada, wiring en `runKernelTurn` y degradación explícita si no está instalado
+- [x] Metacognición longitudinal: `MetacognitionStore` + `runReflectionCycle` (JSON validado, cap 20, selección léxica)
+- [x] Provenance persistente: `JsonProvenanceStore` + CLI (`run`/`serve`/`daemon`)
 - [ ] Artefactos para resultados grandes y `read_artifact`
 - [x] Reanudación: `getLatestCheckpoint` (JsonStore y adaptador Convex) + nota `<checkpoint>` inyectada con `resume: true`
 - [ ] Reanudación con evitación de re-ejecución por firma (tool+argsHash)
@@ -107,8 +110,8 @@ anotar el bloqueo.
 - [x] `ProcessStore`: procesos, hechos con `validFrom/validTo/recordedAt`, obligaciones y cierre
 - [x] `factsAsOf(validAt, txAt)` y `tick` (obligaciones vencidas)
 - [x] Tests de supersesión, vigencia, transacción y obligaciones (2/2)
-- [ ] Bitemporalidad completa (historial de cambios de `validTo`)
-- [ ] Grafos como proyección
+- [x] Bitemporalidad completa: hechos inmutables + `factsAsOf(validAt, txAt)` con versión conocida en cada tiempo
+- [x] Grafo de proceso (`ProcessGraph`): proyección de entidades/hechos/obligaciones y vecindad acotada
 - [ ] Endpoints de proceso en API/CLI
 
 ## P8 — Empaquetado
