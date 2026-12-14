@@ -103,10 +103,12 @@ anotar el bloqueo.
 
 ## P7 — Proceso y bitemporal
 
-- [ ] `processes`, hechos con `validFrom/validTo`, obligaciones
-- [ ] `process.tick`
+- [x] `ProcessStore`: procesos, hechos con `validFrom/validTo/recordedAt`, obligaciones y cierre
+- [x] `factsAsOf(validAt, txAt)` y `tick` (obligaciones vencidas)
+- [x] Tests de supersesión, vigencia, transacción y obligaciones (2/2)
+- [ ] Bitemporalidad completa (historial de cambios de `validTo`)
 - [ ] Grafos como proyección
-- **Estado:** no iniciado en esta sesión (pendiente).
+- [ ] Endpoints de proceso en API/CLI
 
 ## P8 — Empaquetado
 
