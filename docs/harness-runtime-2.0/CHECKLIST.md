@@ -58,7 +58,8 @@ anotar el bloqueo.
 - [ ] Adaptador OpenAI-compatible (se añade en P3; sin ejecución en tests)
 - [x] Tests offline: loop, tool, presupuesto, checkpoint, parada por presupuesto
 - [x] `npm run runtime:test` (5/5)
-- [ ] Integración `route.ts` y adaptador Convex (entorno aislado; bloqueo B3)
+- [x] Adaptador `StorePort` sobre Convex (`createConvexStore` + wiring con wrappers reales) — 4 tests offline
+- [ ] Integración `route.ts` (paridad de golden traces; validación pendiente en entorno aislado)
 
 ## P3 — CLI
 

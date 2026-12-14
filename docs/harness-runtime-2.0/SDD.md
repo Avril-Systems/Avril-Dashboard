@@ -40,7 +40,7 @@ Regla: `harness-core` no importa `next`, `convex`, `react` ni `node:*`; `harness
 |---|---|---|
 | P0 | Línea base, traza/provenance/auditoría, 6 escenarios | ✅ |
 | P1 | Contratos v1, módulos puros, puertos, frontera RootRouter, presupuesto de familia | ✅ |
-| P2 | Kernel de turno portable + adaptador de store local + pruebas | ✅ kernel offline · integración Convex pendiente |
+| P2 | Kernel de turno portable + adaptador de store local + pruebas | 🔄 kernel y adaptador Convex implementados · paridad route.ts pendiente |
 | P3 | CLI (`avril run/chat/replay/doctor`) | 🔄 run/doctor implementados |
 | P4 | Daemon (cola, scheduler, reactor) | ⏳ |
 | P5 | API `/v1` + SSE | 🔄 endpoint + SSE + serve; OpenAPI pendiente |

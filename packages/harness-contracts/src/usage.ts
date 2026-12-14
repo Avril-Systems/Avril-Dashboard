@@ -16,6 +16,8 @@ export type InferenceCallKind = 'chat' | 'tool_followup' | 'interpretation' | 'c
 
 export type UsageRow = {
   callId: string;
+  /** Turno al que pertenece; el adaptador de Convex lo necesita para la traza. */
+  turnId?: string | null;
   step: number;
   kind: InferenceCallKind;
   model: string;

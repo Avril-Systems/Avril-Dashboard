@@ -1,0 +1,45 @@
+/**
+ * Composición del adaptador Convex con las funciones reales del Dashboard.
+ *
+ * No define tablas ni funciones Convex nuevas: solo conecta el puerto
+ * StorePort del runtime con los wrappers existentes. Se validará contra un
+ * entorno aislado; aquí queda tipado y listo para usar.
+ */
+import { createConvexStore } from '../../../packages/harness-runtime/src/adapters/convexStore.ts';
+import {
+  appendOrchestrationEvent,
+  claimAgentToolProposal,
+  createAgentToolProposal,
+  getChatMemory,
+  getOrCreateAgentChat,
+  listRecentMessages,
+  recordAgentToolCall,
+  recordInferenceUsage,
+  sendAgentMessage,
+  sendMessage,
+} from '../convexServer.ts';
+import { createAgentCheckpoint } from '../checkpointServer.ts';
+import {
+  recordAgentMissionUsage,
+  releaseAgentMissionTurn,
+  reserveAgentMissionTurn,
+} from '../missionServer.ts';
+
+export function getConvexHarnessStore() {
+  return createConvexStore({
+    getOrCreateAgentChat,
+    getChatMemory,
+    listRecentMessages,
+    sendMessage,
+    sendAgentMessage,
+    recordAgentToolCall,
+    recordInferenceUsage,
+    createAgentCheckpoint,
+    createAgentToolProposal,
+    claimAgentToolProposal,
+    appendOrchestrationEvent,
+    reserveAgentMissionTurn,
+    releaseAgentMissionTurn,
+    recordAgentMissionUsage,
+  });
+}

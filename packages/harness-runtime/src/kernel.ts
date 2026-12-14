@@ -293,6 +293,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       }
       const usageRow: UsageRow = {
         callId: `step_${step}`,
+        turnId: command.turnId,
         step,
         kind: step === 1 ? 'chat' : 'tool_followup',
         model: command.model.model,
