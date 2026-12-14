@@ -7,6 +7,7 @@ import path from 'node:path';
 import { FakeModel } from '../../harness-core/src/index.ts';
 import { MetacognitionStore, runReflectionCycle } from '../src/metacognition.ts';
 import { JsonProvenanceStore } from '../src/provenanceStore.ts';
+import { JsonAuditStore } from '../src/auditStore.ts';
 
 const SCOPE = { organizationId: 'org_cap', sessionId: 's', agentKey: 'a' };
 
@@ -78,4 +79,29 @@ test('Provenance persistente: registra, enlaza y reabre', async () => {
   assert.equal(target.derivations.length, 1);
   assert.equal(target.derivations[0].from, 'ku_1');
   assert.equal((await reopened.neighborhood('ku_2', 2)).length, 2);
+});
+
+
+test('H2: auditoría persistente conserva la cadena al reabrir', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'avril-audit-'));
+  const file = path.join(dir, 'audit.json');
+  const store = await JsonAuditStore.open(file);
+  const base = {
+    version: '1.0.0',
+    at: '2026-01-01T00:00:00.000Z',
+    turnId: 'turn_a',
+    action: 'tool.completed',
+    actor: 'agent:test',
+    target: 'echo',
+    argsHash: 'a',
+    resultHash: 'r',
+    payloadHash: 'p',
+  };
+  await store.append({ ...base, seq: 0 });
+  await store.append({ ...base, seq: 1 });
+  const reopened = await JsonAuditStore.open(file);
+  const chain = await reopened.chain('turn_a');
+  assert.equal(chain.recordCount, 2);
+  assert.equal(chain.records[1].prevHash, chain.records[0].hash);
+  assert.equal((await reopened.anchor('turn_a')).anchored, false);
 });

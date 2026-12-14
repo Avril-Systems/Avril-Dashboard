@@ -20,13 +20,16 @@ import { createOpenAICompatibleModel } from './models/openaiCompatible.ts';
 import { createHarnessServer } from './server.ts';
 import { FileQueue, Scheduler, runDaemonOnce, writeHeartbeat } from './daemon.ts';
 import type { ModelPort } from '../../harness-core/src/ports/index.ts';
-import { InMemoryAudit, InMemoryTelemetry } from '../../harness-core/src/index.ts';
+
 import { JsonProvenanceStore } from './provenanceStore.ts';
 import { JsonArtifactStore } from './artifacts.ts';
 import { ProcessStore } from './process.ts';
 import { compareTraces, parseTraceJsonl } from './parity.ts';
 import { resolveProfile } from './profiles.ts';
 import { MetacognitionStore } from './metacognition.ts';
+import { JsonAuditStore } from './auditStore.ts';
+import { pricingFromEnv } from './pricing.ts';
+import { JsonlTelemetry } from './telemetryStore.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -88,7 +91,7 @@ export function resolveModel(argv: string[], env: CliIo['env']): { model: ModelP
   const modelName = env.AVRIL_MODEL ?? env.INFERENCE_MODEL;
   if (!baseUrl || !apiKey || !modelName) return null;
   return {
-    model: createOpenAICompatibleModel({ baseUrl, apiKey }),
+    model: createOpenAICompatibleModel({ baseUrl, apiKey, pricing: pricingFromEnv(env) }),
     label: `${modelName} @ ${baseUrl}`,
     modelId: modelName,
   };
@@ -240,6 +243,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const tools = createBuiltinTools(artifacts);
     const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
     const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
+    const audit = await JsonAuditStore.open(path.join(home, 'audit.json'));
+    const telemetry = await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl'));
     const session = flag(argv, '--session') ?? 'chat';
     const agent = flag(argv, '--agent') ?? 'assistant';
     const org = flag(argv, '--org') ?? 'local';
@@ -267,7 +272,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
           model: { provider: 'configured', model: resolved.modelId },
           tools: [],
         },
-        { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry: new InMemoryTelemetry(), audit: new InMemoryAudit() },
+        { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry, audit },
       )) {
         if (event.type === 'turn.completed') out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
         if (event.type === 'turn.failed') {
@@ -325,6 +330,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
     const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
     const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
+    const audit = await JsonAuditStore.open(path.join(home, 'audit.json'));
+    const telemetry = await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl'));
     const queue = await FileQueue.open(path.join(home, 'queue.json'));
     const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
     const tools = createBuiltinTools(artifacts);
@@ -380,11 +387,11 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
               store,
               model: resolved.model,
               tools,
-              telemetry: new InMemoryTelemetry(),
+              telemetry,
               provenance,
               artifacts,
               metacognition,
-              audit: new InMemoryAudit(),
+              audit,
             },
           )) {
             if (event.type === 'turn.failed') throw new Error(`${event.code}: ${event.message}`);
@@ -410,6 +417,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       model: resolved.model,
       tools: createBuiltinTools(artifacts),
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
+      audit: await JsonAuditStore.open(path.join(home, 'audit.json')),
+      telemetry: await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl')),
       token: out.env[profile.api.tokenEnv] ?? null,
     });
     await new Promise<void>((resolve) => server.listen(port, profile.api.host, () => resolve()));
@@ -448,6 +457,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
   const store = await JsonStore.open(storePath);
   const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
   const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
+  const audit = await JsonAuditStore.open(path.join(home, 'audit.json'));
+  const telemetry = await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl'));
   const toolPort = createBuiltinTools(artifacts);
   const scope = { organizationId: org, sessionId: session, agentKey: agent };
   const turnId = `cli_${Date.now().toString(36)}`;
@@ -469,11 +480,11 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       store,
       model: resolved.model,
       tools: toolPort,
-      telemetry: new InMemoryTelemetry(),
+      telemetry,
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
       artifacts,
       metacognition,
-      audit: new InMemoryAudit(),
+      audit,
     })) {
       if (event.type === 'turn.completed') {
         out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);

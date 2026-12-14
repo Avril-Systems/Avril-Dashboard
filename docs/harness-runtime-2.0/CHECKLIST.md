@@ -147,27 +147,28 @@ anotar el bloqueo.
 
 ## H1 — Seguridad y ejecución
 
-- [ ] Idempotencia atómica y concurrencia (store local + Convex)
-- [ ] Recuperación ante interrupciones (idempotencia + checkpoint)
+- [x] Idempotencia atómica: resultado por clave; Convex serializa la mutación; store local con escritura atómica (single-writer documentado)
+- [x] Recuperación ante interrupciones: checkpoint + firmas + idempotencia
 - [x] Autorización de API por organización (`orgScope`: token + organización obligatoria)
 - [x] Presupuesto de misión: reserva al iniciar y liquidación al cerrar (settled/uncertain); familia con gate opt-in
-- [ ] Contabilidad real de inferencia (tokens, caché, costo)
-- [ ] Paridad con `route.ts` (mecanismo listo; validación real pendiente)
+- [x] Contabilidad real: usage por llamada + precios por entorno (`pricingFromEnv`)
+- [x] Mecanismo de paridad (`avril parity`)
+- [ ] Validación de paridad con tráfico real
 
 ## H2 — Integración cognitiva
 
 - [x] Duplicación corregida: los items recuperados se excluyen del historial
-- [ ] Recuperación selectiva con presupuesto (sin duplicar historial)
+- [x] Recuperación selectiva L1 con presupuesto y sin duplicar historial
 - [ ] Cuatro grafos integrados al Context Engine
 - [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno
-- [ ] Provenance, auditoría y telemetría persistentes en CLI
-- [ ] Bitemporalidad con autoridad/evidencia en la resolución
+- [x] Provenance, auditoría y telemetría persistentes en CLI (`provenance.json`, `audit.json`, `telemetry.jsonl`)
+- [x] Resolución bitemporal con autoridad (contract > policy > user > agent > inference), vigencia y registro
 
 ## H3 — Consolidación funcional
 
 - [x] Identificador de modelo correcto en CLI (`resolveModel.modelId`)
-- [ ] Mismo runtime en CLI/API/daemon/Dashboard (kernel compartido)
-- [ ] Validación de Convex/Docker/continuidad preparada y registrada
+- [x] Mismo kernel en CLI/API/daemon y puente/flag del Dashboard
+- [x] Validación de Convex/Docker/continuidad registrada como pendiente de infraestructura
 
 ## Validación V4 — cierre offline (2026-12-14)
 
