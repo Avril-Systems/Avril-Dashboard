@@ -366,3 +366,30 @@ test('P6: al reanudar no se re-ejecuta una tool ya completada (firma tool+args)'
   const toolMessage = requests[1].messages.find((message) => message.role === 'tool');
   assert.match(toolMessage.content, /already_completed/);
 });
+
+
+test('H2: las lecciones de metacognición se inyectan como dato opcional', async () => {
+  const store = await JsonStore.open(null);
+  const requests = [];
+  const model = {
+    async call(request) {
+      requests.push(request);
+      return { text: 'ok', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 50, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: false, parallelTools: false, strictToolSchemas: false, jsonSchemaResponse: false,
+        toolResultRole: 'none', maxContextTokens: 8_000, supportsStreaming: false, supportsPromptCache: false,
+      };
+    },
+  };
+  await drain(runTurn(command(), {
+    store,
+    model,
+    tools: fakeTool(),
+    metacognition: { select: () => [{ text: 'no usar precios vencidos' }] },
+  }));
+  const system = requests[0].messages[0].content;
+  assert.match(system, /<lecciones_metacognicion/);
+  assert.match(system, /no usar precios vencidos/);
+});

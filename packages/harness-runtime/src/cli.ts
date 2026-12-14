@@ -26,6 +26,7 @@ import { JsonArtifactStore } from './artifacts.ts';
 import { ProcessStore } from './process.ts';
 import { compareTraces, parseTraceJsonl } from './parity.ts';
 import { resolveProfile } from './profiles.ts';
+import { MetacognitionStore } from './metacognition.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -238,6 +239,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
     const tools = createBuiltinTools(artifacts);
     const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
+    const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
     const session = flag(argv, '--session') ?? 'chat';
     const agent = flag(argv, '--agent') ?? 'assistant';
     const org = flag(argv, '--org') ?? 'local';
@@ -265,7 +267,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
           model: { provider: 'configured', model: resolved.modelId },
           tools: [],
         },
-        { store, model: resolved.model, tools, provenance, artifacts, telemetry: new InMemoryTelemetry(), audit: new InMemoryAudit() },
+        { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry: new InMemoryTelemetry(), audit: new InMemoryAudit() },
       )) {
         if (event.type === 'turn.completed') out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
         if (event.type === 'turn.failed') {
@@ -322,6 +324,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const store = await JsonStore.open(storePath);
     const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
     const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
+    const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
     const queue = await FileQueue.open(path.join(home, 'queue.json'));
     const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
     const tools = createBuiltinTools(artifacts);
@@ -380,6 +383,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
               telemetry: new InMemoryTelemetry(),
               provenance,
               artifacts,
+              metacognition,
               audit: new InMemoryAudit(),
             },
           )) {
@@ -443,6 +447,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
 
   const store = await JsonStore.open(storePath);
   const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
+  const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
   const toolPort = createBuiltinTools(artifacts);
   const scope = { organizationId: org, sessionId: session, agentKey: agent };
   const turnId = `cli_${Date.now().toString(36)}`;
@@ -467,6 +472,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       telemetry: new InMemoryTelemetry(),
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
       artifacts,
+      metacognition,
       audit: new InMemoryAudit(),
     })) {
       if (event.type === 'turn.completed') {

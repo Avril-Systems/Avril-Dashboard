@@ -159,7 +159,7 @@ anotar el bloqueo.
 - [x] Duplicación corregida: los items recuperados se excluyen del historial
 - [ ] Recuperación selectiva con presupuesto (sin duplicar historial)
 - [ ] Cuatro grafos integrados al Context Engine
-- [ ] Metacognición conectada al ciclo de ejecución
+- [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno
 - [ ] Provenance, auditoría y telemetría persistentes en CLI
 - [ ] Bitemporalidad con autoridad/evidencia en la resolución
 
