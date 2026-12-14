@@ -124,7 +124,8 @@ anotar el bloqueo.
 
 - [x] Dockerfile mínimo del runtime (`packages/harness-runtime/Dockerfile`) + run self-host documentado local
 - [x] `avril serve` y `avril daemon` como entrypoints del contenedor
-- [ ] Perfiles de despliegue gestionado/Convex y secretos por gestor
+- [x] Perfiles gestionados `local|server|seat` (`resolveProfile`) usados por doctor/serve/daemon
+- [ ] Validar perfiles y secretos en despliegue gestionado real
 - [x] `avril doctor` extendido (store, cola, provenance, artefactos, heartbeat y disponibilidad de RootRouter)
 - **Estado:** slice inicial; sin validación de imagen en entorno real.
 

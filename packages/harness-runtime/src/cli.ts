@@ -25,6 +25,7 @@ import { JsonProvenanceStore } from './provenanceStore.ts';
 import { JsonArtifactStore } from './artifacts.ts';
 import { ProcessStore } from './process.ts';
 import { compareTraces, parseTraceJsonl } from './parity.ts';
+import { resolveProfile } from './profiles.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -94,6 +95,7 @@ function resolveModel(argv: string[], env: CliIo['env']): { model: ModelPort; la
 export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<number> {
   const out = { ...defaultIo(), ...io };
   const command = argv[0] ?? 'help';
+  const profile = resolveProfile(out.env);
 
   if (command === 'help' || command === '--help' || command === '-h') {
     out.stdout(
@@ -123,6 +125,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     out.stdout(
       [
         'avril doctor',
+        `  perfil: ${profile.name} (storage: ${profile.storage}, rootrouter: ${profile.rootrouter ? 'on' : 'off'})`,
         `  node: ${process.version}`,
         `  home: ${home}`,
         `  store: ${storePath}`,
@@ -321,7 +324,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const queue = await FileQueue.open(path.join(home, 'queue.json'));
     const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
     const tools = createBuiltinTools(artifacts);
-    const interval = Math.max(200, Number(flag(argv, '--interval') ?? 1000));
+    const interval = Math.max(200, Number(flag(argv, '--interval') ?? profile.daemon.intervalMs));
     const workerId = `daemon_${process.pid}`;
     out.stdout(`avril daemon · cola ${path.join(home, 'queue.json')} · interval ${interval}ms`);
     let running = true;
@@ -348,7 +351,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       await runDaemonOnce({
         queue,
         workerId,
-        leaseMs: 600_000,
+        leaseMs: profile.daemon.leaseMs,
         handler: async (item) => {
           const payload = item.payload;
           for await (const event of runTurn(
@@ -394,7 +397,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       out.stderr('Modelo no configurado. Usa --fake o define AVRIL_MODEL_* / INFERENCE_*.');
       return 1;
     }
-    const port = Number(flag(argv, '--port') ?? out.env.AVRIL_PORT ?? 8787);
+    const port = Number(flag(argv, '--port') ?? profile.api.port);
     const store = await JsonStore.open(storePath);
     const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
     const server = createHarnessServer({
@@ -402,10 +405,10 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       model: resolved.model,
       tools: createBuiltinTools(artifacts),
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
-      token: out.env.AVRIL_API_TOKEN ?? null,
+      token: out.env[profile.api.tokenEnv] ?? null,
     });
-    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', () => resolve()));
-    out.stdout(`avril harness API en http://127.0.0.1:${port} (modelo: ${resolved.label})`);
+    await new Promise<void>((resolve) => server.listen(port, profile.api.host, () => resolve()));
+    out.stdout(`avril harness API en http://${profile.api.host}:${port} (perfil: ${profile.name}, modelo: ${resolved.label})`);
     return new Promise<number>((resolve) => {
       const stop = () => server.close(() => resolve(0));
       process.once('SIGINT', stop);
