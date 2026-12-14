@@ -35,3 +35,16 @@ test('P7: obligaciones vencidas en tick y cierre', async () => {
   assert.equal(closed.status, 'closed');
   assert.equal(closed.closedAt, '2026-01-20T00:00:00.000Z');
 });
+
+
+test('H2: la resolución bitemporal prioriza autoridad sobre registro', async () => {
+  const store = await ProcessStore.open(null);
+  await store.create({ id: 'p3', organizationId: 'org', objective: 'x', owner: 'u', createdAt: '2026-01-01T00:00:00.000Z' });
+  // Contrato anterior vs instrucción de usuario posterior: gana el contrato.
+  await store.recordFact('p3', { entity: 'plan', attribute: 'price', value: 35, validFrom: '2026-01-01T00:00:00.000Z', recordedAt: '2026-01-01T00:00:00.000Z', source: 'contract', authority: 'contract', confidence: 'confirmed' });
+  await store.recordFact('p3', { entity: 'plan', attribute: 'price', value: 29, validFrom: '2026-01-01T00:00:00.000Z', recordedAt: '2026-02-01T00:00:00.000Z', source: 'chat', authority: 'user', confidence: 'confirmed' });
+  const facts = store.factsAsOf('p3', '2026-03-01T00:00:00.000Z');
+  assert.equal(facts.length, 1);
+  assert.equal(facts[0].value, 35);
+  assert.equal(facts[0].authority, 'contract');
+});

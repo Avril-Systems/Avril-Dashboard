@@ -52,6 +52,15 @@ export type ProcessRecord = {
 
 type ProcessState = { processes: Record<string, ProcessRecord> };
 
+/** Prioridad de autoridad para resolver conflictos de hechos. */
+const AUTHORITY_RANK: Record<FactAuthority, number> = {
+  contract: 5,
+  policy: 4,
+  user: 3,
+  agent: 2,
+  inference: 1,
+};
+
 function emptyState(): ProcessState {
   return { processes: {} };
 }
@@ -194,7 +203,15 @@ export class ProcessStore {
       if (recordedAt > tx || from > valid || valid >= to) return;
       const key = `${fact.entity}\u0000${fact.attribute}`;
       const current = latestByKey.get(key);
-      if (!current || recordedAt > current.recordedAt || (recordedAt === current.recordedAt && index > current.index)) {
+      // Resolución: autoridad primero, luego registro más reciente.
+      const authority = AUTHORITY_RANK[fact.authority] ?? 0;
+      const currentAuthority = current ? AUTHORITY_RANK[current.fact.authority] ?? 0 : -1;
+      if (
+        !current ||
+        authority > currentAuthority ||
+        (authority === currentAuthority &&
+          (recordedAt > current.recordedAt || (recordedAt === current.recordedAt && index > current.index)))
+      ) {
         latestByKey.set(key, { fact, recordedAt, index });
       }
     });
