@@ -75,7 +75,7 @@ anotar el bloqueo.
 - [x] Config local y `AVRIL_HOME`
 - [x] Tests de CLI con modelo fake (3/3)
 - [x] Adaptador OpenAI-compatible (sin red en tests)
-- [ ] `avril chat` y `avril replay` (siguiente slice)
+- [x] `avril chat` (REPL) y `avril replay` (resumen de trace JSONL)
 
 ## P4 — Daemon
 
@@ -121,7 +121,7 @@ anotar el bloqueo.
 - [x] Dockerfile mínimo del runtime (`packages/harness-runtime/Dockerfile`) + run self-host documentado local
 - [x] `avril serve` y `avril daemon` como entrypoints del contenedor
 - [ ] Perfiles de despliegue gestionado/Convex y secretos por gestor
-- [ ] `avril doctor` extendido (Convex, cola, scheduler)
+- [x] `avril doctor` extendido (store, cola, provenance, artefactos)
 - **Estado:** slice inicial; sin validación de imagen en entorno real.
 
 ---

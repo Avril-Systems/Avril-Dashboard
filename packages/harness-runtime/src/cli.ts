@@ -6,9 +6,11 @@
  *
  * `--fake` usa un modelo determinista (sin red ni costo) para pruebas locales.
  */
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { JsonStore } from './store/jsonStore.ts';
 import { runTurn, type TurnCommand } from './kernel.ts';
@@ -25,6 +27,8 @@ export type CliIo = {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   env: Record<string, string | undefined>;
+  /** Entrada para `chat` (en tests); por defecto, stdin. */
+  input?: AsyncIterable<string>;
 };
 
 function defaultIo(): CliIo {
@@ -94,6 +98,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         'avril — Avril Harness CLI',
         '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now]',
         '  serve [--port 8787] [--fake]   (API /v1)',
+        '  chat [--fake] [--session id]   (REPL)',
+        '  replay --trace <archivo.jsonl>',
         '  daemon [--interval 1000] [--fake]   (cola local)',
         '  doctor',
         '  help',
@@ -117,8 +123,97 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         `  store: ${storePath}`,
         `  model: ${resolved ? resolved.label : 'no configurado (usa --fake o variables)'}`,
         `  tools: ${createBuiltinTools().names.join(', ')}`,
+        `  store: ${existsSync(storePath) ? 'ok' : 'sin estado (se creará)'}`,
+        `  queue: ${existsSync(path.join(home, 'queue.json')) ? 'ok' : 'sin cola'}`,
+        `  provenance: ${existsSync(path.join(home, 'provenance.json')) ? 'ok' : 'sin provenance'}`,
+        `  artifacts: ${existsSync(path.join(home, 'artifacts.json')) ? 'ok' : 'sin artefactos'}`,
       ].join('\n'),
     );
+    return 0;
+  }
+
+  if (command === 'chat') {
+    const resolved = resolveModel(argv, out.env);
+    if (!resolved) {
+      out.stderr('Modelo no configurado. Usa --fake o define AVRIL_MODEL_* / INFERENCE_*.');
+      return 1;
+    }
+    const store = await JsonStore.open(storePath);
+    const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
+    const tools = createBuiltinTools(artifacts);
+    const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
+    const session = flag(argv, '--session') ?? 'chat';
+    const agent = flag(argv, '--agent') ?? 'assistant';
+    const org = flag(argv, '--org') ?? 'local';
+    const lines =
+      out.input ??
+      readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+    out.stdout('avril chat · escribe "salir" para terminar');
+    let index = 0;
+    for await (const raw of lines) {
+      const text = String(raw ?? '').trim();
+      if (!text) continue;
+      if (text === 'salir' || text === 'exit') break;
+      index += 1;
+      const turnId = `chat_${Date.now().toString(36)}_${index}`;
+      for await (const event of runTurn(
+        {
+          turnId,
+          scope: { organizationId: org, sessionId: session, agentKey: agent },
+          actor: { id: `cli:${envUser(out.env)}`, kind: 'human' },
+          agentKey: agent,
+          input: { kind: 'message', text },
+          budget: { turnInputBudgetTokens: 48_000 },
+          idempotencyKey: turnId,
+          mode: 'operation',
+          model: { provider: 'configured', model: resolved.label },
+          tools: [],
+        },
+        { store, model: resolved.model, tools, provenance, artifacts, telemetry: new InMemoryTelemetry(), audit: new InMemoryAudit() },
+      )) {
+        if (event.type === 'turn.completed') out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
+        if (event.type === 'turn.failed') {
+          out.stderr(`turno fallido: ${event.code} ${event.message}`);
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
+
+  if (command === 'replay') {
+    const tracePath = flag(argv, '--trace');
+    if (!tracePath) {
+      out.stderr('Falta --trace <archivo.jsonl>');
+      return 1;
+    }
+    let raw: string;
+    try {
+      raw = await readFile(tracePath, 'utf8');
+    } catch (error) {
+      out.stderr(`No se pudo leer el trace: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+    const events = raw
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        try {
+          return JSON.parse(line) as { type?: string; payload?: any };
+        } catch {
+          return { type: 'invalid' };
+        }
+      });
+    const counts = new Map<string, number>();
+    for (const event of events) {
+      const type = String(event.type ?? 'unknown');
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+    const toolCalls = events.filter((event) => event.type === 'tool.completed').length;
+    const promptTokens = events.reduce((total, event) => total + Number(event.payload?.usage?.promptTokens ?? 0), 0);
+    out.stdout(`replay ${tracePath}: ${events.length} evento(s), ${toolCalls} tool(s), ${promptTokens} tok de prompt`);
+    for (const [type, count] of [...counts.entries()].sort()) out.stdout(`  ${type}: ${count}`);
     return 0;
   }
 

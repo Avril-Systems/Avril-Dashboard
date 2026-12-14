@@ -54,3 +54,39 @@ test('P3: CLI sin modelo ni --fake falla con mensaje claro', async () => {
   assert.equal(code, 1);
   assert.match(io.errors(), /Modelo no configurado/);
 });
+
+
+test('P3: CLI chat procesa líneas y termina con salir', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'avril-chat-'));
+  const io = capture();
+  async function* input() {
+    yield 'hola';
+    yield 'salir';
+  }
+  const code = await runCli(['chat', '--fake', '--session', 's1'], {
+    env: { AVRIL_HOME: home, USER: 'tester' },
+    stdout: io.stdout,
+    stderr: io.stderr,
+    input: input(),
+  });
+  assert.equal(code, 0, io.errors());
+  assert.match(io.text(), /avril chat/);
+  assert.match(io.text(), /\[fake\] hola/);
+});
+
+test('P3: CLI replay resume un trace JSONL', async () => {
+  const { writeFile } = await import('node:fs/promises');
+  const home = await mkdtemp(path.join(tmpdir(), 'avril-replay-'));
+  const file = path.join(home, 'trace.jsonl');
+  const lines = [
+    { type: 'turn.started', payload: {} },
+    { type: 'model.response', payload: { usage: { promptTokens: 120, completionTokens: 5 } } },
+    { type: 'tool.completed', payload: { tool: 'echo' } },
+    { type: 'turn.completed', payload: { stopReason: 'final' } },
+  ];
+  await writeFile(file, lines.map((line) => JSON.stringify(line)).join('\n'), 'utf8');
+  const io = capture();
+  const code = await runCli(['replay', '--trace', file], { env: { AVRIL_HOME: home }, stdout: io.stdout, stderr: io.stderr });
+  assert.equal(code, 0, io.errors());
+  assert.match(io.text(), /4 evento\(s\), 1 tool\(s\), 120 tok/);
+});
