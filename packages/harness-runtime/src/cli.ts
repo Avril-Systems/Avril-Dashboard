@@ -12,6 +12,7 @@ import { JsonStore } from './store/jsonStore.ts';
 import { runTurn, type TurnCommand } from './kernel.ts';
 import { createBuiltinTools } from './tools/builtin.ts';
 import { createOpenAICompatibleModel } from './models/openaiCompatible.ts';
+import { createHarnessServer } from './server.ts';
 import type { ModelPort } from '../../harness-core/src/ports/index.ts';
 import { InMemoryAudit, InMemoryProvenance, InMemoryTelemetry } from '../../harness-core/src/index.ts';
 
@@ -87,6 +88,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       [
         'avril — Avril Harness CLI',
         '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now]',
+        '  serve [--port 8787] [--fake]   (API /v1)',
         '  doctor',
         '  help',
         '',
@@ -112,6 +114,29 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       ].join('\n'),
     );
     return 0;
+  }
+
+  if (command === 'serve') {
+    const resolved = resolveModel(argv, out.env);
+    if (!resolved) {
+      out.stderr('Modelo no configurado. Usa --fake o define AVRIL_MODEL_* / INFERENCE_*.');
+      return 1;
+    }
+    const port = Number(flag(argv, '--port') ?? out.env.AVRIL_PORT ?? 8787);
+    const store = await JsonStore.open(storePath);
+    const server = createHarnessServer({
+      store,
+      model: resolved.model,
+      tools: createBuiltinTools(),
+      token: out.env.AVRIL_API_TOKEN ?? null,
+    });
+    await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', () => resolve()));
+    out.stdout(`avril harness API en http://127.0.0.1:${port} (modelo: ${resolved.label})`);
+    return new Promise<number>((resolve) => {
+      const stop = () => server.close(() => resolve(0));
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+    });
   }
 
   if (command !== 'run') {

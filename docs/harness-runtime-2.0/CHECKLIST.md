@@ -76,8 +76,10 @@ anotar el bloqueo.
 
 ## P5 — API
 
-- [ ] `POST /v1/turns`, `GET /v1/turns/:id/events` (SSE), `cancel`, `capabilities`
-- [ ] Auth por token; tests con fetch local
+- [x] `POST /v1/turns`, `GET /v1/turns/:id`, `GET /v1/turns/:id/events` (SSE), `cancel`, `capabilities`
+- [x] Auth por token opcional; `avril serve`
+- [x] Tests con fetch local (2/2)
+- [ ] Contrato `/v1` publicado (OpenAPI) y compatibilidad con proxy `/api/chat/respond`
 
 ## P6 — Contexto v2
 

@@ -43,7 +43,7 @@ Regla: `harness-core` no importa `next`, `convex`, `react` ni `node:*`; `harness
 | P2 | Kernel de turno portable + adaptador de store local + pruebas | ✅ kernel offline · integración Convex pendiente |
 | P3 | CLI (`avril run/chat/replay/doctor`) | 🔄 run/doctor implementados |
 | P4 | Daemon (cola, scheduler, reactor) | ⏳ |
-| P5 | API `/v1` + SSE | ⏳ |
+| P5 | API `/v1` + SSE | 🔄 endpoint + SSE + serve; OpenAPI pendiente |
 | P6 | Contexto v2 (recuperación, artefactos, checkpoints) | ⏳ |
 | P7 | Proceso, bitemporal y grafos | ⏳ |
 | P8 | Empaquetado, perfiles y self-host | ⏳ |
