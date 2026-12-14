@@ -82,7 +82,8 @@ anotar el bloqueo.
 - [x] Cola durable local (`FileQueue`) con lease, intents y persistencia JSON
 - [x] `runDaemonOnce`: recupera leases vencidos, reclama y completa/falla
 - [x] Tests de reclamación, recuperación, fallo y reapertura (4/4)
-- [ ] Scheduler `process.tick` y comando `avril daemon`
+- [x] Scheduler de jobs por intervalo que encola sin ráfagas (`Scheduler.tick`)
+- [x] Comando `avril daemon` (cola + scheduler + handler de kernel)
 - [ ] Heartbeat/observabilidad del daemon
 
 ## P5 — API
