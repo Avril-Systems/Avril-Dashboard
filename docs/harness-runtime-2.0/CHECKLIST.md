@@ -170,7 +170,7 @@ anotar el bloqueo.
 ## H3 — Consolidación funcional
 
 - [x] Identificador de modelo correcto en CLI (`resolveModel.modelId`)
-- [x] CLI carga `.env.local` y usa NVIDIA NIM (`moonshotai/kimi-k3.1-pro`) sin fallback a proveedores de pago
+- [x] CLI carga `.env.local` y usa NVIDIA NIM (`thinkingmachines/inkling-2-mini`) sin fallback a proveedores de pago
 - [x] Indicadores de actividad en `run`/`chat`: contexto/memoria, tokens ensamblados, inferencia (proveedor/modelo/tiempo), tools, persistencia, total y tokens
 - [x] Timeout explícito (`--timeout-ms`, `--inference-timeout-ms`), cancelación Ctrl+C y reintentos acotados de errores transitorios
 - [x] Mismo kernel en CLI/API/daemon y puente/flag del Dashboard

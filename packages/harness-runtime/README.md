@@ -81,7 +81,7 @@ usadas, en este orden:
 
 ```sh
 AVRIL_MODEL_BASE_URL=https://integrate.api.nvidia.com/v1
-AVRIL_MODEL=moonshotai/kimi-k3.1-pro      # supports_tools: true
+AVRIL_MODEL=thinkingmachines/inkling-2-mini # tool calling verificado
 NVIDIA_API_KEY=nvapi-...                  # o AVRIL_MODEL_API_KEY
 ```
 
