@@ -37,6 +37,7 @@ export type ConvexStoreDeps = {
   getOrCreateAgentChat: Dep;
   getChatMemory: Dep;
   listRecentMessages: Dep;
+  listMessagesBefore?: Dep;
   sendMessage: Dep;
   sendAgentMessage: Dep;
   recordAgentToolCall: Dep;
@@ -103,11 +104,19 @@ export function createConvexStore(deps: ConvexStoreDeps): StorePort {
 
     async listMessages(scope: Scope, window: MessageWindow): Promise<MessageRow[]> {
       const id = await chatId(scope);
-      const rows: ChatRow[] = await deps.listRecentMessages({
-        chatId: id,
-        limit: window.limit,
-        ...scopeArgs(scope),
-      });
+      const rows: ChatRow[] =
+        window.before && deps.listMessagesBefore
+          ? await deps.listMessagesBefore({
+              chatId: id,
+              beforeCreatedAt: window.before,
+              limit: window.limit,
+              ...scopeArgs(scope),
+            })
+          : await deps.listRecentMessages({
+              chatId: id,
+              limit: window.limit,
+              ...scopeArgs(scope),
+            });
       return (rows ?? []).map((row) => ({
         id: row._id ?? row.id ?? '',
         role: row.authorType === 'human' ? 'user' : 'assistant',
@@ -284,6 +293,8 @@ export function createConvexStore(deps: ConvexStoreDeps): StorePort {
         ...(usage.cachedTokens ? { cachedTokens: usage.cachedTokens } : {}),
         estimatedPromptTokens: usage.promptTokens,
         costUsd: usage.costUsd,
+        latencyMs: usage.latencyMs ?? 0,
+        ok: true,
       });
     },
 

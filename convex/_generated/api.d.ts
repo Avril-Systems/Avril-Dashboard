@@ -25,6 +25,7 @@ import type * as extensionArtifacts from "../extensionArtifacts.js";
 import type * as extensionJobs from "../extensionJobs.js";
 import type * as extensions from "../extensions.js";
 import type * as founderGeneration from "../founderGeneration.js";
+import type * as harnessTurns from "../harnessTurns.js";
 import type * as http from "../http.js";
 import type * as inferenceUsage from "../inferenceUsage.js";
 import type * as lib_activityIdempotency from "../lib/activityIdempotency.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   extensionJobs: typeof extensionJobs;
   extensions: typeof extensions;
   founderGeneration: typeof founderGeneration;
+  harnessTurns: typeof harnessTurns;
   http: typeof http;
   inferenceUsage: typeof inferenceUsage;
   "lib/activityIdempotency": typeof lib_activityIdempotency;

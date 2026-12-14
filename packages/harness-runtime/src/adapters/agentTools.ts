@@ -39,13 +39,15 @@ export type AgentToolDeps = {
   executeWrite?(call: AgentToolCall, context: AgentToolExecContext): Promise<AgentToolOutcome>;
 };
 
-function toContext(scope: ExecContext['scope'], actor: ExecContext['actor']): AgentToolExecContext {
+function toContext(context: ExecContext): AgentToolExecContext {
   return {
-    sessionId: scope.sessionId ?? '',
-    agentKey: scope.agentKey ?? undefined,
-    organizationId: scope.organizationId,
-    actorRole: actor.role ?? undefined,
-    actorAddress: actor.id,
+    sessionId: context.scope.sessionId ?? '',
+    agentKey: context.scope.agentKey ?? undefined,
+    organizationId: context.scope.organizationId,
+    actorRole: context.actor.role ?? undefined,
+    actorAddress: context.actor.id,
+    ...(context.harnessType ? { harnessType: context.harnessType } : {}),
+    ...(context.chatId ? { chatId: context.chatId } : {}),
   };
 }
 
@@ -91,7 +93,7 @@ export function createAgentToolPort(deps: AgentToolDeps): ToolPort {
         try {
           const outcome = await deps.executeWrite(
             { tool: call.tool, args: call.args },
-            { ...toContext(context.scope, context.actor), proposalId: call.proposalId ?? undefined },
+            { ...toContext(context), proposalId: call.proposalId ?? undefined },
           );
           return mapOutcome(call.tool, outcome);
         } catch (error) {
@@ -106,7 +108,7 @@ export function createAgentToolPort(deps: AgentToolDeps): ToolPort {
       try {
         const outcome = await deps.executeRead(
           { tool: call.tool, args: call.args },
-          toContext(context.scope, context.actor),
+          toContext(context),
         );
         return mapOutcome(call.tool, outcome);
       } catch (error) {

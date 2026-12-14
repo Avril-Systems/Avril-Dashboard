@@ -145,3 +145,22 @@ test('ToolPort real: herramienta direct ejecuta sin proposalId', async () => {
   assert.equal(written.length, 1);
   assert.equal(written[0].context.proposalId, undefined);
 });
+
+
+test('ToolPort real: propaga harnessType y chatId del contexto de ejecución', async () => {
+  const deps = fakeDeps();
+  const port = createAgentToolPort(deps);
+  await port.execute(
+    { callId: 'c3', tool: 'echo', args: { text: 'x' }, argsHash: 'a' },
+    {
+      scope: SCOPE,
+      actor: ACTOR,
+      turnId: 't3',
+      signal: new AbortController().signal,
+      harnessType: 'prospecting',
+      chatId: 'chat_9',
+    },
+  );
+  assert.equal(deps.readCalls[0].context.harnessType, 'prospecting');
+  assert.equal(deps.readCalls[0].context.chatId, 'chat_9');
+});

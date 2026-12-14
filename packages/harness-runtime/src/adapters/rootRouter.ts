@@ -30,7 +30,9 @@ async function defaultLoader(): Promise<RootRouterSdk | null> {
   try {
     // Especificador en variable: la dependencia es opcional y no se resuelve en build.
     const specifier = 'rootrouter';
-    const module = (await import(specifier)) as unknown as RootRouterSdk;
+    // webpackIgnore: Next no debe convertir el import en un contexto; se resuelve
+    // en runtime (Node) y, si no existe el paquete, se degrada.
+    const module = (await import(/* webpackIgnore: true */ specifier)) as unknown as RootRouterSdk;
     return typeof module.selectContext === 'function' ? module : null;
   } catch {
     return null;

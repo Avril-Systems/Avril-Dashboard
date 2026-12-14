@@ -145,6 +145,34 @@ anotar el bloqueo.
 
 ---
 
+## Integración funcional CLI ↔ Dashboard (2026-12-14)
+
+- [x] CLI conectado (`--backend convex`) vía `/api/harness/turn`, mismo `runKernelTurn` del Dashboard
+- [x] Autenticación CLI: token + wallet + membresía real (`listMyOrganizations`); sesión/organización/agente validados
+- [x] Permisos por agente: `resolveTurnAgentPolicy` con `resolveAgentIdentity`, `toolsForAgent`, `selectAgentTools`
+- [x] Tools reales (arneses, Extensions, MCP/integraciones, Avril Data, Company Blueprint) con `harnessType`/`chatId`
+- [x] RootRouter real en el flujo servidor (`webpackIgnore`), historial + ventana histórica de Convex
+- [x] Grafos reales (Blueprint, Avril Data, topología, provenance, interacción) integrados al Context Engine
+- [x] Metacognición por sesión/agente conectada al runner
+- [x] Provenance, auditoría y telemetría persistidas en `orchestrationEvents`; uso con `latencyMs`/`ok`
+- [x] Streaming SSE de eventos del kernel para actividad del CLI y `avril orgs|sessions|agents`
+- [x] Validación real: aislamiento entre organizaciones, continuidad, permisos de agente y herramientas de negocio
+- [ ] MCP operativo (el catálogo `list_integrations` responde; faltan OAuth/proveedores en el entorno)
+- [ ] Despliegue de `harnessTurns` a producción (solo se desplegó en dev) y E2E productivo
+- [x] Despliegue de `harnessTurns` únicamente en el deployment **dev**; producción sin tocar
+
+**Evidencia funcional real (NIM `thinkingmachines/inkling-2-mini`):**
+- `get_company_blueprint` → "Avril Lab" con propuesta de valor real.
+- `data_query_records` (O1 Prospectos Piloto) → "Franco Carballar".
+- `list_extensions` → Fetch Web; `list_integrations` → estado real de conectores/MCP.
+- Arnés `prospecting` con `list_activities` → 5 actividades.
+- RootRouter seleccionó memoria real (p. ej. 36-39 fragmentos) y 10 de 17 mensajes históricos en la prueba de ventana.
+- 54 eventos `harness.telemetry`, 33 `harness.audit`, 12 `harness.provenance`; 12 filas `inferenceUsage` del harness.
+- Continuidad: `COBALT-927` recordado en el turno siguiente de la misma sesión.
+- Aislamiento: 403 por organización no autorizada, `SESSION_ORG_MISMATCH`, `AGENT_NOT_FOUND` y `TOOL_NOT_ALLOWED`.
+- Metacognición: consulta real devolvió 0 lecciones activas; la inyección está cubierta por la prueba de kernel, sin demostración con lección real.
+
+
 ## H1 — Seguridad y ejecución
 
 - [x] Idempotencia atómica: `claimTurn` antes de inferir (lock de archivo local + mutación serializada en Convex); `TURN_IN_PROGRESS` si hay lease vivo
@@ -182,7 +210,7 @@ anotar el bloqueo.
 | Check | Resultado |
 |---|---|
 | `npm run typecheck` | ✅ |
-| `npm run harness:test` | **97/97** |
+| `npm run harness:test` | **119/119** |
 | `npm run p0:verify` | ✅ reproducible (digest `c3c24eb…`) |
 | Regresión offline | ✅ incluida en `harness:test` (P0 + P1 + runtime/CLI/API/contexto/grafo/proceso/paridad) |
 | `npm run build` | ✅ |

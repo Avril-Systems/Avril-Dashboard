@@ -158,14 +158,30 @@ Pendiente explícito: fuente de lecciones de metacognición para el runner del D
 
 Cada bloque se acepta con V0–V4; las validaciones que requieren infraestructura se registran y no bloquean los slices offline.
 
-## 7. Criterios de aceptación
+## 7. Integración funcional con Avril Dashboard
+
+Decisión: el CLI conserva el backend local (`JsonStore` + tools básicas) y añade el backend conectado (`--backend convex`), que usa el mismo `runKernelTurn` del Dashboard a través de `/api/harness/turn`. No se duplican store, tools ni memoria.
+
+- **Autenticación y aislamiento**: token de app + wallet + organización; membresía verificada en Convex con `listMyOrganizations`. Sesión y agente se validan contra `orchestrationSessions` y `orchestrationAgents` (organización, sesión no eliminada, agente perteneciente a la sesión).
+- **Permisos por agente**: `resolveTurnAgentPolicy` reutiliza `resolveAgentIdentity`, `toolsForAgent` y `selectAgentTools`; una tool fuera del rol/arnés se rechaza antes de inferir.
+- **Capacidades reales**: `ToolPort` real sobre `executeAgentTool`/`executeConfirmedAgentTool`, con `harnessType` y `chatId` propagados. Cubre arneses, Extensions, integraciones/MCP, Avril Data y Company Blueprint.
+- **Contexto**: RootRouter real (import nativo con `webpackIgnore`), historial reciente + ventana histórica de Convex (`listMessagesForSummary`), grafos reales (Blueprint, Avril Data, topología, provenance, interacción) y metacognición por sesión/agente.
+- **Persistencia**: provenance, auditoría y telemetría en `orchestrationEvents` (`harness.*`); consumo en `inferenceUsage` con `latencyMs`/`ok`; idempotencia en `harnessTurns`.
+- **Streaming**: `/api/harness/turn` con `stream: true` reenvía los eventos del kernel por SSE; el CLI conserva los indicadores de actividad en tiempo real.
+- **Descubrimiento**: `avril orgs`, `avril sessions --org`, `avril agents --org --session`.
+
+Validación funcional real (organización Avril, sesión autorizada, NIM NVIDIA): Company Blueprint (`get_company_blueprint`), Avril Data (`data_query_records`), Extensions (`list_extensions`), integraciones/MCP (`list_integrations`), arnés `prospecting` (`list_activities`), RootRouter y grafos con memoria seleccionada, continuidad entre turnos, aislamiento entre organizaciones y rechazo de tools no permitidas. `harnessTurns` se desplegó únicamente en el deployment **dev**; producción no se tocó.
+
+Pendiente: integración MCP operativa (el catálogo responde; el entorno no tiene OAuth/proveedores configurados), validación de producción y E2E del Dashboard.
+
+## 8. Criterios de aceptación
 
 - Paridad de comportamiento con el camino actual (golden traces P0).
 - Compatibilidad: `typecheck`, `build`, suite existente sin cambios de comportamiento.
 - Tests offline por slice; sin llamadas externas.
 - Checks focalizados al tocar permisos, aislamiento, presupuestos, aprobaciones, persistencia o idempotencia.
 
-## 8. Referencias
+## 9. Referencias
 
 - [Arquitectura objetivo](03-arquitectura-objetivo.md)
 - [Plan incremental](05-plan-incremental.md)

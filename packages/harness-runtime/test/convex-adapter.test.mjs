@@ -115,6 +115,8 @@ test('Convex adapter: checkpoints, tool calls y uso se delegan con turnId', asyn
   assert.equal(deps.calls.toolCalls[0].tool, 'read');
   assert.equal(deps.calls.usage[0].turnId, 'turn_9');
   assert.equal(deps.calls.usage[0].chatId, 'chat_1');
+  assert.equal(deps.calls.usage[0].ok, true);
+  assert.equal(typeof deps.calls.usage[0].latencyMs, 'number');
 });
 
 test('Convex adapter: reserva de misión y propuestas', async () => {
@@ -185,4 +187,21 @@ test('Convex adapter: idempotencia usa las funciones de harnessTurns', async () 
   assert.equal(saved.length, 1);
   assert.equal(saved[0].idempotencyKey, 'k1');
   assert.deepEqual(saved[0].result, { text: 'nuevo' });
+});
+
+
+test('Convex adapter: ventana histórica usa listMessagesBefore', async () => {
+  let captured = null;
+  const deps = fakeDeps({
+    async listMessagesBefore(input) {
+      captured = input;
+      return [{ _id: 'old_1', authorType: 'human', content: 'memoria histórica', createdAt: '2025-12-01T00:00:00.000Z' }];
+    },
+  });
+  const store = createConvexStore(deps);
+  const rows = await store.listMessages(SCOPE, { limit: 5, before: '2026-01-01T00:00:00.000Z' });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].content, 'memoria histórica');
+  assert.equal(captured.beforeCreatedAt, '2026-01-01T00:00:00.000Z');
+  assert.equal(captured.limit, 5);
 });

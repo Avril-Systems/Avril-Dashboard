@@ -33,6 +33,7 @@ import { JsonlTelemetry } from './telemetryStore.ts';
 import { createSelectionContextEngine } from './context/engines.ts';
 import { createRootRouterSelectionProvider } from './adapters/rootRouter.ts';
 import { createActivityReporter } from './activity.ts';
+import { runConnectedTurn, ConnectedRequestError } from './connected.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -118,6 +119,236 @@ export function turnTimeoutMs(argv: string[], env: CliIo['env']): number {
   return Number.isFinite(value) && value >= 1_000 ? value : 120_000;
 }
 
+type ConnectedSettings = {
+  apiUrl: string;
+  token: string;
+  wallet: string;
+  organizationId: string;
+  sessionId: string;
+  agentKey?: string;
+};
+
+function connectedBackend(argv: string[], env: CliIo['env']): boolean {
+  const backend = (flag(argv, '--backend') ?? env.AVRIL_BACKEND ?? 'local').toLowerCase();
+  return backend === 'convex' || backend === 'dashboard' || backend === 'connected';
+}
+
+function resolveConnectedSettings(
+  argv: string[],
+  env: CliIo['env'],
+  requireSession = true,
+): { ok: true; settings: ConnectedSettings } | { ok: false; error: string } {
+  const apiUrl = (flag(argv, '--api-url') ?? env.AVRIL_API_URL ?? env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
+  const token = flag(argv, '--token') ?? env.AVRIL_DASHBOARD_TOKEN ?? env.DASHBOARD_APP_TOKEN;
+  const wallet = flag(argv, '--wallet') ?? env.AVRIL_WALLET;
+  const organizationId = flag(argv, '--org') ?? env.AVRIL_ORG;
+  const sessionId = flag(argv, '--session');
+  const agentKey = flag(argv, '--agent') ?? undefined;
+  if (!token) return { ok: false, error: 'Falta token del Dashboard (--token o DASHBOARD_APP_TOKEN).' };
+  if (!wallet) return { ok: false, error: 'Falta wallet autorizada (--wallet o AVRIL_WALLET).' };
+  if (!organizationId) return { ok: false, error: 'Falta organización (--org). Usa: avril orgs.' };
+  if (requireSession && !sessionId) return { ok: false, error: 'Falta sesión (--session). Usa: avril sessions --org <id>.' };
+  return {
+    ok: true,
+    settings: {
+      apiUrl,
+      token,
+      wallet,
+      organizationId,
+      sessionId: sessionId ?? '',
+      agentKey,
+    },
+  };
+}
+
+function activityFromEvent(
+  activity: ReturnType<typeof createActivityReporter>,
+  event: unknown,
+  fallback: { provider: string; model: string },
+): void {
+  const value = event as {
+    type?: string;
+    estimatedPromptTokens?: number;
+    messageCount?: number;
+    toolCount?: number;
+    memoryItems?: number;
+    provider?: string;
+    model?: string;
+    promptTokens?: number;
+    completionTokens?: number;
+    toolCalls?: number;
+    tool?: string;
+    ok?: boolean;
+  };
+  if (value.type === 'context.assembled') {
+    activity.context({
+      estimatedPromptTokens: value.estimatedPromptTokens ?? 0,
+      memoryItems: value.memoryItems,
+      messageCount: value.messageCount ?? 0,
+      toolCount: value.toolCount ?? 0,
+    });
+  } else if (value.type === 'model.request') {
+    activity.modelStart({
+      provider: value.provider ?? fallback.provider,
+      model: value.model ?? fallback.model,
+    });
+  } else if (value.type === 'model.response') {
+    activity.modelEnd({
+      promptTokens: value.promptTokens ?? 0,
+      completionTokens: value.completionTokens ?? 0,
+      toolCalls: value.toolCalls ?? 0,
+    });
+  } else if (value.type === 'tool.completed') {
+    activity.tool({ tool: value.tool ?? 'tool', ok: Boolean(value.ok) });
+  }
+}
+
+async function executeConnectedTurn(args: {
+  settings: ConnectedSettings;
+  message: string;
+  tools?: string[];
+  argv: string[];
+  out: CliIo;
+  activity: ReturnType<typeof createActivityReporter>;
+}): Promise<{ code: number; stopReason?: string }> {
+  const { settings, message, tools, argv, out, activity } = args;
+  const wallMs = turnTimeoutMs(argv, out.env);
+  const controller = new AbortController();
+  let timedOut = false;
+  let interrupted = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, wallMs);
+  const onSigint = () => {
+    interrupted = true;
+    controller.abort();
+  };
+  process.once('SIGINT', onSigint);
+  const startedAt = Date.now();
+  try {
+    const outcome = await runConnectedTurn(
+      { ...settings, message, tools, stream: true },
+      {
+        signal: controller.signal,
+        onEvent: (event) => activityFromEvent(activity, event, { provider: 'dashboard', model: 'dashboard' }),
+      },
+    );
+    if (!outcome.ok) {
+      activity.fail({ code: outcome.code, message: outcome.error });
+      out.stderr(`turno fallido: ${outcome.code} ${outcome.error}`);
+      return { code: outcome.code === 'CANCELLED' ? 130 : 1, stopReason: outcome.code };
+    }
+    activity.persisted();
+    activity.done({
+      elapsedMs: Date.now() - startedAt,
+      steps: outcome.result.steps,
+      inputTokens: outcome.result.inputTokens,
+      outputTokens: outcome.result.outputTokens,
+      costUsd: outcome.result.costUsd,
+    });
+    out.stdout(outcome.result.text || `(sin texto · ${outcome.result.stopReason})`);
+    out.stdout(
+      `turno ${outcome.result.turnId}: ${outcome.result.stopReason} · ${outcome.result.steps} paso(s) · ${outcome.result.inputTokens} tok in / ${outcome.result.outputTokens} tok out · ${((Date.now() - startedAt) / 1000).toFixed(1)}s`,
+    );
+    if (outcome.result.stopReason === 'timeout') {
+      out.stderr(`turno detenido por timeout (${wallMs}ms)`);
+      return { code: 130, stopReason: 'timeout' };
+    }
+    return { code: 0, stopReason: outcome.result.stopReason };
+  } catch (error) {
+    if (timedOut || interrupted || (error as { name?: string })?.name === 'AbortError') {
+      const code = timedOut ? 'TIMEOUT' : 'CANCELLED';
+      activity.fail({ code, message: timedOut ? `límite de ${wallMs}ms` : 'Ctrl+C' });
+      out.stderr(
+        timedOut
+          ? `solicitud cancelada por timeout (${wallMs}ms)`
+          : 'solicitud cancelada localmente; el turno remoto puede continuar',
+      );
+      return { code: 130 };
+    }
+    if (error instanceof ConnectedRequestError) {
+      activity.fail({ code: error.code, message: error.message });
+      out.stderr(`turno fallido: ${error.code} ${error.message}`);
+      return { code: 1 };
+    }
+    activity.fail({
+      code: 'CLI_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+    });
+    out.stderr(error instanceof Error ? error.message : String(error));
+    return { code: 1 };
+  } finally {
+    clearTimeout(timer);
+    process.removeListener('SIGINT', onSigint);
+    activity.stop();
+  }
+}
+
+async function runConnectedRun(argv: string[], out: CliIo): Promise<number> {
+  const message = flag(argv, '--message') ?? flag(argv, '-m');
+  if (!message) {
+    out.stderr('Falta --message');
+    return 1;
+  }
+  const resolved = resolveConnectedSettings(argv, out.env);
+  if (!resolved.ok) {
+    out.stderr(resolved.error);
+    return 1;
+  }
+  const tools = (flag(argv, '--tools') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const activity = createActivityReporter({ write: out.stderr, tty: Boolean(process.stderr.isTTY) });
+  const result = await executeConnectedTurn({
+    settings: resolved.settings,
+    message,
+    tools: tools.length ? tools : undefined,
+    argv,
+    out,
+    activity,
+  });
+  return result.code;
+}
+
+async function runConnectedChat(argv: string[], out: CliIo): Promise<number> {
+  const resolved = resolveConnectedSettings(argv, out.env);
+  if (!resolved.ok) {
+    out.stderr(resolved.error);
+    return 1;
+  }
+  const tools = (flag(argv, '--tools') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const activity = createActivityReporter({
+    write: out.stderr,
+    tty: Boolean(process.stderr.isTTY) && !out.input,
+  });
+  const lines =
+    out.input ??
+    readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+  out.stdout(
+    `avril chat (Dashboard) · org ${resolved.settings.organizationId} · sesión ${resolved.settings.sessionId}${resolved.settings.agentKey ? ` · agente ${resolved.settings.agentKey}` : ''} · escribe "salir"`,
+  );
+  for await (const raw of lines) {
+    const text = String(raw ?? '').trim();
+    if (!text) continue;
+    if (text === 'salir' || text === 'exit') break;
+    const result = await executeConnectedTurn({
+      settings: resolved.settings,
+      message: text,
+      tools: tools.length ? tools : undefined,
+      argv,
+      out,
+      activity,
+    });
+    if (result.code === 1) return 1;
+  }
+  return 0;
+}
+
 export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<number> {
   const out = { ...defaultIo(), ...io };
   const command = argv[0] ?? 'help';
@@ -128,8 +359,12 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       [
         'avril — Avril Harness CLI',
         '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now] [--timeout-ms 120000] [--inference-timeout-ms 60000]',
+        '      [--backend local|convex] [--api-url URL] [--wallet 0x...] [--token TOKEN]',
         '  serve [--port 8787] [--fake]   (API /v1)',
-        '  chat [--fake] [--session id] [--timeout-ms 120000]   (REPL)',
+        '  chat [--fake] [--session id] [--timeout-ms 120000] [--backend local|convex]   (REPL)',
+        '  orgs [--wallet 0x...]',
+        '  sessions --org id [--wallet 0x...] [--limit 20]',
+        '  agents --org id --session id [--wallet 0x...]',
         '  replay --trace <archivo.jsonl>',
         '  process create <objetivo> | fact <id> | asof <id> | tick <id> | get <id>',
         '  parity --a <viejo.jsonl> --b <nuevo.jsonl>',
@@ -186,6 +421,81 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const report = compareTraces(parseTraceJsonl(rawA), parseTraceJsonl(rawB));
     out.stdout(JSON.stringify(report, null, 2));
     return report.ok ? 0 : 1;
+  }
+
+  if (command === 'orgs' || command === 'sessions' || command === 'agents') {
+    const wallet = flag(argv, '--wallet') ?? out.env.AVRIL_WALLET;
+    if (!wallet) {
+      out.stderr('Falta wallet (--wallet o AVRIL_WALLET).');
+      return 1;
+    }
+    let organizations: Array<{ organizationId: string; name: string; role: string }> = [];
+    try {
+      const mod = await import('../../../src/lib/organizationsServer.ts');
+      organizations = await mod.listMyOrganizations(wallet);
+    } catch (error) {
+      out.stderr(`No se pudieron leer las organizaciones: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+    if (command === 'orgs') {
+      if (organizations.length === 0) {
+        out.stderr('La wallet no pertenece a ninguna organización.');
+        return 1;
+      }
+      out.stdout('organizationId\trole\tname');
+      for (const row of organizations) out.stdout(`${row.organizationId}\t${row.role}\t${row.name}`);
+      return 0;
+    }
+    const orgId = flag(argv, '--org') ?? out.env.AVRIL_ORG;
+    if (!orgId) {
+      out.stderr('Falta --org. Usa: avril orgs.');
+      return 1;
+    }
+    if (!organizations.some((row) => row.organizationId === orgId)) {
+      out.stderr('La organización no está autorizada para esta wallet.');
+      return 1;
+    }
+    if (command === 'sessions') {
+      try {
+        const cs = await import('../../../src/lib/convexServer.ts');
+        const sessions = await cs.listOrchestrationSessions({
+          organizationId: orgId,
+          limit: Number(flag(argv, '--limit') ?? 20),
+        });
+        out.stdout('sessionId\tstatus\torchestrator\tchatId\tcompany');
+        for (const session of sessions) {
+          out.stdout(
+            `${session._id}\t${session.status}\t${session.orchestratorAgentKey ?? '-'}\t${session.chatId}\t${session.companyName ?? session.chatTitle ?? ''}`,
+          );
+        }
+        return 0;
+      } catch (error) {
+        out.stderr(`No se pudieron leer las sesiones: ${error instanceof Error ? error.message : String(error)}`);
+        return 1;
+      }
+    }
+    const sessionId = flag(argv, '--session');
+    if (!sessionId) {
+      out.stderr('Falta --session. Usa: avril sessions --org <id>.');
+      return 1;
+    }
+    try {
+      const cs = await import('../../../src/lib/convexServer.ts');
+      const session = await cs.getOrchestrationSession({ sessionId });
+      if (!session || String(session.organizationId) !== orgId) {
+        out.stderr('La sesión no pertenece a la organización indicada o no existe.');
+        return 1;
+      }
+      const agents = await cs.listOrchestrationAgents({ sessionId });
+      out.stdout('agentKey\trole\tstatus\tname');
+      for (const agent of agents) {
+        out.stdout(`${agent.agentKey}\t${agent.role ?? '-'}\t${agent.status ?? '-'}\t${agent.name ?? ''}`);
+      }
+      return 0;
+    } catch (error) {
+      out.stderr(`No se pudieron leer los agentes: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
   }
 
   if (command === 'process') {
@@ -254,6 +564,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
   }
 
   if (command === 'chat') {
+    if (connectedBackend(argv, out.env)) return runConnectedChat(argv, out);
     const resolved = resolveModel(argv, out.env);
     if (!resolved) {
       out.stderr('Modelo no configurado. Usa --fake o define AVRIL_MODEL_* / INFERENCE_*.');
@@ -524,6 +835,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     out.stderr(`Comando desconocido: ${command}`);
     return 1;
   }
+  if (connectedBackend(argv, out.env)) return runConnectedRun(argv, out);
 
   const message = flag(argv, '--message') ?? flag(argv, '-m');
   if (!message) {

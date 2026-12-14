@@ -27,6 +27,8 @@ export type UsageRow = {
   cachedTokens: number;
   totalTokens: number;
   costUsd: number;
+  /** Latencia observada de la llamada (ms), para la contabilidad real. */
+  latencyMs?: number;
 };
 
 export type UsageSummary = {

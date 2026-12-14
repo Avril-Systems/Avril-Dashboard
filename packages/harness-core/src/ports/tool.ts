@@ -28,6 +28,10 @@ export type ExecContext = {
   actor: Actor;
   turnId: string;
   signal: AbortSignal;
+  /** Arnés real del agente (para tools que dependen de su identidad). */
+  harnessType?: string | null;
+  /** Chat de la conversación (artefactos y tools ligadas al chat). */
+  chatId?: string | null;
 };
 
 export type ToolOutcome =

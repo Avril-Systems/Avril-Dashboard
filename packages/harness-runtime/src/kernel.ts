@@ -57,6 +57,8 @@ export type TurnCommand = {
   tools?: string[];
   historyLimit?: number;
   maxSteps?: number;
+  harnessType?: string | null;
+  chatId?: string | null;
   maxWallMs?: number;
   /** Reanuda desde el último checkpoint del scope (nota de continuidad). */
   resume?: boolean;
@@ -79,7 +81,14 @@ export type TurnEvent =
       memoryItems?: number;
       degraded?: boolean;
     }
-  | { type: 'model.request'; callId: string; step: number; estimatedPromptTokens: number }
+  | {
+      type: 'model.request';
+      callId: string;
+      step: number;
+      estimatedPromptTokens: number;
+      provider?: string;
+      model?: string;
+    }
   | { type: 'model.response'; callId: string; promptTokens: number; completionTokens: number; toolCalls: number }
   | { type: 'tool.completed'; callId: string; tool: string; ok: boolean; errorCode?: string }
   | { type: 'checkpoint.written'; checkpointId: string; sequence: number }
@@ -418,8 +427,16 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         stopReason = decision.reason ?? 'turn_budget';
         break;
       }
-      yield { type: 'model.request', callId: `step_${step}`, step, estimatedPromptTokens };
+      yield {
+        type: 'model.request',
+        callId: `step_${step}`,
+        step,
+        estimatedPromptTokens,
+        provider: command.model.provider,
+        model: command.model.model,
+      };
       const modelSpan = deps.telemetry?.span('model.call', { step });
+      const modelStartedAt = nowMs();
       const response = await deps.model.call(
         {
           provider: command.model.provider,
@@ -432,6 +449,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         command.signal ?? new AbortController().signal,
       );
       modelSpan?.end();
+      const modelLatencyMs = nowMs() - modelStartedAt;
       budget.record(response.usage.promptTokens, response.usage.completionTokens, estimatedPromptTokens);
       const callCostUsd = response.pricing
         ? inferenceCostUsd(
@@ -456,6 +474,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         cachedTokens: response.usage.cachedTokens ?? 0,
         totalTokens: response.usage.promptTokens + response.usage.completionTokens,
         costUsd: Number(callCostUsd.toFixed(6)),
+        latencyMs: modelLatencyMs,
       };
       await deps.store.recordUsage({ scope, usage: usageRow });
       yield {
@@ -531,7 +550,14 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
           try {
             outcome = await deps.tools.execute(
               { callId, tool: call.name, args, argsHash },
-              { scope, actor: command.actor, turnId: command.turnId, signal: command.signal ?? new AbortController().signal },
+              {
+                scope,
+                actor: command.actor,
+                turnId: command.turnId,
+                signal: command.signal ?? new AbortController().signal,
+                harnessType: command.harnessType ?? null,
+                chatId: command.chatId ?? null,
+              },
             );
           } catch (error) {
             outcome = {
