@@ -179,6 +179,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
   };
   const budget = new TurnBudget(config);
   let reservationId: string | null = null;
+  let claimHeld = false;
 
   let auditSeq = 0;
   const audit = async (action: string, target: string | null, payload: unknown, argsHash: string | null = null, resultHash: string | null = null) => {
@@ -203,9 +204,27 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     yield { type: 'turn.started', turnId: command.turnId };
     await audit('turn.started', command.turnId, { mode: command.mode });
 
-    // Idempotencia de turno: si el store ya tiene el resultado de esta clave,
-    // se devuelve sin re-ejecutar ni volver a escribir mensajes.
-    if (command.idempotencyKey && deps.store.getTurnResult) {
+    // Idempotencia atómica: se reclama la clave ANTES de cualquier inferencia
+    // o efecto. Si otro proceso la tiene, no se ejecuta nada.
+    if (command.idempotencyKey && deps.store.claimTurn) {
+      const claim = await deps.store.claimTurn(scope, command.idempotencyKey, {
+        owner: command.turnId,
+        leaseMs: 60_000,
+      });
+      if (claim.status === 'completed') {
+        yield { type: 'turn.completed', result: claim.result as TurnResult };
+        return;
+      }
+      if (claim.status === 'in_progress') {
+        yield {
+          type: 'turn.failed',
+          code: 'TURN_IN_PROGRESS',
+          message: 'Otro proceso está ejecutando este turno (idempotencyKey en curso).',
+        };
+        return;
+      }
+      claimHeld = true;
+    } else if (command.idempotencyKey && deps.store.getTurnResult) {
       const cached = await deps.store.getTurnResult(scope, command.idempotencyKey);
       if (cached) {
         yield { type: 'turn.completed', result: cached.result as TurnResult };
@@ -375,18 +394,17 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       );
       modelSpan?.end();
       budget.record(response.usage.promptTokens, response.usage.completionTokens, estimatedPromptTokens);
-      if (response.pricing) {
-        budget.recordCost(
-          inferenceCostUsd(
+      const callCostUsd = response.pricing
+        ? inferenceCostUsd(
             {
               promptTokens: response.usage.promptTokens,
               completionTokens: response.usage.completionTokens,
               cachedTokens: response.usage.cachedTokens ?? 0,
             },
             response.pricing,
-          ),
-        );
-      }
+          )
+        : 0;
+      if (callCostUsd > 0) budget.recordCost(callCostUsd);
       const usageRow: UsageRow = {
         callId: `step_${step}`,
         turnId: command.turnId,
@@ -398,7 +416,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         completionTokens: response.usage.completionTokens,
         cachedTokens: response.usage.cachedTokens ?? 0,
         totalTokens: response.usage.promptTokens + response.usage.completionTokens,
-        costUsd: 0,
+        costUsd: Number(callCostUsd.toFixed(6)),
       };
       await deps.store.recordUsage({ scope, usage: usageRow });
       yield {
@@ -661,6 +679,9 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     }
     yield { type: 'turn.completed', result };
   } catch (error) {
+    if (claimHeld && command.idempotencyKey && deps.store.releaseTurnClaim) {
+      await deps.store.releaseTurnClaim(scope, command.idempotencyKey).catch(() => {});
+    }
     if (reservationId && deps.store.settleBudget) {
       await deps.store.settleBudget({
         scope,

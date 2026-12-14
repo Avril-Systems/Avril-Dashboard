@@ -42,9 +42,25 @@ export interface StorePort {
 
   appendEvent(input: DomainEvent): Promise<void>;
 
-  /** Idempotencia de turno: resultado previo para la clave, si existe. */
-  getTurnResult?(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null>;
+  /**
+   * Idempotencia atómica: reclama la clave ANTES de inferir o ejecutar tools.
+   * - claimed: este proceso puede ejecutar.
+   * - completed: ya existe resultado; no se re-ejecuta.
+   * - in_progress: otro proceso tiene el lease.
+   */
+  claimTurn?(
+    scope: Scope,
+    idempotencyKey: string,
+    claim: { owner: string; leaseMs: number },
+  ): Promise<
+    | { status: 'claimed' }
+    | { status: 'completed'; result: unknown }
+    | { status: 'in_progress' }
+  >;
   saveTurnResult?(scope: Scope, idempotencyKey: string, result: unknown): Promise<void>;
+  releaseTurnClaim?(scope: Scope, idempotencyKey: string): Promise<void>;
+  /** Compatibilidad: solo lectura del resultado. */
+  getTurnResult?(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null>;
 
   /** Último checkpoint del scope, para reanudar tras una interrupción. */
   getLatestCheckpoint?(scope: Scope): Promise<{

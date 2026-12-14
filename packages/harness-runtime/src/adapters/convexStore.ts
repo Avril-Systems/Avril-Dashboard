@@ -45,6 +45,8 @@ export type ConvexStoreDeps = {
   getLatestAgentCheckpoint?: Dep;
   getTurnResult?: Dep;
   saveTurnResult?: Dep;
+  claimTurn?: Dep;
+  releaseTurnClaim?: Dep;
   createAgentToolProposal: Dep;
   claimAgentToolProposal: Dep;
   appendOrchestrationEvent?: Dep;
@@ -175,6 +177,36 @@ export function createConvexStore(deps: ConvexStoreDeps): StorePort {
         budget: {},
       });
       return { checkpointId };
+    },
+
+    async claimTurn(
+      scope: Scope,
+      idempotencyKey: string,
+      claim: { owner: string; leaseMs: number },
+    ): Promise<{ status: 'claimed' } | { status: 'completed'; result: unknown } | { status: 'in_progress' }> {
+      if (!deps.claimTurn) return { status: 'claimed' };
+      if (!scope.sessionId || !scope.agentKey) return { status: 'in_progress' };
+      const result = await deps.claimTurn({
+        organizationId: scope.organizationId,
+        sessionId: scope.sessionId,
+        agentKey: scope.agentKey,
+        idempotencyKey,
+        owner: claim.owner,
+        leaseMs: claim.leaseMs,
+      });
+      if (result?.status === 'completed') return { status: 'completed', result: result.result };
+      if (result?.status === 'in_progress') return { status: 'in_progress' };
+      return { status: 'claimed' };
+    },
+
+    async releaseTurnClaim(scope: Scope, idempotencyKey: string): Promise<void> {
+      if (!deps.releaseTurnClaim || !scope.sessionId || !scope.agentKey) return;
+      await deps.releaseTurnClaim({
+        organizationId: scope.organizationId,
+        sessionId: scope.sessionId,
+        agentKey: scope.agentKey,
+        idempotencyKey,
+      });
     },
 
     async getTurnResult(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null> {

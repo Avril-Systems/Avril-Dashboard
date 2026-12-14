@@ -776,7 +776,11 @@ export default defineSchema({
     sessionId: v.string(),
     agentKey: v.string(),
     idempotencyKey: v.string(),
-    result: v.any(),
+    /** running | completed | failed */
+    status: v.string(),
+    claimedBy: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
+    result: v.optional(v.any()),
     createdAt: v.string(),
     updatedAt: v.string(),
   }).index('by_scope_key', ['organizationId', 'sessionId', 'agentKey', 'idempotencyKey']),

@@ -147,11 +147,11 @@ anotar el bloqueo.
 
 ## H1 — Seguridad y ejecución
 
-- [x] Idempotencia atómica: resultado por clave; Convex serializa la mutación; store local con escritura atómica (single-writer documentado)
+- [x] Idempotencia atómica: `claimTurn` antes de inferir (lock de archivo local + mutación serializada en Convex); `TURN_IN_PROGRESS` si hay lease vivo
 - [x] Recuperación ante interrupciones: checkpoint + firmas + idempotencia
 - [x] Autorización de API por organización (`orgScope`: token + organización obligatoria)
 - [x] Presupuesto de misión: reserva al iniciar y liquidación al cerrar (settled/uncertain); familia con gate opt-in
-- [x] Contabilidad real: usage por llamada + precios por entorno (`pricingFromEnv`)
+- [x] Contabilidad real: `costUsd` por llamada en `usage`, precios por entorno
 - [x] Mecanismo de paridad (`avril parity`)
 - [ ] Validación de paridad con tráfico real
 

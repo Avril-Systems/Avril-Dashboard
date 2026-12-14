@@ -1504,3 +1504,33 @@ export async function saveHarnessTurnResult(args: {
     serverSecret,
   });
 }
+
+
+/** Reclama atómicamente un turno antes de inferir (P2/H1). */
+export async function claimHarnessTurn(args: {
+  organizationId: string;
+  sessionId: string;
+  agentKey: string;
+  idempotencyKey: string;
+  owner: string;
+  leaseMs: number;
+}): Promise<
+  | { status: 'claimed' }
+  | { status: 'completed'; result: unknown }
+  | { status: 'in_progress' }
+> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('harnessTurns:claimTurnServer', { ...args, serverSecret });
+}
+
+export async function releaseHarnessTurnClaim(args: {
+  organizationId: string;
+  sessionId: string;
+  agentKey: string;
+  idempotencyKey: string;
+}): Promise<string | null> {
+  const client = getClient();
+  const serverSecret = requireServerSecret();
+  return await (client as any).mutation('harnessTurns:releaseTurnClaimServer', { ...args, serverSecret });
+}

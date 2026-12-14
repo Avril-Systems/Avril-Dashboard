@@ -5,7 +5,7 @@
  * el adaptador Convex es el que persiste en la app. Reservas y liquidaciones
  * son locales y siempre disponibles; el ledger real de misiones vive en Convex.
  */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Actor, Scope } from '../../../harness-contracts/src/index.ts';
 import type { StorePort } from '../../../harness-core/src/ports/store.ts';
@@ -32,6 +32,7 @@ type State = {
   proposals: Record<string, ProposalInput & { status: 'pending' | 'claimed' | 'consumed'; claimedBy?: string }>;
   events: DomainEvent[];
   turns: Record<string, unknown>;
+  // Nota: las entradas nuevas son { status, result?, claimedBy?, leaseExpiresAt?, updatedAt? }.
   seq: number;
 };
 
@@ -46,6 +47,7 @@ export function scopeKey(scope: Scope): string {
 export class JsonStore implements StorePort {
   private readonly filePath: string | null;
   private state: State;
+  private queue: Promise<unknown> = Promise.resolve();
 
   private constructor(filePath: string | null, state: State) {
     this.filePath = filePath;
@@ -60,6 +62,42 @@ export class JsonStore implements StorePort {
     } catch {
       return new JsonStore(filePath, emptyState());
     }
+  }
+
+  private async reload(): Promise<void> {
+    if (!this.filePath) return;
+    try {
+      const raw = await readFile(this.filePath, 'utf8');
+      this.state = { ...emptyState(), ...(JSON.parse(raw) as State) };
+    } catch {
+      // sin archivo: se conserva el estado actual
+    }
+  }
+
+  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async withFileLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.filePath) return this.withLock(fn);
+    const lockPath = `${this.filePath}.lock`;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        const handle = await open(lockPath, 'wx');
+        try {
+          return await fn();
+        } finally {
+          await handle.close();
+          await rm(lockPath, { force: true });
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    throw new Error('JsonStore: no se pudo adquirir el lock de idempotencia');
   }
 
   private async save(): Promise<void> {
@@ -169,15 +207,72 @@ export class JsonStore implements StorePort {
     await this.save();
   }
 
+  async claimTurn(
+    scope: Scope,
+    idempotencyKey: string,
+    claim: { owner: string; leaseMs: number },
+  ): Promise<{ status: 'claimed' } | { status: 'completed'; result: unknown } | { status: 'in_progress' }> {
+    return this.withFileLock(async () => {
+      await this.reload();
+      const key = `${scopeKey(scope)}|${idempotencyKey}`;
+      const entry = this.state.turns[key];
+      if (entry && typeof entry === 'object' && 'status' in (entry as Record<string, unknown>)) {
+        const record = entry as { status: string; result?: unknown; leaseExpiresAt?: number };
+        if (record.status === 'completed') return { status: 'completed' as const, result: record.result };
+        if (record.status === 'running' && (record.leaseExpiresAt ?? 0) > Date.now()) {
+          return { status: 'in_progress' as const };
+        }
+      } else if (entry !== undefined) {
+        // Compatibilidad con entradas antiguas (resultado directo).
+        return { status: 'completed' as const, result: entry };
+      }
+      this.state.turns[key] = {
+        status: 'running',
+        claimedBy: claim.owner,
+        leaseExpiresAt: Date.now() + claim.leaseMs,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.save();
+      return { status: 'claimed' as const };
+    });
+  }
+
+  async releaseTurnClaim(scope: Scope, idempotencyKey: string): Promise<void> {
+    await this.withFileLock(async () => {
+      await this.reload();
+      const key = `${scopeKey(scope)}|${idempotencyKey}`;
+      this.state.turns[key] = {
+        status: 'failed',
+        leaseExpiresAt: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.save();
+    });
+  }
+
   async getTurnResult(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null> {
     const key = `${scopeKey(scope)}|${idempotencyKey}`;
-    if (!(key in this.state.turns)) return null;
-    return { result: this.state.turns[key] };
+    const entry = this.state.turns[key];
+    if (entry === undefined) return null;
+    if (entry && typeof entry === 'object' && 'status' in (entry as Record<string, unknown>)) {
+      const record = entry as { status: string; result?: unknown };
+      return record.status === 'completed' ? { result: record.result } : null;
+    }
+    return { result: entry };
   }
 
   async saveTurnResult(scope: Scope, idempotencyKey: string, result: unknown): Promise<void> {
-    this.state.turns[`${scopeKey(scope)}|${idempotencyKey}`] = result;
-    await this.save();
+    await this.withFileLock(async () => {
+      await this.reload();
+      const key = `${scopeKey(scope)}|${idempotencyKey}`;
+      this.state.turns[key] = {
+        status: 'completed',
+        result,
+        leaseExpiresAt: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.save();
+    });
   }
 
   async getLatestCheckpoint(scope: Scope): Promise<{

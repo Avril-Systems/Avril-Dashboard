@@ -39,6 +39,92 @@ export const getTurnResultServer = query({
   },
 });
 
+export const claimTurnServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    sessionId: v.string(),
+    agentKey: v.string(),
+    idempotencyKey: v.string(),
+    owner: v.string(),
+    leaseMs: v.number(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const now = Date.now();
+    const existing = await ctx.db
+      .query('harnessTurns')
+      .withIndex('by_scope_key', (q) =>
+        q
+          .eq('organizationId', args.organizationId)
+          .eq('sessionId', args.sessionId)
+          .eq('agentKey', args.agentKey)
+          .eq('idempotencyKey', args.idempotencyKey),
+      )
+      .first();
+    if (existing?.status === 'completed') {
+      return { status: 'completed' as const, result: existing.result ?? null };
+    }
+    if (existing?.status === 'running' && (existing.leaseExpiresAt ?? 0) > now) {
+      return { status: 'in_progress' as const };
+    }
+    const updatedAt = new Date(now).toISOString();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        status: 'running',
+        claimedBy: args.owner,
+        leaseExpiresAt: now + args.leaseMs,
+        updatedAt,
+      });
+    } else {
+      await ctx.db.insert('harnessTurns', {
+        organizationId: args.organizationId,
+        sessionId: args.sessionId,
+        agentKey: args.agentKey,
+        idempotencyKey: args.idempotencyKey,
+        status: 'running',
+        claimedBy: args.owner,
+        leaseExpiresAt: now + args.leaseMs,
+        createdAt: updatedAt,
+        updatedAt,
+      });
+    }
+    return { status: 'claimed' as const };
+  },
+});
+
+export const releaseTurnClaimServer = mutation({
+  args: {
+    serverSecret: v.string(),
+    organizationId: v.id('organizations'),
+    sessionId: v.string(),
+    agentKey: v.string(),
+    idempotencyKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    requireServerSecret(args.serverSecret);
+    const existing = await ctx.db
+      .query('harnessTurns')
+      .withIndex('by_scope_key', (q) =>
+        q
+          .eq('organizationId', args.organizationId)
+          .eq('sessionId', args.sessionId)
+          .eq('agentKey', args.agentKey)
+          .eq('idempotencyKey', args.idempotencyKey),
+      )
+      .first();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        status: 'failed',
+        claimedBy: undefined,
+        leaseExpiresAt: 0,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    return existing?._id ?? null;
+  },
+});
+
 export const saveTurnResultServer = mutation({
   args: {
     serverSecret: v.string(),
@@ -62,7 +148,13 @@ export const saveTurnResultServer = mutation({
       )
       .first();
     if (existing) {
-      await ctx.db.patch(existing._id, { result: args.result, updatedAt: now });
+      await ctx.db.patch(existing._id, {
+        result: args.result,
+        status: 'completed',
+        claimedBy: undefined,
+        leaseExpiresAt: 0,
+        updatedAt: now,
+      });
       return existing._id;
     }
     return await ctx.db.insert('harnessTurns', {
@@ -70,6 +162,7 @@ export const saveTurnResultServer = mutation({
       sessionId: args.sessionId,
       agentKey: args.agentKey,
       idempotencyKey: args.idempotencyKey,
+      status: 'completed',
       result: args.result,
       createdAt: now,
       updatedAt: now,

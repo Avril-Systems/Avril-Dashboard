@@ -428,3 +428,51 @@ test('H1: si la misión no autoriza, no se llama al modelo', async () => {
   assert.equal(completed(events).stopReason, 'turn_budget');
   assert.equal(store.snapshot().messages, 0);
 });
+
+
+test('H1: dos turnos concurrentes con la misma clave: uno ejecuta, otro recibe TURN_IN_PROGRESS', async () => {
+  const store = await JsonStore.open(null);
+  let calls = 0;
+  const slowModel = {
+    async call() {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return { text: 'uno', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 40, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: false, parallelTools: false, strictToolSchemas: false, jsonSchemaResponse: false,
+        toolResultRole: 'none', maxContextTokens: 8_000, supportsStreaming: false, supportsPromptCache: false,
+      };
+    },
+  };
+  const [first, second] = await Promise.all([
+    drain(runTurn(command({ idempotencyKey: 'same-key' }), { store, model: slowModel, tools: fakeTool() })),
+    drain(runTurn(command({ turnId: 'turn_2', idempotencyKey: 'same-key' }), { store, model: slowModel, tools: fakeTool() })),
+  ]);
+  assert.equal(calls, 1, 'solo un proceso puede inferir');
+  const completedRuns = [first, second].filter((events) => events.some((event) => event.type === 'turn.completed'));
+  const rejected = [first, second].filter((events) => events.some((event) => event.type === 'turn.failed'));
+  assert.equal(completedRuns.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].find((event) => event.type === 'turn.failed').code, 'TURN_IN_PROGRESS');
+});
+
+test('H1: costUsd por llamada se registra con el precio del proveedor', async () => {
+  const store = await JsonStore.open(null);
+  const usageRows = [];
+  store.recordUsage = async (input) => {
+    usageRows.push(input.usage);
+  };
+  const model = new FakeModel([
+    {
+      text: 'ok', toolCalls: [], finishReason: 'stop',
+      usage: { promptTokens: 1_000, completionTokens: 10, cachedTokens: 0 },
+      pricing: { inputPerMillionUsd: 1, cachedInputPerMillionUsd: 0, outputPerMillionUsd: 2, source: 'scenario' },
+    },
+  ]);
+  await drain(runTurn(command(), { store, model, tools: fakeTool() }));
+  assert.equal(usageRows.length, 1);
+  assert.ok(usageRows[0].costUsd > 0);
+  assert.equal(usageRows[0].costUsd, 0.00102);
+});
