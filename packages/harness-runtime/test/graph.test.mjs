@@ -49,3 +49,17 @@ test('P7: grafo de conocimiento y topología de agentes', () => {
   assert.ok(graph.edgeList().some((edge) => edge.type === 'derived_from'));
   assert.ok(graph.edgeList().some((edge) => edge.type === 'can_delegate_to'));
 });
+
+
+test('P7: grafo de interacción desde eventos de traza', () => {
+  const graph = new ProcessGraph();
+  graph.projectTrace('turn_1', [
+    { type: 'turn.started', payload: {} },
+    { type: 'tool.requested', payload: { callId: 'c1', tool: 'echo' } },
+    { type: 'tool.completed', payload: { callId: 'c1', tool: 'echo' } },
+  ]);
+  assert.equal(graph.node('turn:turn_1')?.type, 'turn');
+  assert.equal(graph.node('tool_call:c1')?.label, 'echo');
+  assert.ok(graph.edgeList().some((edge) => edge.type === 'called'));
+  assert.ok(graph.edgeList().some((edge) => edge.type === 'produced'));
+});

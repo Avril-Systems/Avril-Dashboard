@@ -6,7 +6,7 @@
 import type { KnowledgeUnit } from '../../harness-contracts/src/index.ts';
 import type { ProcessRecord } from './process.ts';
 
-export type GraphNodeType = 'process' | 'entity' | 'fact' | 'obligation' | 'knowledge' | 'agent';
+export type GraphNodeType = 'process' | 'entity' | 'fact' | 'obligation' | 'knowledge' | 'agent' | 'turn' | 'tool_call';
 export type GraphEdgeType =
   | 'has_entity'
   | 'has_fact'
@@ -14,7 +14,9 @@ export type GraphEdgeType =
   | 'obliges'
   | 'derived_from'
   | 'cites'
-  | 'can_delegate_to';
+  | 'can_delegate_to'
+  | 'called'
+  | 'produced';
 
 export type GraphNode = { id: string; type: GraphNodeType; label: string; processId?: string };
 export type GraphEdge = { from: string; to: string; type: GraphEdgeType; at?: string };
@@ -99,6 +101,25 @@ export class ProcessGraph {
       for (const target of agent.canDelegateTo ?? []) {
         if (!this.nodes.has(`agent:${target}`)) continue;
         this.addEdge({ from: `agent:${agent.agentKey}`, to: `agent:${target}`, type: 'can_delegate_to' });
+      }
+    }
+  }
+
+  /** Proyecta un turno y sus tool calls desde eventos de traza. */
+  projectTrace(turnId: string, events: Array<{ type: string; payload?: Record<string, unknown> }>): void {
+    const turnNode = `turn:${turnId}`;
+    this.addNode({ id: turnNode, type: 'turn', label: turnId });
+    for (const event of events) {
+      if (event.type !== 'tool.completed' && event.type !== 'tool.requested') continue;
+      const payload = event.payload ?? {};
+      const callId = String(payload.callId ?? '');
+      const tool = String(payload.tool ?? '');
+      if (!callId) continue;
+      const callNode = `tool_call:${callId}`;
+      this.addNode({ id: callNode, type: 'tool_call', label: tool || callId });
+      this.addEdge({ from: turnNode, to: callNode, type: 'called' });
+      if (event.type === 'tool.completed') {
+        this.addEdge({ from: callNode, to: turnNode, type: 'produced' });
       }
     }
   }

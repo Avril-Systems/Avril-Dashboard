@@ -116,7 +116,7 @@ anotar el bloqueo.
 - [x] API de procesos: crear, obtener, hechos (`asOf`), obligaciones y `tick`
 - [x] Grafo de conocimiento (derivaciones) y topología de agentes (`can_delegate_to`)
 - [x] CLI de proceso (`create`, `fact`, `asof`, `tick`, `get`)
-- [ ] Grafo de interacción (traza de turnos/tools)
+- [x] Grafo de interacción: `projectTrace` (turno → tool calls, aristas `called`/`produced`)
 
 ## P8 — Empaquetado
 
