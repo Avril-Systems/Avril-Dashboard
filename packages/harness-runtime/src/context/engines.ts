@@ -47,13 +47,15 @@ export function createSelectionContextEngine(options: { tokenBudget?: number; ma
       let selectedIds: string[] = [];
       let memoryText = '';
       let degraded = false;
-      if (input.provider && input.history.length > 0) {
+      const historical = input.historical ?? [];
+      const pool = [...historical, ...input.history];
+      if (input.provider && pool.length > 0) {
         const response = await input.provider.select(
           {
             providerVersion: '1.0.0',
             scope: input.scope,
             query: input.userText,
-            candidates: input.history.map((row) => ({
+            candidates: pool.map((row) => ({
               id: row.id,
               text: row.content,
               kind: row.role,
@@ -66,7 +68,7 @@ export function createSelectionContextEngine(options: { tokenBudget?: number; ma
         );
         selectedIds = response.selected.map((item) => item.id);
         degraded = response.degraded;
-        const byId = new Map(input.history.map((row) => [row.id, row]));
+        const byId = new Map(pool.map((row) => [row.id, row]));
         const rows = selectedIds
           .map((id) => byId.get(id))
           .filter((row): row is NonNullable<typeof row> => row !== undefined);

@@ -13,6 +13,8 @@ import type { MessageRow } from './types.ts';
 export type ContextEngineInput = {
   system: string;
   history: MessageRow[];
+  /** Ventana histórica anterior a `history`, para recuperación selectiva. */
+  historical?: MessageRow[];
   userText: string;
   scope: Scope;
   provider?: ContextSelectionProviderV1 | null;

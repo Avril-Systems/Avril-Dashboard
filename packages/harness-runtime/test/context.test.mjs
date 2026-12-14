@@ -120,3 +120,39 @@ test('H2: el item recuperado no se duplica en historial y memoria', async () => 
   const occurrences = messages.filter((message) => message.content.includes('precio vigente 35 USD')).length;
   assert.equal(occurrences, 1, 'el item recuperado debe aparecer una sola vez');
 });
+
+
+test('H2: la recuperación consulta memoria histórica, no solo el historial reciente', async () => {
+  const store = await JsonStore.open(null);
+  await store.appendMessage({ scope: SCOPE, role: 'user', content: 'precio vigente 35 USD del plan', createdAt: '2026-01-01T00:00:00.000Z' });
+  for (let index = 0; index < 30; index += 1) {
+    await store.appendMessage({
+      scope: SCOPE,
+      role: 'assistant',
+      content: `mensaje intermedio ${index}`,
+      createdAt: `2026-01-0${2 + (index % 7)}T00:00:${String(index).padStart(2, '0')}.000Z`,
+    });
+  }
+  for (let index = 0; index < 4; index += 1) {
+    await store.appendMessage({
+      scope: SCOPE,
+      role: 'assistant',
+      content: `reciente ${index}`,
+      createdAt: `2026-02-0${1 + index}T00:00:00.000Z`,
+    });
+  }
+  const model = captureModel();
+  await drain(
+    runTurn(command({ historyLimit: 4 }), {
+      store,
+      model,
+      tools: { async describe() { return null; }, async execute() { throw new Error('no'); } },
+      contextEngine: createSelectionContextEngine({ maxItems: 3 }),
+      contextSelection: new FakeSelectionProvider(),
+    }),
+  );
+  const system = model.requests[0].messages[0].content;
+  assert.match(system, /precio vigente 35 USD/);
+  const all = model.requests[0].messages.map((message) => message.content).join('\n');
+  assert.equal((all.match(/precio vigente 35 USD/g) ?? []).length, 1);
+});

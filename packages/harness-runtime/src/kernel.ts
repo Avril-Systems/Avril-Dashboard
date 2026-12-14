@@ -295,10 +295,17 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     ];
 
     if (deps.contextEngine) {
+      // Recuperación sobre memoria histórica: una ventana anterior al historial
+      // reciente, para no limitar el recall a los últimos mensajes.
+      let historical: Awaited<ReturnType<StorePort['listMessages']>> = [];
+      if (history.length > 0) {
+        historical = await deps.store.listMessages(scope, { limit: 200, before: history[0].createdAt });
+      }
       const assembled = await deps.contextEngine.assemble(
         {
           system,
           history,
+          historical,
           userText: command.input.text,
           scope,
           provider: deps.contextSelection ?? null,

@@ -128,7 +128,10 @@ export class JsonStore implements StorePort {
 
   async listMessages(scope: Scope, window: MessageWindow): Promise<MessageRow[]> {
     const rows = this.state.messages[scopeKey(scope)] ?? [];
-    return rows.slice(-Math.max(1, window.limit));
+    const filtered = window.before
+      ? rows.filter((row) => Date.parse(row.createdAt) < Date.parse(window.before as string))
+      : rows;
+    return filtered.slice(-Math.max(1, window.limit));
   }
 
   async appendMessage(input: {

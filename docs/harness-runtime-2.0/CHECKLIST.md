@@ -160,6 +160,7 @@ anotar el bloqueo.
 
 - [x] Duplicación corregida: los items recuperados se excluyen del historial
 - [x] Recuperación selectiva L1 con presupuesto y sin duplicar historial
+- [x] La recuperación consulta memoria histórica (ventana anterior al historial reciente)
 - [ ] Cuatro grafos integrados al Context Engine (grafos implementados y consultables; falta inyectarlos como candidatos del ContextEngine)
 - [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno
 - [x] Provenance, auditoría y telemetría persistentes en CLI (`provenance.json`, `audit.json`, `telemetry.jsonl`)
