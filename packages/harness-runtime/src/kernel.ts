@@ -335,12 +335,33 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         if (!descriptor) {
           outcome = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Tool desconocida: ${call.name}`, retryable: false };
         } else if (descriptor.def.kind === 'write' && !allowWrites) {
-          outcome = {
-            ok: false,
-            errorCode: 'APPROVAL_REQUIRED',
-            message: 'Escritura requiere aprobación del operador.',
-            retryable: false,
-          };
+          // Paridad con el runtime actual: una escritura no se ejecuta; se
+          // materializa como propuesta pendiente y el modelo recibe su id.
+          try {
+            const created = await deps.store.createProposal({
+              scope,
+              actor: command.actor,
+              tool: call.name,
+              args,
+              argsHash,
+              summary: descriptor.def.description.slice(0, 200),
+            });
+            outcome = {
+              ok: true,
+              result: { proposalId: created.proposalId, status: 'pending', executed: false },
+              resultHash: sha256(created.proposalId),
+              resultTokens: 8,
+              artifactRef: null,
+            };
+            await audit('proposal.created', call.name, { proposalId: created.proposalId }, argsHash, null);
+          } catch (error) {
+            outcome = {
+              ok: false,
+              errorCode: 'PROPOSAL_FAILED',
+              message: error instanceof Error ? error.message : String(error),
+              retryable: true,
+            };
+          }
         } else {
           try {
             outcome = await deps.tools.execute(

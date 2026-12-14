@@ -141,8 +141,10 @@ test('P2: escritura sin aprobación no se ejecuta', async () => {
   );
   assert.equal(tools.executed.length, 0, 'la tool de escritura no debe ejecutarse');
   const toolEvent = events.find((event) => event.type === 'tool.completed');
-  assert.equal(toolEvent.ok, false);
-  assert.equal(toolEvent.errorCode, 'APPROVAL_REQUIRED');
+  assert.equal(toolEvent.ok, true);
+  assert.equal(store.snapshot().proposals, 1, 'la escritura debe quedar como propuesta pendiente');
+  const result = completed(events);
+  assert.equal(result.text, 'no autorizado');
 });
 
 test('P2: se detiene por presupuesto del turno antes de la segunda inferencia', async () => {

@@ -60,7 +60,8 @@ anotar el bloqueo.
 - [x] `npm run runtime:test` (5/5)
 - [x] Adaptador `StorePort` sobre Convex (`createConvexStore` + wiring con wrappers reales) — 4 tests offline
 - [x] `ToolPort` sobre `executeAgentTool` (lecturas reales) + wiring en `src/lib/harness/agentToolPort.ts` — 4 tests
-- [ ] Integración `route.ts` (paridad de golden traces) y flujo de aprobaciones/escrituras en el kernel
+- [x] Kernel materializa escrituras como propuestas pendientes (`proposalId`, `executed:false`) con auditoría `proposal.created`
+- [ ] Confirmación/ejecución de propuestas (claim + `executeConfirmedAgentTool`) y paridad `route.ts`
 
 ## P3 — CLI
 
