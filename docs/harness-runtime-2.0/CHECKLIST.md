@@ -128,8 +128,9 @@ anotar el bloqueo.
 | `9af4bbf` | P3 CLI `run/doctor` + adaptador OpenAI-compatible + 3 tests |
 | `059b8e2` | P5 API `/v1` + SSE + `avril serve` + 2 tests |
 | `0cf3189` | P6 recuperación L1 vía `ContextSelectionProvider` + 3 tests |
+| `dc6acdc` | P2 adaptador Convex (`createConvexStore` + wiring con wrappers reales) + 4 tests |
 
-**Validación final:** `typecheck` OK · `harness:test` 34/34 · `p0:verify` reproducible (digest `c3c24eb…`) · `build` OK.
+**Validación del slice Convex:** `typecheck` OK · `harness:test` 38/38 · `p0:verify` reproducible (digest `c3c24eb…`). Build se reserva para el cierre del SDD.
 
 **Pendiente para cerrar el SDD** (no bloqueado por código; requiere más sesiones y validación autorizada):
 
