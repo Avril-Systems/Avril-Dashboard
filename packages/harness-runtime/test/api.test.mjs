@@ -115,3 +115,33 @@ test('P5: /openapi.json publica el contrato', async () => {
     assert.ok(spec.paths['/v1/proposals/{id}/decide']);
   });
 });
+
+test('P7: API de procesos crea, registra hechos y consulta as-of', async () => {
+  const { ProcessStore } = await import('../src/process.ts');
+  const store = await JsonStore.open(null);
+  const processes = await ProcessStore.open(null);
+  await withServer({ store, model: new FakeModel([]), tools: new FakeToolExecutor(), processes }, async (base) => {
+    const created = await fetch(`${base}/v1/processes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ objective: 'renovar', owner: 'user:1', org: 'org' }),
+    });
+    assert.equal(created.status, 201);
+    const record = await created.json();
+
+    const fact = await fetch(`${base}/v1/processes/${record.id}/facts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        entity: 'plan', attribute: 'price', value: 35,
+        validFrom: '2026-02-01T00:00:00.000Z', source: 'api', authority: 'contract', confidence: 'confirmed',
+      }),
+    });
+    assert.equal(fact.status, 201);
+
+    const query = await fetch(`${base}/v1/processes/${record.id}/facts?validAt=2026-03-01T00:00:00.000Z`);
+    assert.equal(query.status, 200);
+    const payload = await query.json();
+    assert.equal(payload.facts[0].value, 35);
+  });
+});

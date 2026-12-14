@@ -113,7 +113,8 @@ anotar el bloqueo.
 - [x] Tests de supersesión, vigencia, transacción y obligaciones (2/2)
 - [x] Bitemporalidad completa: hechos inmutables + `factsAsOf(validAt, txAt)` con versión conocida en cada tiempo
 - [x] Grafo de proceso (`ProcessGraph`): proyección de entidades/hechos/obligaciones y vecindad acotada
-- [ ] Endpoints de proceso en API/CLI
+- [x] API de procesos: crear, obtener, hechos (`asOf`), obligaciones y `tick`
+- [ ] CLI de proceso y grafos de interacción/topología/dominio
 
 ## P8 — Empaquetado
 

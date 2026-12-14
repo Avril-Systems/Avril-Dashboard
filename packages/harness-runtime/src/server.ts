@@ -15,6 +15,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomUUID } from 'node:crypto';
 import { runTurn, type TurnCommand, type TurnResult } from './kernel.ts';
 import { confirmProposal } from './approvals.ts';
+import type { ProcessStore } from './process.ts';
 import type { AuditPort, ModelPort, ProvenancePort, StorePort, TelemetryPort, ToolPort } from '../../harness-core/src/ports/index.ts';
 
 export type HarnessServerDeps = {
@@ -24,6 +25,7 @@ export type HarnessServerDeps = {
   audit?: AuditPort;
   provenance?: ProvenancePort;
   telemetry?: TelemetryPort;
+  processes?: ProcessStore;
   token?: string | null;
   maxBodyBytes?: number;
 };
@@ -103,6 +105,73 @@ export function createHarnessServer(deps: HarnessServerDeps): Server {
         sendJson(response, 200, { harness: 'avril-harness', contracts: '1.0.0', modalities: ['api'], sse: true });
         return;
       }
+      const processMatch = url.pathname.match(/^\/v1\/processes(?:\/([^/]+)(\/facts|\/obligations|\/tick)?)?$/);
+      if (deps.processes && processMatch) {
+        const processId = processMatch[1] ? decodeURIComponent(processMatch[1]) : null;
+        const action = processMatch[2] ?? null;
+        if (request.method === 'POST' && !processId) {
+          const body = JSON.parse((await readBody(request, maxBody)) || '{}');
+          if (!body.objective || !body.owner) {
+            sendJson(response, 400, { error: 'objective_owner_required' });
+            return;
+          }
+          const record = await deps.processes.create({
+            organizationId: body.org ?? 'local',
+            objective: String(body.objective),
+            owner: String(body.owner),
+            id: body.id,
+          });
+          sendJson(response, 201, record);
+          return;
+        }
+        if (processId) {
+          const record = deps.processes.get(processId);
+          if (!record) {
+            sendJson(response, 404, { error: 'process_not_found' });
+            return;
+          }
+          if (request.method === 'GET' && !action) {
+            sendJson(response, 200, record);
+            return;
+          }
+          if (request.method === 'POST' && action === '/facts') {
+            const body = JSON.parse((await readBody(request, maxBody)) || '{}');
+            const fact = await deps.processes.recordFact(processId, {
+              entity: String(body.entity ?? ''),
+              attribute: String(body.attribute ?? ''),
+              value: body.value,
+              validFrom: String(body.validFrom ?? new Date().toISOString()),
+              recordedAt: body.recordedAt,
+              source: String(body.source ?? 'api'),
+              authority: body.authority ?? 'user',
+              confidence: body.confidence ?? 'unknown',
+            });
+            sendJson(response, 201, fact);
+            return;
+          }
+          if (request.method === 'GET' && action === '/facts') {
+            const validAt = url.searchParams.get('validAt') ?? new Date().toISOString();
+            const txAt = url.searchParams.get('txAt') ?? undefined;
+            sendJson(response, 200, { facts: deps.processes.factsAsOf(processId, validAt, txAt) });
+            return;
+          }
+          if (request.method === 'POST' && action === '/obligations') {
+            const body = JSON.parse((await readBody(request, maxBody)) || '{}');
+            const obligation = await deps.processes.addObligation(processId, {
+              title: String(body.title ?? ''),
+              dueAt: String(body.dueAt ?? new Date().toISOString()),
+              id: body.id,
+            });
+            sendJson(response, 201, obligation);
+            return;
+          }
+          if (request.method === 'POST' && action === '/tick') {
+            sendJson(response, 200, deps.processes.tick(processId, Date.now()));
+            return;
+          }
+        }
+      }
+
       const proposalMatch = url.pathname.match(/^\/v1\/proposals\/([^/]+)\/decide$/);
       if (request.method === 'POST' && proposalMatch) {
         const body = JSON.parse((await readBody(request, maxBody)) || '{}');
