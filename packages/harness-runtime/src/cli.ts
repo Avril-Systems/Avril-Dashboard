@@ -1,0 +1,187 @@
+/**
+ * CLI de Avril Harness — P3.
+ *
+ *   node packages/harness-runtime/src/cli.ts run --message "hola" [--fake]
+ *   node packages/harness-runtime/src/cli.ts doctor
+ *
+ * `--fake` usa un modelo determinista (sin red ni costo) para pruebas locales.
+ */
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { JsonStore } from './store/jsonStore.ts';
+import { runTurn, type TurnCommand } from './kernel.ts';
+import { createBuiltinTools } from './tools/builtin.ts';
+import { createOpenAICompatibleModel } from './models/openaiCompatible.ts';
+import type { ModelPort } from '../../harness-core/src/ports/index.ts';
+import { InMemoryAudit, InMemoryProvenance, InMemoryTelemetry } from '../../harness-core/src/index.ts';
+
+export type CliIo = {
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+  env: Record<string, string | undefined>;
+};
+
+function defaultIo(): CliIo {
+  return {
+    stdout: (text) => process.stdout.write(`${text}\n`),
+    stderr: (text) => process.stderr.write(`${text}\n`),
+    env: process.env as Record<string, string | undefined>,
+  };
+}
+
+function flag(argv: string[], name: string): string | null {
+  const index = argv.indexOf(name);
+  return index >= 0 && index + 1 < argv.length ? argv[index + 1] : null;
+}
+
+function hasFlag(argv: string[], name: string): boolean {
+  return argv.includes(name);
+}
+
+function staticModel(): ModelPort {
+  return {
+    async call(request) {
+      const lastUser = [...request.messages].reverse().find((message) => message.role === 'user');
+      return {
+        text: `[fake] ${lastUser?.content ?? ''}`.trim(),
+        toolCalls: [],
+        finishReason: 'stop',
+        usage: { promptTokens: 20, completionTokens: 5 },
+      };
+    },
+    capabilities() {
+      return {
+        nativeTools: false,
+        parallelTools: false,
+        strictToolSchemas: false,
+        jsonSchemaResponse: false,
+        toolResultRole: 'none',
+        maxContextTokens: 8_000,
+        supportsStreaming: false,
+        supportsPromptCache: false,
+      };
+    },
+  };
+}
+
+function resolveModel(argv: string[], env: CliIo['env']): { model: ModelPort; label: string } | null {
+  if (hasFlag(argv, '--fake') || env.AVRIL_FAKE === '1') {
+    return { model: staticModel(), label: 'fake' };
+  }
+  const baseUrl = env.AVRIL_MODEL_BASE_URL ?? env.INFERENCE_BASE_URL;
+  const apiKey = env.AVRIL_MODEL_API_KEY ?? env.INFERENCE_API_KEY;
+  const modelName = env.AVRIL_MODEL ?? env.INFERENCE_MODEL;
+  if (!baseUrl || !apiKey || !modelName) return null;
+  return {
+    model: createOpenAICompatibleModel({ baseUrl, apiKey }),
+    label: `${modelName} @ ${baseUrl}`,
+  };
+}
+
+export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<number> {
+  const out = { ...defaultIo(), ...io };
+  const command = argv[0] ?? 'help';
+
+  if (command === 'help' || command === '--help' || command === '-h') {
+    out.stdout(
+      [
+        'avril — Avril Harness CLI',
+        '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now]',
+        '  doctor',
+        '  help',
+        '',
+        'Variables: AVRIL_HOME (estado local), AVRIL_MODEL_BASE_URL|INFERENCE_BASE_URL, AVRIL_MODEL_API_KEY|INFERENCE_API_KEY, AVRIL_MODEL|INFERENCE_MODEL',
+      ].join('\n'),
+    );
+    return 0;
+  }
+
+  const home = out.env.AVRIL_HOME ?? path.join(homedir(), '.avril');
+  const storePath = path.join(home, 'state.json');
+
+  if (command === 'doctor') {
+    const resolved = resolveModel([], out.env);
+    out.stdout(
+      [
+        'avril doctor',
+        `  node: ${process.version}`,
+        `  home: ${home}`,
+        `  store: ${storePath}`,
+        `  model: ${resolved ? resolved.label : 'no configurado (usa --fake o variables)'}`,
+        `  tools: ${createBuiltinTools().names.join(', ')}`,
+      ].join('\n'),
+    );
+    return 0;
+  }
+
+  if (command !== 'run') {
+    out.stderr(`Comando desconocido: ${command}`);
+    return 1;
+  }
+
+  const message = flag(argv, '--message') ?? flag(argv, '-m');
+  if (!message) {
+    out.stderr('Falta --message');
+    return 1;
+  }
+  const resolved = resolveModel(argv, out.env);
+  if (!resolved) {
+    out.stderr('Modelo no configurado. Usa --fake o define AVRIL_MODEL_* / INFERENCE_*.');
+    return 1;
+  }
+
+  const org = flag(argv, '--org') ?? 'local';
+  const session = flag(argv, '--session') ?? 'default';
+  const agent = flag(argv, '--agent') ?? 'assistant';
+  const tools = (flag(argv, '--tools') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+
+  const store = await JsonStore.open(storePath);
+  const toolPort = createBuiltinTools();
+  const scope = { organizationId: org, sessionId: session, agentKey: agent };
+  const turnId = `cli_${Date.now().toString(36)}`;
+  const turn: TurnCommand = {
+    turnId,
+    scope,
+    actor: { id: `cli:${envUser(out.env)}`, kind: 'human' },
+    agentKey: agent,
+    input: { kind: 'message', text: message },
+    budget: { turnInputBudgetTokens: 48_000 },
+    idempotencyKey: `${session}:${turnId}`,
+    mode: 'operation',
+    model: { provider: 'configured', model: resolved.label },
+    tools,
+  };
+
+  try {
+    for await (const event of runTurn(turn, {
+      store,
+      model: resolved.model,
+      tools: toolPort,
+      telemetry: new InMemoryTelemetry(),
+      provenance: new InMemoryProvenance(),
+      audit: new InMemoryAudit(),
+    })) {
+      if (event.type === 'turn.completed') {
+        out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
+        out.stdout(
+          `turno ${event.result.turnId}: ${event.result.stopReason} · ${event.result.steps} paso(s) · ${event.result.inputTokens} tok in`,
+        );
+      }
+      if (event.type === 'turn.failed') {
+        out.stderr(`turno fallido: ${event.code} ${event.message}`);
+        return 1;
+      }
+    }
+  } catch (error) {
+    out.stderr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  return 0;
+}
+
+function envUser(env: CliIo['env']): string {
+  return env.USER ?? env.LOGNAME ?? 'local';
+}

@@ -62,9 +62,11 @@ anotar el bloqueo.
 
 ## P3 — CLI
 
-- [ ] `avril run`, `avril chat`, `avril replay`, `avril doctor`
-- [ ] Config local y `AVRIL_HOME`
-- [ ] Tests de CLI con modelo fake
+- [x] `avril run`, `avril doctor`, `avril help` (`--fake` para pruebas)
+- [x] Config local y `AVRIL_HOME`
+- [x] Tests de CLI con modelo fake (3/3)
+- [x] Adaptador OpenAI-compatible (sin red en tests)
+- [ ] `avril chat` y `avril replay` (siguiente slice)
 
 ## P4 — Daemon
 

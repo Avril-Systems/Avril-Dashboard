@@ -25,18 +25,36 @@ ledger de misiones (eso es del store). Esas fronteras son deliberadas.
 da un store en memoria para pruebas. **No** es el store de producción: el
 adaptador Convex vive en la app y se valida en entorno aislado.
 
+## CLI (P3)
+
+```bash
+npm run avril -- run --fake --message "hola" --session s1
+npm run avril -- doctor
+```
+
+- `run --fake` usa un modelo determinista (sin red ni costo).
+- Sin `--fake`, requiere `AVRIL_MODEL_BASE_URL|INFERENCE_BASE_URL`,
+  `AVRIL_MODEL_API_KEY|INFERENCE_API_KEY` y `AVRIL_MODEL|INFERENCE_MODEL`.
+- Estado local en `AVRIL_HOME/state.json` (por defecto `~/.avril`).
+- Tools del CLI: `echo`, `now` (lectura) y `write_note` (escritura, rechazada
+  sin `policy.allowWrites`).
+
+El adaptador OpenAI-compatible vive en `src/models/openaiCompatible.ts`; no se
+ejecuta en pruebas (fetch inyectable, sin llamadas reales).
+
 ## Pruebas
 
 ```bash
-npm run runtime:test
+npm run runtime:test   # 8/8: kernel (5) + CLI (3)
 ```
 
 Cubren: turno simple con provenance/auditoría, loop de tool con checkpoint,
-escritura sin aprobación rechazada, parada por presupuesto del turno y
-persistencia/reapertura del `JsonStore`.
+escritura sin aprobación rechazada, parada por presupuesto del turno,
+persistencia/reapertura del `JsonStore`, ejecución de CLI y errores de
+configuración.
 
-## Pendiente fuera de P2
+## Pendiente fuera de P2/P3
 
 - Adaptador Convex (`StorePort`) y paridad de golden traces contra `route.ts`.
-- Modelo OpenAI-compatible (se añade en P3 con la CLI).
+- `avril chat`, `avril replay` y persistencia de auditoría/provenance en CLI.
 - Idempotencia de turno (la aporta el store de producción).

@@ -40,10 +40,10 @@ export type AuthorizedBudget = {
   turnInputBudgetTokens: number;
   /** Tope de entrada + salida cuando hay presupuesto externo; 0 = no aplica. */
   turnTotalBudgetTokens?: number;
-  /** Tope por inferencia. */
-  maxInferenceTokens: number;
-  /** Reserva apartada para la síntesis. */
-  synthesisReserveTokens: number;
+  /** Tope por inferencia (si falta, se toma el default del runtime). */
+  maxInferenceTokens?: number;
+  /** Reserva apartada para la síntesis (si falta, se toma el default). */
+  synthesisReserveTokens?: number;
 };
 
 export type BudgetDecision = {
