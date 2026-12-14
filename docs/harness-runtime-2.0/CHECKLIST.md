@@ -100,7 +100,7 @@ anotar el bloqueo.
 ## P6 — Contexto v2
 
 - [x] Recuperación L1 vía `ContextSelectionProvider` (bloque `<memoria_recuperada>` como dato)
-- [x] RootRouter: adaptador SDK (`selectContext`) con interfaz versionada, wiring en `runKernelTurn` y degradación explícita si no está instalado
+- [x] RootRouter: SDK real instalado (`rootrouter`), adaptador `selectContext` con interfaz versionada, wiring en `runKernelTurn` y CLI/API; degradación si falta
 - [x] Metacognición longitudinal: `MetacognitionStore` + `runReflectionCycle` (JSON validado, cap 20, selección léxica)
 - [x] Provenance persistente: `JsonProvenanceStore` + CLI (`run`/`serve`/`daemon`)
 - [x] Artefactos: `JsonArtifactStore`, offload por umbral en el kernel, `artifactRef` + preview y tool `read_artifact`; wiring CLI
@@ -170,6 +170,7 @@ anotar el bloqueo.
 ## H3 — Consolidación funcional
 
 - [x] Identificador de modelo correcto en CLI (`resolveModel.modelId`)
+- [x] CLI carga `.env.local` y usa NVIDIA NIM (`moonshotai/kimi-k3.1-pro`) sin fallback a proveedores de pago
 - [x] Mismo kernel en CLI/API/daemon y puente/flag del Dashboard
 - [x] Runner compone provenance, auditoría y telemetría con el turno (`createHarnessComposition`)
 - [x] Validación de Convex/Docker/continuidad registrada como pendiente de infraestructura

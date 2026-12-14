@@ -16,7 +16,16 @@ import { randomUUID } from 'node:crypto';
 import { runTurn, type TurnCommand, type TurnResult } from './kernel.ts';
 import { confirmProposal } from './approvals.ts';
 import type { ProcessStore } from './process.ts';
-import type { AuditPort, ModelPort, ProvenancePort, StorePort, TelemetryPort, ToolPort } from '../../harness-core/src/ports/index.ts';
+import type {
+  AuditPort,
+  ContextEngine,
+  ContextSelectionProviderV1,
+  ModelPort,
+  ProvenancePort,
+  StorePort,
+  TelemetryPort,
+  ToolPort,
+} from '../../harness-core/src/ports/index.ts';
 
 export type HarnessServerDeps = {
   store: StorePort;
@@ -26,6 +35,8 @@ export type HarnessServerDeps = {
   provenance?: ProvenancePort;
   telemetry?: TelemetryPort;
   processes?: ProcessStore;
+  contextEngine?: ContextEngine;
+  contextSelection?: ContextSelectionProviderV1 | null;
   token?: string | null;
   /** Si se define, todo request debe pertenecer a esta organización. */
   orgScope?: string | null;

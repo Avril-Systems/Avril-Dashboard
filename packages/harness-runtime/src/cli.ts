@@ -30,6 +30,8 @@ import { MetacognitionStore } from './metacognition.ts';
 import { JsonAuditStore } from './auditStore.ts';
 import { pricingFromEnv } from './pricing.ts';
 import { JsonlTelemetry } from './telemetryStore.ts';
+import { createSelectionContextEngine } from './context/engines.ts';
+import { createRootRouterSelectionProvider } from './adapters/rootRouter.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -87,7 +89,7 @@ export function resolveModel(argv: string[], env: CliIo['env']): { model: ModelP
     return { model: staticModel(), label: 'fake', modelId: 'fake' };
   }
   const baseUrl = env.AVRIL_MODEL_BASE_URL ?? env.INFERENCE_BASE_URL;
-  const apiKey = env.AVRIL_MODEL_API_KEY ?? env.INFERENCE_API_KEY;
+  const apiKey = env.AVRIL_MODEL_API_KEY ?? env.NVIDIA_API_KEY ?? env.INFERENCE_API_KEY;
   const modelName = env.AVRIL_MODEL ?? env.INFERENCE_MODEL;
   if (!baseUrl || !apiKey || !modelName) return null;
   return {
@@ -245,6 +247,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
     const audit = await JsonAuditStore.open(path.join(home, 'audit.json'));
     const telemetry = await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl'));
+    const contextEngine = createSelectionContextEngine();
+    const contextSelection = createRootRouterSelectionProvider();
     const session = flag(argv, '--session') ?? 'chat';
     const agent = flag(argv, '--agent') ?? 'assistant';
     const org = flag(argv, '--org') ?? 'local';
@@ -272,7 +276,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
           model: { provider: 'configured', model: resolved.modelId },
           tools: [],
         },
-        { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry, audit },
+        { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry, audit, contextEngine, contextSelection },
       )) {
         if (event.type === 'turn.completed') out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
         if (event.type === 'turn.failed') {
@@ -332,6 +336,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
     const audit = await JsonAuditStore.open(path.join(home, 'audit.json'));
     const telemetry = await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl'));
+    const contextEngine = createSelectionContextEngine();
+    const contextSelection = createRootRouterSelectionProvider();
     const queue = await FileQueue.open(path.join(home, 'queue.json'));
     const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
     const tools = createBuiltinTools(artifacts);
@@ -392,6 +398,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
               artifacts,
               metacognition,
               audit,
+              contextEngine,
+              contextSelection,
             },
           )) {
             if (event.type === 'turn.failed') throw new Error(`${event.code}: ${event.message}`);
@@ -419,6 +427,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
       audit: await JsonAuditStore.open(path.join(home, 'audit.json')),
       telemetry: await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl')),
+      contextEngine: createSelectionContextEngine(),
+      contextSelection: createRootRouterSelectionProvider(),
       token: out.env[profile.api.tokenEnv] ?? null,
     });
     await new Promise<void>((resolve) => server.listen(port, profile.api.host, () => resolve()));
@@ -459,6 +469,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
   const metacognition = await MetacognitionStore.open(path.join(home, 'metacognition.json'));
   const audit = await JsonAuditStore.open(path.join(home, 'audit.json'));
   const telemetry = await JsonlTelemetry.open(path.join(home, 'telemetry.jsonl'));
+  const contextEngine = createSelectionContextEngine();
+  const contextSelection = createRootRouterSelectionProvider();
   const toolPort = createBuiltinTools(artifacts);
   const scope = { organizationId: org, sessionId: session, agentKey: agent };
   const turnId = `cli_${Date.now().toString(36)}`;
@@ -485,6 +497,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       artifacts,
       metacognition,
       audit,
+      contextEngine,
+      contextSelection,
     })) {
       if (event.type === 'turn.completed') {
         out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
@@ -533,6 +547,14 @@ function isEntryPoint(): boolean {
 }
 
 if (isEntryPoint()) {
+  // Cargar configuración local (no versionada) para que el CLI use el proveedor
+  // configurado sin exportar variables en cada terminal.
+  try {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+    process.loadEnvFile(path.join(repoRoot, '.env.local'));
+  } catch {
+    // Sin .env.local: se usan las variables del entorno.
+  }
   runCli(process.argv.slice(2))
     .then((code) => {
       if (code !== 0) process.exitCode = code;

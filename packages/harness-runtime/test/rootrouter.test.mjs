@@ -40,3 +40,53 @@ test('RootRouter: sin SDK instalado degrada sin romper', async () => {
   assert.equal(response.degraded, true);
   assert.equal(response.provider.version, 'unavailable');
 });
+
+
+test('RootRouter: el SDK real instalado selecciona contexto', async () => {
+  const provider = createRootRouterSelectionProvider();
+  const response = await provider.select({ ...REQUEST, maxItems: 2 });
+  assert.notEqual(response.provider.version, 'unavailable');
+  assert.ok(response.selected.length > 0);
+  const allowed = new Set(REQUEST.candidates.map((candidate) => candidate.id));
+  assert.ok(response.selected.every((item) => allowed.has(item.id)));
+});
+
+
+test('RootRouter real: la selección entra al prompt del kernel como memoria', async () => {
+  const { runTurn } = await import('../src/kernel.ts');
+  const { JsonStore } = await import('../src/store/jsonStore.ts');
+  const { createSelectionContextEngine } = await import('../src/context/engines.ts');
+  const store = await JsonStore.open(null);
+  const scope = { organizationId: 'org_rr', sessionId: 's', agentKey: 'a' };
+  await store.appendMessage({ scope, role: 'user', content: 'precio vigente 35 USD del plan', createdAt: '2026-01-01T00:00:00.000Z' });
+  await store.appendMessage({ scope, role: 'assistant', content: 'anotado', createdAt: '2026-01-01T00:00:01.000Z' });
+  const requests = [];
+  const model = {
+    async call(request) {
+      requests.push(request);
+      return { text: 'ok', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 60, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: false, parallelTools: false, strictToolSchemas: false, jsonSchemaResponse: false,
+        toolResultRole: 'none', maxContextTokens: 8_000, supportsStreaming: false, supportsPromptCache: false,
+      };
+    },
+  };
+  for await (const _event of runTurn(
+    {
+      turnId: 'turn_rr', scope, actor: { id: 'user:1', kind: 'human' }, agentKey: 'a',
+      input: { kind: 'message', text: '¿precio vigente?' }, budget: { turnInputBudgetTokens: 48_000 },
+      idempotencyKey: 'rr-1', mode: 'conversation', model: { provider: 'fake', model: 'fake' },
+    },
+    {
+      store, model,
+      tools: { async describe() { return null; }, async execute() { throw new Error('no'); } },
+      contextEngine: createSelectionContextEngine({ maxItems: 2 }),
+      contextSelection: createRootRouterSelectionProvider(),
+    },
+  )) { /* drenar */ }
+  const system = requests[0].messages[0].content;
+  assert.match(system, /<memoria_recuperada/);
+  assert.match(system, /precio vigente 35 USD/);
+});

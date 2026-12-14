@@ -130,6 +130,7 @@
     "rehype-sanitize": "^6.0.0",
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
+    "rootrouter": "^1.0.2",
     "siwe": "^3.0.0",
     "stripe": "^22.3.0",
     "use-stick-to-bottom": "^1.1.6",

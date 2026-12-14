@@ -72,3 +72,25 @@ La imagen solo incluye `packages/` (el runtime no depende de Next ni de Convex
 para el modo local). El estado local queda en `/data` (`AVRIL_HOME`).
 Para modo conectado a Convex se usa la app; esta imagen es el arranque
 self-host/local.
+
+
+## Proveedor NVIDIA NIM (pruebas funcionales)
+
+El CLI lee `.env.local` (ignorado por git) al ejecutarse como entrypoint. Variables
+usadas, en este orden:
+
+```sh
+AVRIL_MODEL_BASE_URL=https://integrate.api.nvidia.com/v1
+AVRIL_MODEL=moonshotai/kimi-k3.1-pro      # supports_tools: true
+NVIDIA_API_KEY=nvapi-...                  # o AVRIL_MODEL_API_KEY
+```
+
+No hay fallback a proveedores de pago: el CLI usa ese `baseUrl`/`model` y la key
+declarada. Con RootRouter instalado (`npm i rootrouter`) la recuperación de
+memoria histórica se activa automáticamente; sin él degrada.
+
+```bash
+node --experimental-strip-types packages/harness-runtime/src/cli.ts run \
+  --message "hola" --tools echo --session demo
+node --experimental-strip-types packages/harness-runtime/src/cli.ts chat
+```
