@@ -58,3 +58,17 @@ configuración.
 - Adaptador Convex (`StorePort`) y paridad de golden traces contra `route.ts`.
 - `avril chat`, `avril replay` y persistencia de auditoría/provenance en CLI.
 - Idempotencia de turno (la aporta el store de producción).
+
+
+## Imagen / self-host (P8 slice)
+
+```bash
+docker build -f packages/harness-runtime/Dockerfile -t avril-harness .
+docker run --rm -v "$PWD/.avril:/data" avril-harness help
+docker run --rm -p 8787:8787 -e AVRIL_API_TOKEN=secret avril-harness serve --fake --port 8787
+```
+
+La imagen solo incluye `packages/` (el runtime no depende de Next ni de Convex
+para el modo local). El estado local queda en `/data` (`AVRIL_HOME`).
+Para modo conectado a Convex se usa la app; esta imagen es el arranque
+self-host/local.

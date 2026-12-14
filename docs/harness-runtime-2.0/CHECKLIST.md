@@ -112,9 +112,11 @@ anotar el bloqueo.
 
 ## P8 — Empaquetado
 
-- [ ] Dockerfile, perfiles, docs de instalación
-- [ ] `avril doctor` de extremo a extremo
-- **Estado:** no iniciado en esta sesión (pendiente).
+- [x] Dockerfile mínimo del runtime (`packages/harness-runtime/Dockerfile`) + run self-host documentado local
+- [x] `avril serve` y `avril daemon` como entrypoints del contenedor
+- [ ] Perfiles de despliegue gestionado/Convex y secretos por gestor
+- [ ] `avril doctor` extendido (Convex, cola, scheduler)
+- **Estado:** slice inicial; sin validación de imagen en entorno real.
 
 ---
 
