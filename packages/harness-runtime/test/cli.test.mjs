@@ -90,3 +90,36 @@ test('P3: CLI replay resume un trace JSONL', async () => {
   assert.equal(code, 0, io.errors());
   assert.match(io.text(), /4 evento\(s\), 1 tool\(s\), 120 tok/);
 });
+
+
+test('P7: CLI process crea, registra hecho y consulta as-of', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'avril-proc-'));
+  const created = capture();
+  const code = await runCli(['process', 'create', 'renovar contrato', '--org', 'org'], {
+    env: { AVRIL_HOME: home, USER: 'tester' },
+    stdout: created.stdout,
+    stderr: created.stderr,
+  });
+  assert.equal(code, 0, created.errors());
+  const record = JSON.parse(created.text().trim());
+  const fact = capture();
+  assert.equal(
+    await runCli(['process', 'fact', record.id, '--entity', 'plan', '--attribute', 'price', '--value', '35', '--valid-from', '2026-02-01T00:00:00.000Z'], {
+      env: { AVRIL_HOME: home },
+      stdout: fact.stdout,
+      stderr: fact.stderr,
+    }),
+    0,
+  );
+  const asof = capture();
+  assert.equal(
+    await runCli(['process', 'asof', record.id, '--at', '2026-03-01T00:00:00.000Z'], {
+      env: { AVRIL_HOME: home },
+      stdout: asof.stdout,
+      stderr: asof.stderr,
+    }),
+    0,
+  );
+  const payload = JSON.parse(asof.text().trim());
+  assert.equal(payload.facts[0].value, 35);
+});

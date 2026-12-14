@@ -115,7 +115,8 @@ anotar el bloqueo.
 - [x] Grafo de proceso (`ProcessGraph`): proyección de entidades/hechos/obligaciones y vecindad acotada
 - [x] API de procesos: crear, obtener, hechos (`asOf`), obligaciones y `tick`
 - [x] Grafo de conocimiento (derivaciones) y topología de agentes (`can_delegate_to`)
-- [ ] Grafo de interacción (traza) y CLI de proceso
+- [x] CLI de proceso (`create`, `fact`, `asof`, `tick`, `get`)
+- [ ] Grafo de interacción (traza de turnos/tools)
 
 ## P8 — Empaquetado
 

@@ -22,6 +22,7 @@ import type { ModelPort } from '../../harness-core/src/ports/index.ts';
 import { InMemoryAudit, InMemoryTelemetry } from '../../harness-core/src/index.ts';
 import { JsonProvenanceStore } from './provenanceStore.ts';
 import { JsonArtifactStore } from './artifacts.ts';
+import { ProcessStore } from './process.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -100,6 +101,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         '  serve [--port 8787] [--fake]   (API /v1)',
         '  chat [--fake] [--session id]   (REPL)',
         '  replay --trace <archivo.jsonl>',
+        '  process create <objetivo> | fact <id> | asof <id> | tick <id> | get <id>',
         '  daemon [--interval 1000] [--fake]   (cola local)',
         '  doctor',
         '  help',
@@ -130,6 +132,71 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       ].join('\n'),
     );
     return 0;
+  }
+
+  if (command === 'process') {
+    const store = await ProcessStore.open(path.join(home, 'processes.json'));
+    const sub = argv[1] ?? 'help';
+    if (sub === 'create') {
+      const objective = argv.slice(2).filter((arg) => !arg.startsWith('--')).join(' ') || flag(argv, '--objective');
+      if (!objective) {
+        out.stderr('Falta el objetivo del proceso');
+        return 1;
+      }
+      const record = await store.create({
+        organizationId: flag(argv, '--org') ?? 'local',
+        objective,
+        owner: flag(argv, '--owner') ?? `cli:${envUser(out.env)}`,
+      });
+      out.stdout(JSON.stringify(record));
+      return 0;
+    }
+    const processId = argv[2];
+    if (!processId) {
+      out.stderr('Falta el id del proceso');
+      return 1;
+    }
+    if (sub === 'get') {
+      const record = store.get(processId);
+      if (!record) {
+        out.stderr('Proceso inexistente');
+        return 1;
+      }
+      out.stdout(JSON.stringify(record));
+      return 0;
+    }
+    if (sub === 'fact') {
+      const rawValue = flag(argv, '--value') ?? '';
+      let value: unknown = rawValue;
+      try {
+        value = JSON.parse(rawValue);
+      } catch {
+        // se conserva como string
+      }
+      const fact = await store.recordFact(processId, {
+        entity: flag(argv, '--entity') ?? 'entity',
+        attribute: flag(argv, '--attribute') ?? 'attribute',
+        value,
+        validFrom: flag(argv, '--valid-from') ?? new Date().toISOString(),
+        source: flag(argv, '--source') ?? 'cli',
+        authority: (flag(argv, '--authority') as any) ?? 'user',
+        confidence: (flag(argv, '--confidence') as any) ?? 'confirmed',
+      });
+      out.stdout(JSON.stringify(fact));
+      return 0;
+    }
+    if (sub === 'asof') {
+      const at = flag(argv, '--at') ?? new Date().toISOString();
+      const tx = flag(argv, '--tx') ?? undefined;
+      out.stdout(JSON.stringify({ facts: store.factsAsOf(processId, at, tx) }));
+      return 0;
+    }
+    if (sub === 'tick') {
+      out.stdout(JSON.stringify(store.tick(processId, Date.now())));
+      return 0;
+    }
+    out.stderr(`Subcomando de proceso desconocido: ${sub}`);
+    return 1;
   }
 
   if (command === 'chat') {
