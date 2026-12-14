@@ -1,0 +1,107 @@
+# Checklist persistente — Avril Harness Runtime 2.0
+
+**Uso:** este archivo es el checkpoint de continuidad. Cada slice actualiza su
+estado y deja evidencia; no se abre una fase nueva sin cerrar la anterior o
+anotar el bloqueo.
+
+## Protocolo por slice
+
+- [ ] `git diff --check`
+- [ ] Revisión del diff limitada a los archivos modificados
+- [ ] Parse/syntax check de los archivos modificados
+- [ ] Unit tests o checks directos del cambio
+- [ ] Checks focalizados si se tocan permisos, aislamiento, presupuestos, aprobaciones, persistencia o idempotencia
+- [ ] Commit incremental
+
+## Protocolo al cerrar fase
+
+- [ ] `npm run typecheck` si cambian tipos, contratos o interfaces
+- [ ] Checks específicos de los módulos afectados
+- [ ] Actualizar este checklist
+- [ ] Commit incremental
+
+## Protocolo final del SDD
+
+- [ ] `npm run typecheck`
+- [ ] `npm run harness:test`
+- [ ] `npm run p0:verify`
+- [ ] Regresión offline integral
+- [ ] `npm run build` una sola vez (repetir solo si falla y se corrige)
+- [ ] Consolidar resultados y pruebas funcionales para validación manual
+
+---
+
+## P0 — Línea base e instrumentación
+
+- [x] Traza encadenada, provenance, auditoría y métricas
+- [x] 6 escenarios / 9 variantes reproducibles
+- [x] `npm run p0:verify`, `npm run p0:test`
+- [x] Commit `627bb39`
+
+## P1 — Contratos, módulos puros y puertos
+
+- [x] `packages/harness-contracts` v1.0.0
+- [x] 6 módulos puros extraídos con shims
+- [x] 7 puertos + fakes
+- [x] `ContextSelectionProviderV1` (RootRouter externo)
+- [x] Presupuesto de familia sin enforcement
+- [x] Provenance con 5 clases epistémicas y verificación separada
+- [x] `typecheck` + `build` + 21 tests
+- [x] Commit `6b6b1dc` y docs `56687db`
+
+## P2 — Kernel de turno
+
+- [x] `@avril/harness-runtime` con `runTurn` sobre puertos
+- [x] Builder de contexto (sistema + historial + mensaje)
+- [x] Loop con `TurnBudget`, checkpoints, telemetría, provenance y auditoría
+- [x] `JsonStore` local (persistencia JSON atómica) + `InMemoryStore` reutilizado
+- [ ] Adaptador OpenAI-compatible (se añade en P3; sin ejecución en tests)
+- [x] Tests offline: loop, tool, presupuesto, checkpoint, parada por presupuesto
+- [x] `npm run runtime:test` (5/5)
+- [ ] Integración `route.ts` y adaptador Convex (entorno aislado; bloqueo B3)
+
+## P3 — CLI
+
+- [ ] `avril run`, `avril chat`, `avril replay`, `avril doctor`
+- [ ] Config local y `AVRIL_HOME`
+- [ ] Tests de CLI con modelo fake
+
+## P4 — Daemon
+
+- [ ] Cola local + scheduler `process.tick`
+- [ ] Heartbeat/lease en FileStore
+- [ ] Tests de reclamación y recuperación
+
+## P5 — API
+
+- [ ] `POST /v1/turns`, `GET /v1/turns/:id/events` (SSE), `cancel`, `capabilities`
+- [ ] Auth por token; tests con fetch local
+
+## P6 — Contexto v2
+
+- [ ] Recuperación L1 vía `ContextSelectionProvider`
+- [ ] Artefactos para resultados grandes y `read_artifact`
+- [ ] Checkpoints con reanudación
+- [ ] Tests A/B legacy vs v2
+
+## P7 — Proceso y bitemporal
+
+- [ ] `processes`, hechos con `validFrom/validTo`, obligaciones
+- [ ] `process.tick`
+- [ ] Grafos como proyección
+
+## P8 — Empaquetado
+
+- [ ] Dockerfile, perfiles, docs de instalación
+- [ ] `avril doctor` de extremo a extremo
+
+---
+
+## Bloqueos abiertos
+
+| ID | Descripción | Estado |
+|---|---|---|
+| B1 | `toolSchema.ts`/`toolSelection.ts` dependen de `convex/lib/blueprint.ts` | Pendiente de extraer tipos/validadores de Blueprint |
+| B2 | Sin workspaces npm; resolución por rutas relativas | Decisión de empaquetado (P8) |
+| B3 | Adaptador Convex real y E2E requieren entorno aislado | Pendiente de validación autorizada |
+| B4 | Backfill de provenance | Diseño listo; ejecución prohibida en P1 |

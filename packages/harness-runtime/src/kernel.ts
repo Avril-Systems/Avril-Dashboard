@@ -1,0 +1,488 @@
+/**
+ * Kernel de turno — portable, sin Next y sin Convex.
+ *
+ * Ejecuta el ciclo: contexto → presupuesto → modelo → tools → checkpoint →
+ * resultado. Persistencia, inferencia, tools, telemetría, provenance y
+ * auditoría llegan por puertos. Cualquier host (CLI, daemon, API, librería)
+ * usa exactamente este kernel.
+ *
+ * Lo que NO decide aquí: aprobaciones de escritura (se rechazan salvo
+ * `policy.allowWrites`), validación de esquemas (la hace el ToolPort) y
+ * ledger de misiones (store).
+ */
+import type {
+  Actor,
+  AuthorizedBudget,
+  KnowledgeUnit,
+  Scope,
+  TurnStopReason,
+  UsageRow,
+} from '../../harness-contracts/src/index.ts';
+import { PROVENANCE_VERSION } from '../../harness-contracts/src/index.ts';
+import type {
+  AuditPort,
+  ModelMessage,
+  ModelPort,
+  ModelToolDefinition,
+  ProvenancePort,
+  StorePort,
+  TelemetryPort,
+  ToolPort,
+} from '../../harness-core/src/ports/index.ts';
+import {
+  PROMPT_TOKEN_OVERHEAD,
+  TurnBudget,
+  estimateTokens,
+  inferenceCostUsd,
+  readMemoryConfig,
+  withAuthorizedTurnBudget,
+} from '../../harness-core/src/index.ts';
+import { sha256, sha256Text } from './hash.ts';
+
+export type TurnCommand = {
+  turnId: string;
+  scope: Scope;
+  actor: Actor;
+  agentKey: string;
+  input: { kind: 'message'; text: string };
+  budget: AuthorizedBudget;
+  idempotencyKey: string;
+  mode: 'conversation' | 'operation';
+  model: { provider: string; model: string };
+  systemPrompt?: string;
+  tools?: string[];
+  historyLimit?: number;
+  maxSteps?: number;
+  maxWallMs?: number;
+  policy?: { allowWrites?: boolean };
+  signal?: AbortSignal;
+};
+
+export type TurnEvent =
+  | { type: 'turn.started'; turnId: string }
+  | { type: 'context.assembled'; estimatedPromptTokens: number; messageCount: number; toolCount: number }
+  | { type: 'model.request'; callId: string; step: number; estimatedPromptTokens: number }
+  | { type: 'model.response'; callId: string; promptTokens: number; completionTokens: number; toolCalls: number }
+  | { type: 'tool.completed'; callId: string; tool: string; ok: boolean; errorCode?: string }
+  | { type: 'checkpoint.written'; checkpointId: string; sequence: number }
+  | { type: 'turn.completed'; result: TurnResult }
+  | { type: 'turn.failed'; code: string; message: string };
+
+export type TurnResult = {
+  turnId: string;
+  text: string;
+  stopReason: TurnStopReason;
+  steps: number;
+  toolCalls: Array<{ callId: string; tool: string; ok: boolean }>;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
+
+export type HarnessDeps = {
+  store: StorePort;
+  model: ModelPort;
+  tools: ToolPort;
+  telemetry?: TelemetryPort;
+  provenance?: ProvenancePort;
+  audit?: AuditPort;
+  now?: () => string;
+  /** Injectado para pruebas deterministas. */
+  clock?: { nowMs: () => number };
+};
+
+function toolSchema(def: { args: Array<{ name: string; type: string; required?: boolean; description: string; itemType?: string }> }) {
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const arg of def.args) {
+    const base = { description: arg.description };
+    if (arg.type === 'array') {
+      properties[arg.name] = { type: 'array', items: { type: arg.itemType ?? 'string' }, ...base };
+    } else if (arg.type === 'object') {
+      properties[arg.name] = { type: 'object', ...base };
+    } else {
+      properties[arg.name] = { type: arg.type, ...base };
+    }
+    if (arg.required) required.push(arg.name);
+  }
+  return { type: 'object', properties, required, additionalProperties: false };
+}
+
+function knowledgeUnit(input: {
+  id: string;
+  kind: KnowledgeUnit['kind'];
+  label: string;
+  content: string;
+  epistemic: KnowledgeUnit['epistemic'];
+  scope: Scope;
+  actor: Actor;
+  origin: { type: KnowledgeUnit['origin']['type']; ref: string };
+  evidence: KnowledgeUnit['evidence'];
+  derivations?: KnowledgeUnit['derivations'];
+  at: string;
+  agentKey?: string;
+  model?: string;
+}): KnowledgeUnit {
+  return {
+    id: input.id,
+    contractsVersion: PROVENANCE_VERSION,
+    kind: input.kind,
+    label: input.label,
+    contentHash: sha256Text(input.content),
+    epistemic: input.epistemic,
+    origin: input.origin,
+    authorship: {
+      actorId: input.actor.id,
+      agentKey: input.agentKey ?? null,
+      model: input.model ?? null,
+      promptVersion: null,
+    },
+    temporality: { recordedAt: input.at, validFrom: null, validTo: null, supersedes: null },
+    evidence: input.evidence,
+    derivations: input.derivations ?? [],
+    scope: input.scope,
+  };
+}
+
+export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGenerator<TurnEvent> {
+  const now = deps.now ?? (() => new Date().toISOString());
+  const nowMs = deps.clock?.nowMs ?? (() => Date.now());
+  const startedAt = nowMs();
+  const scope = command.scope;
+  const maxSteps = Math.max(1, command.maxSteps ?? 8);
+  const maxWallMs = Math.max(1_000, command.maxWallMs ?? 120_000);
+  const allowWrites = command.policy?.allowWrites === true;
+
+  const base = withAuthorizedTurnBudget(readMemoryConfig({} as NodeJS.ProcessEnv), command.budget.turnInputBudgetTokens);
+  const config = {
+    ...base,
+    turnInputBudgetTokens: command.budget.turnInputBudgetTokens,
+    turnTotalBudgetTokens: command.budget.turnTotalBudgetTokens ?? base.turnTotalBudgetTokens,
+    maxInferenceTokens: command.budget.maxInferenceTokens ?? base.maxInferenceTokens,
+    synthesisReserveTokens: command.budget.synthesisReserveTokens ?? base.synthesisReserveTokens,
+  };
+  const budget = new TurnBudget(config);
+
+  let auditSeq = 0;
+  const audit = async (action: string, target: string | null, payload: unknown, argsHash: string | null = null, resultHash: string | null = null) => {
+    if (!deps.audit) return;
+    await deps.audit.append({
+      version: '1.0.0',
+      seq: auditSeq++,
+      at: now(),
+      turnId: command.turnId,
+      action,
+      actor: command.actor.id,
+      target,
+      argsHash,
+      resultHash,
+      payloadHash: sha256(payload),
+    });
+  };
+
+  const span = deps.telemetry?.span(`turn ${command.turnId}`);
+
+  try {
+    yield { type: 'turn.started', turnId: command.turnId };
+    await audit('turn.started', command.turnId, { mode: command.mode });
+
+    await deps.store.getSession(scope);
+    const history = await deps.store.listMessages(scope, { limit: command.historyLimit ?? 40 });
+    await deps.store.appendMessage({
+      scope,
+      role: 'user',
+      content: command.input.text,
+      createdAt: now(),
+    });
+
+    const system = command.systemPrompt ?? 'Eres un agente de Avril Harness. Responde con precisión y no inventes resultados.';
+    const messages: ModelMessage[] = [
+      { role: 'system', content: system },
+      ...history.map((row) => ({ role: row.role, content: row.content, toolCallId: row.toolCallId ?? null })),
+      { role: 'user', content: command.input.text },
+    ];
+
+    // Tools: se describen una vez; el modelo ve solo las permitidas.
+    const toolNames = command.tools ?? [];
+    let toolDefs: ModelToolDefinition[] = [];
+    const descriptors = new Map<string, Awaited<ReturnType<ToolPort['describe']>>>();
+    for (const name of toolNames) {
+      const descriptor = await deps.tools.describe(name, scope);
+      if (!descriptor) continue;
+      descriptors.set(name, descriptor);
+      toolDefs.push({
+        name: descriptor.def.name,
+        description: descriptor.def.description,
+        inputSchema: toolSchema(descriptor.def),
+      });
+    }
+
+    let step = 0;
+    let finalText = '';
+    let stopReason: TurnStopReason = 'final';
+    const toolLog: Array<{ callId: string; tool: string; ok: boolean }> = [];
+    const completedToolCallIds: string[] = [];
+
+    while (step < maxSteps) {
+      if (command.signal?.aborted) {
+        stopReason = 'error';
+        break;
+      }
+      if (nowMs() - startedAt > maxWallMs) {
+        stopReason = 'timeout';
+        break;
+      }
+      step += 1;
+      const estimatedPromptTokens =
+        PROMPT_TOKEN_OVERHEAD +
+        messages.reduce((total, message) => total + estimateTokens(message.content) + 6, 0) +
+        toolDefs.reduce((total, tool) => total + estimateTokens(JSON.stringify(tool)), 0);
+
+      const decision = budget.reserve(estimatedPromptTokens, {
+        kind: step === 1 ? 'chat' : 'tool_followup',
+        useSynthesisReserve: true,
+      });
+      if (!decision.ok) {
+        stopReason = decision.reason ?? 'turn_budget';
+        break;
+      }
+      yield { type: 'model.request', callId: `step_${step}`, step, estimatedPromptTokens };
+      const modelSpan = deps.telemetry?.span('model.call', { step });
+      const response = await deps.model.call(
+        {
+          provider: command.model.provider,
+          model: command.model.model,
+          messages,
+          tools: toolDefs,
+          toolChoice: 'auto',
+          parallelToolCalls: true,
+        },
+        command.signal ?? new AbortController().signal,
+      );
+      modelSpan?.end();
+      budget.record(response.usage.promptTokens, response.usage.completionTokens, estimatedPromptTokens);
+      if (response.pricing) {
+        budget.recordCost(
+          inferenceCostUsd(
+            {
+              promptTokens: response.usage.promptTokens,
+              completionTokens: response.usage.completionTokens,
+              cachedTokens: response.usage.cachedTokens ?? 0,
+            },
+            response.pricing,
+          ),
+        );
+      }
+      const usageRow: UsageRow = {
+        callId: `step_${step}`,
+        step,
+        kind: step === 1 ? 'chat' : 'tool_followup',
+        model: command.model.model,
+        provider: command.model.provider,
+        promptTokens: response.usage.promptTokens,
+        completionTokens: response.usage.completionTokens,
+        cachedTokens: response.usage.cachedTokens ?? 0,
+        totalTokens: response.usage.promptTokens + response.usage.completionTokens,
+        costUsd: 0,
+      };
+      await deps.store.recordUsage({ scope, usage: usageRow });
+      yield {
+        type: 'model.response',
+        callId: `step_${step}`,
+        promptTokens: response.usage.promptTokens,
+        completionTokens: response.usage.completionTokens,
+        toolCalls: response.toolCalls.length,
+      };
+      deps.telemetry?.record('model.prompt_tokens', response.usage.promptTokens, { step });
+      await audit('model.response', `step_${step}`, { finishReason: response.finishReason }, null, sha256(response.text));
+
+      if (response.toolCalls.length === 0) {
+        finalText = response.text;
+        break;
+      }
+
+      messages.push({ role: 'assistant', content: response.text ?? '', toolCalls: response.toolCalls });
+
+      for (const call of response.toolCalls) {
+        if (command.signal?.aborted) {
+          stopReason = 'error';
+          break;
+        }
+        const callId = call.id || `call_${step}_${toolLog.length}`;
+        const args = (call.args ?? {}) as Record<string, unknown>;
+        const argsHash = sha256(args);
+        let outcome: Awaited<ReturnType<ToolPort['execute']>>;
+        const descriptor = descriptors.get(call.name);
+        if (!descriptor) {
+          outcome = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Tool desconocida: ${call.name}`, retryable: false };
+        } else if (descriptor.def.kind === 'write' && !allowWrites) {
+          outcome = {
+            ok: false,
+            errorCode: 'APPROVAL_REQUIRED',
+            message: 'Escritura requiere aprobación del operador.',
+            retryable: false,
+          };
+        } else {
+          try {
+            outcome = await deps.tools.execute(
+              { callId, tool: call.name, args, argsHash },
+              { scope, actor: command.actor, turnId: command.turnId, signal: command.signal ?? new AbortController().signal },
+            );
+          } catch (error) {
+            outcome = {
+              ok: false,
+              errorCode: 'TOOL_THREW',
+              message: error instanceof Error ? error.message : String(error),
+              retryable: true,
+            };
+          }
+        }
+
+        completedToolCallIds.push(callId);
+        toolLog.push({ callId, tool: call.name, ok: outcome.ok });
+        await deps.store.recordToolCall({
+          scope,
+          record: {
+            turnId: command.turnId,
+            callId,
+            tool: call.name,
+            argsHash,
+            ok: outcome.ok,
+            resultHash: outcome.ok ? outcome.resultHash : null,
+            artifactRef: outcome.ok ? outcome.artifactRef ?? null : null,
+            errorCode: outcome.ok ? null : outcome.errorCode,
+          },
+        });
+        await audit(
+          'tool.completed',
+          call.name,
+          { ok: outcome.ok },
+          argsHash,
+          outcome.ok ? outcome.resultHash : sha256(outcome.message),
+        );
+        if (deps.provenance) {
+          await deps.provenance.record(
+            knowledgeUnit({
+              id: `ku_${command.turnId}_${callId}`,
+              kind: 'tool_result',
+              label: `Resultado de ${call.name}`,
+              content: outcome.ok ? JSON.stringify(outcome.result ?? null) : outcome.message,
+              epistemic: {
+                type: 'observation',
+                trust: outcome.ok ? 'confirmed' : 'researched',
+                verification: {
+                  status: outcome.ok ? 'verified' : 'unverified',
+                  method: outcome.ok ? 'execution' : 'none',
+                  verifiedBy: outcome.ok ? { id: 'system:tool-runtime', kind: 'system' } : null,
+                  verifiedAt: outcome.ok ? now() : null,
+                  note: outcome.ok ? null : 'La tool falló; no hay observación verificable.',
+                },
+              },
+              scope,
+              actor: command.actor,
+              origin: { type: 'tool', ref: `tool:${call.name}:${callId}` },
+              evidence: [{ kind: 'tool_call', ref: `agentToolCalls:${callId}`, contentHash: outcome.ok ? outcome.resultHash : null }],
+              at: now(),
+              agentKey: command.agentKey,
+              model: command.model.model,
+            }),
+          );
+        }
+        const content = outcome.ok
+          ? JSON.stringify({ ok: true, result: outcome.result ?? null, artifactRef: outcome.artifactRef ?? null })
+          : JSON.stringify({ ok: false, errorCode: outcome.errorCode, message: outcome.message });
+        messages.push({ role: 'tool', content, toolCallId: callId });
+        yield {
+          type: 'tool.completed',
+          callId,
+          tool: call.name,
+          ok: outcome.ok,
+          errorCode: outcome.ok ? undefined : outcome.errorCode,
+        };
+      }
+
+      const checkpoint = await deps.store.writeCheckpoint({
+        scope,
+        checkpoint: {
+          turnId: command.turnId,
+          sequence: step,
+          status: 'running',
+          completedToolCallIds: [...completedToolCallIds],
+          pending: [],
+          nextSteps: [],
+          lastError: null,
+          modelStateRef: null,
+        },
+      });
+      yield { type: 'checkpoint.written', checkpointId: checkpoint.checkpointId, sequence: step };
+    }
+
+    if (step >= maxSteps && !finalText) {
+      stopReason = stopReason === 'final' ? 'max_steps' : stopReason;
+    }
+
+    await deps.store.appendMessage({
+      scope,
+      role: 'assistant',
+      content: finalText,
+      createdAt: now(),
+    });
+    await deps.store.writeCheckpoint({
+      scope,
+      checkpoint: {
+        turnId: command.turnId,
+        sequence: step,
+        status: stopReason === 'final' ? 'completed' : 'paused',
+        completedToolCallIds: [...completedToolCallIds],
+        pending: [],
+        nextSteps: [],
+        lastError: stopReason === 'final' ? null : { code: stopReason },
+        modelStateRef: null,
+      },
+    });
+    if (deps.provenance && finalText) {
+      await deps.provenance.record(
+        knowledgeUnit({
+          id: `ku_${command.turnId}_answer`,
+          kind: 'summary',
+          label: 'Respuesta del turno',
+          content: finalText,
+          epistemic: {
+            type: 'interpretation',
+            trust: 'researched',
+            verification: { status: 'unverified', method: 'none', verifiedBy: null, verifiedAt: null, note: null },
+          },
+          scope,
+          actor: command.actor,
+          origin: { type: 'agent', ref: `turn:${command.turnId}` },
+          evidence: [{ kind: 'tool_call', ref: `turn:${command.turnId}`, contentHash: sha256Text(finalText) }],
+          at: now(),
+          agentKey: command.agentKey,
+          model: command.model.model,
+        }),
+      );
+    }
+    await audit('turn.completed', command.turnId, { stopReason }, null, sha256(finalText));
+
+    const summary = budget.summary();
+    const result: TurnResult = {
+      turnId: command.turnId,
+      text: finalText,
+      stopReason,
+      steps: step,
+      toolCalls: toolLog,
+      inputTokens: summary.inputTokens,
+      outputTokens: summary.outputTokens,
+      costUsd: summary.costUsd,
+    };
+    yield { type: 'turn.completed', result };
+  } catch (error) {
+    yield {
+      type: 'turn.failed',
+      code: 'TURN_FAILED',
+      message: error instanceof Error ? error.message : String(error),
+    };
+  } finally {
+    span?.end();
+  }
+}

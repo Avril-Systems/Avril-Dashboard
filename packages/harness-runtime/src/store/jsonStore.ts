@@ -1,0 +1,180 @@
+/**
+ * Store local (JSON) compatible con StorePort.
+ *
+ * Sirve para CLI, daemon local y pruebas offline. NO es el store de producción:
+ * el adaptador Convex es el que persiste en la app. Reservas y liquidaciones
+ * son locales y siempre disponibles; el ledger real de misiones vive en Convex.
+ */
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import type { Actor, Scope } from '../../../harness-contracts/src/index.ts';
+import type { StorePort } from '../../../harness-core/src/ports/store.ts';
+import type {
+  BudgetReservation,
+  BudgetSettlement,
+  CheckpointWrite,
+  DomainEvent,
+  MessageRow,
+  MessageWindow,
+  ProposalClaim,
+  ProposalInput,
+  ReservationResult,
+  SessionState,
+  ToolCallRecord,
+} from '../../../harness-core/src/ports/types.ts';
+
+type State = {
+  sessions: Record<string, SessionState>;
+  messages: Record<string, MessageRow[]>;
+  checkpoints: Record<string, unknown[]>;
+  toolCalls: unknown[];
+  usage: unknown[];
+  proposals: Record<string, ProposalInput & { status: 'pending' | 'claimed' | 'consumed'; claimedBy?: string }>;
+  events: DomainEvent[];
+  seq: number;
+};
+
+function emptyState(): State {
+  return { sessions: {}, messages: {}, checkpoints: {}, toolCalls: [], usage: [], proposals: {}, events: [], seq: 0 };
+}
+
+export function scopeKey(scope: Scope): string {
+  return `${scope.organizationId}|${scope.sessionId ?? '-'}|${scope.agentKey ?? '-'}`;
+}
+
+export class JsonStore implements StorePort {
+  private readonly filePath: string | null;
+  private state: State;
+
+  private constructor(filePath: string | null, state: State) {
+    this.filePath = filePath;
+    this.state = state;
+  }
+
+  static async open(filePath: string | null): Promise<JsonStore> {
+    if (!filePath) return new JsonStore(null, emptyState());
+    try {
+      const raw = await readFile(filePath, 'utf8');
+      return new JsonStore(filePath, { ...emptyState(), ...(JSON.parse(raw) as State) });
+    } catch {
+      return new JsonStore(filePath, emptyState());
+    }
+  }
+
+  private async save(): Promise<void> {
+    if (!this.filePath) return;
+    await mkdir(dirname(this.filePath), { recursive: true });
+    const tmp = `${this.filePath}.tmp`;
+    await writeFile(tmp, JSON.stringify(this.state), 'utf8');
+    await rename(tmp, this.filePath);
+  }
+
+  async getSession(scope: Scope): Promise<SessionState | null> {
+    const key = scopeKey(scope);
+    const existing = this.state.sessions[key];
+    if (existing) return existing;
+    const session: SessionState = {
+      sessionId: scope.sessionId ?? 'local-session',
+      organizationId: scope.organizationId,
+      agentKey: scope.agentKey ?? 'local-agent',
+      status: 'active',
+      summary: null,
+      summaryTokens: 0,
+      cursor: null,
+    };
+    this.state.sessions[key] = session;
+    await this.save();
+    return session;
+  }
+
+  async listMessages(scope: Scope, window: MessageWindow): Promise<MessageRow[]> {
+    const rows = this.state.messages[scopeKey(scope)] ?? [];
+    return rows.slice(-Math.max(1, window.limit));
+  }
+
+  async appendMessage(input: {
+    scope: Scope;
+    role: MessageRow['role'];
+    content: string;
+    createdAt: string;
+    toolCallId?: string | null;
+  }): Promise<{ id: string }> {
+    const key = scopeKey(input.scope);
+    const rows = this.state.messages[key] ?? [];
+    const id = `msg_${this.state.seq++}`;
+    rows.push({
+      id,
+      role: input.role,
+      content: input.content,
+      createdAt: input.createdAt,
+      toolCallId: input.toolCallId ?? null,
+    });
+    this.state.messages[key] = rows;
+    await this.save();
+    return { id };
+  }
+
+  async getSummary(scope: Scope): Promise<{ text: string; tokens: number; cursor: string | null } | null> {
+    const session = this.state.sessions[scopeKey(scope)];
+    if (!session?.summary) return null;
+    return { text: session.summary, tokens: session.summaryTokens, cursor: session.cursor };
+  }
+
+  async writeCheckpoint(input: { scope: Scope; checkpoint: CheckpointWrite }): Promise<{ checkpointId: string }> {
+    const key = scopeKey(input.scope);
+    const list = this.state.checkpoints[key] ?? [];
+    const checkpointId = `ckpt_${this.state.seq++}`;
+    list.push({ checkpointId, ...input.checkpoint });
+    this.state.checkpoints[key] = list;
+    await this.save();
+    return { checkpointId };
+  }
+
+  async recordToolCall(input: { scope: Scope; record: ToolCallRecord }): Promise<void> {
+    this.state.toolCalls.push({ scope: input.scope, ...input.record });
+    await this.save();
+  }
+
+  async recordUsage(input: { scope: Scope; usage: unknown }): Promise<void> {
+    this.state.usage.push({ scope: input.scope, usage: input.usage });
+    await this.save();
+  }
+
+  async reserveBudget(input: BudgetReservation): Promise<ReservationResult> {
+    return { ok: true, reservationId: `local_${this.state.seq++}`, available: Number.MAX_SAFE_INTEGER };
+  }
+
+  async settleBudget(_input: { scope: Scope; settlement: BudgetSettlement }): Promise<void> {}
+
+  async createProposal(input: ProposalInput): Promise<{ proposalId: string }> {
+    const proposalId = `prop_${this.state.seq++}`;
+    this.state.proposals[proposalId] = { ...input, status: 'pending' };
+    await this.save();
+    return { proposalId };
+  }
+
+  async claimProposal(input: { scope: Scope; proposalId: string; actor: Actor }): Promise<ProposalClaim> {
+    const proposal = this.state.proposals[input.proposalId];
+    if (!proposal) return { ok: false, reason: 'not_found' };
+    if (proposal.status !== 'pending') return { ok: false, reason: 'not_pending' };
+    proposal.status = 'claimed';
+    proposal.claimedBy = input.actor.id;
+    await this.save();
+    return { ok: true, proposalId: input.proposalId, token: `tok_${this.state.seq++}`, proposal };
+  }
+
+  async appendEvent(input: DomainEvent): Promise<void> {
+    this.state.events.push(input);
+    await this.save();
+  }
+
+  /** Solo para inspección de pruebas. */
+  snapshot(): { messages: number; checkpoints: number; toolCalls: number; proposals: number } {
+    return {
+      messages: Object.values(this.state.messages).reduce((total, rows) => total + rows.length, 0),
+      checkpoints: Object.values(this.state.checkpoints).reduce((total, rows) => total + rows.length, 0),
+      toolCalls: this.state.toolCalls.length,
+      proposals: Object.keys(this.state.proposals).length,
+    };
+  }
+}

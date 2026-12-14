@@ -1,0 +1,12 @@
+{
+  "name": "@avril/harness-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kernel portable de Avril Harness y adaptadores de host.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "sideEffects": false
+}

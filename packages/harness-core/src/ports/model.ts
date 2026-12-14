@@ -22,6 +22,8 @@ export type ModelMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
   toolCallId?: string | null;
+  /** Tool calls emitidas por el assistant; el adaptador las reenvía al proveedor. */
+  toolCalls?: ModelToolCall[] | null;
 };
 
 export type ModelToolDefinition = {
