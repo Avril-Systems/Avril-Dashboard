@@ -159,7 +159,7 @@ anotar el bloqueo.
 
 - [x] Duplicación corregida: los items recuperados se excluyen del historial
 - [x] Recuperación selectiva L1 con presupuesto y sin duplicar historial
-- [ ] Cuatro grafos integrados al Context Engine
+- [ ] Cuatro grafos integrados al Context Engine (grafos implementados y consultables; falta inyectarlos como candidatos del ContextEngine)
 - [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno
 - [x] Provenance, auditoría y telemetría persistentes en CLI (`provenance.json`, `audit.json`, `telemetry.jsonl`)
 - [x] Resolución bitemporal con autoridad (contract > policy > user > agent > inference), vigencia y registro
@@ -175,7 +175,7 @@ anotar el bloqueo.
 | Check | Resultado |
 |---|---|
 | `npm run typecheck` | ✅ |
-| `npm run harness:test` | **80/80** |
+| `npm run harness:test` | **90/90** |
 | `npm run p0:verify` | ✅ reproducible (digest `c3c24eb…`) |
 | Regresión offline | ✅ incluida en `harness:test` (P0 + P1 + runtime/CLI/API/contexto/grafo/proceso/paridad) |
 | `npm run build` | ✅ |
