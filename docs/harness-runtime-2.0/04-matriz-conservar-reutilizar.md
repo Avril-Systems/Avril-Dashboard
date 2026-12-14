@@ -46,8 +46,8 @@ Leyenda de esfuerzo: **S** ≤3 días · **M** 4–10 · **L** 11–25 · **XL**
 
 | # | Qué | Fuente | Licencia | Cómo se integra | Esfuerzo | Riesgo |
 |---|---|---|---|---|---|---|
-| R1 | **Selector MMR con presupuesto de tokens** | RootRouter `select/selector.ts` + stores | MIT | **Vendorizado** en `@avril/harness-context` (~600–900 LOC) con tests de conformidad | **M** | Bajo: código pequeño, proyecto propio; se evita depender de un paquete con 0 releases |
-| R2 | **Cálculo de similitud/MMR/TF-IDF** | RootRouter `math/*` | MIT | Igual, vendorizado | S | Bajo |
+| R1 | **Selector MMR con presupuesto de tokens** | RootRouter (servicio externo) | MIT | **Consumido vía `ContextSelectionProvider`**; sin copia en Avril (ADR-0001) | **S** | Medio: depende de la disponibilidad y del contrato del servicio; se mitiga con `FakeSelectionProvider` y degradación a `null` |
+| R2 | **Cálculo de similitud/MMR/TF-IDF** | RootRouter `math/*` | MIT | **No se copia**; queda del lado de RootRouter | — | Bajo |
 | R3 | **Esquema de reflexión y validación** | `src/modules/metacognition/*` (ya propio) + `gerryalvrz/metacognition` | Propia | Ya en uso | — | — |
 | R4 | **Especificación del checkpoint de compactación de 9 secciones** | openclaw `docs/concepts/compaction.md` | MIT | Copiar la **especificación** (prompt + validador), no el código | S | Bajo |
 | R5 | **Modelo de datos del DAG de summaries** | lossless-claw `docs/architecture.md` + paper (CC BY 4.0) | MIT / CC BY | Reimplementar tablas y algoritmo | M | Bajo (diseño, no código) |

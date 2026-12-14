@@ -40,6 +40,8 @@
 
 **Objetivo:** poder demostrar que el runtime nuevo hace lo mismo y cuesta lo mismo.
 
+> **Ejecutado el 2026-12-14 en modo offline y reproducible.** Por la restricción de no ejecutar operaciones facturables, P0 se entregó como arnés de replay con 6 escenarios y 9 variantes, reutilizando `TurnBudget`, `readMemoryConfig` e `inferenceCostUsd` reales: [`harness/runtime-p0/`](../../harness/runtime-p0/README.md). La instrumentación en vivo de `POST /api/chat/respond` se hace en P2 con `HARNESS_TRACE=shadow`; el contrato de traza ya está congelado y es el mismo que consumirá ese adaptador.
+
 Entregables:
 
 1. `contextBreakdown` completo por inferencia (system, tools, summary, history, observations, overhead) y `contextHash`.
@@ -244,7 +246,7 @@ Entregables:
 3. **¿Convivencia de dos escritores durante P2?** (recomendado: no; el kernel es el único escritor desde el primer día del flag).
 4. **¿Se migra el Dashboard en P5 o se mantiene el proxy hasta P8?** (recomendado: migrar en P5, dejar proxy 2 releases).
 5. **¿El proceso (`processes`) se introduce en P7 o se adelanta a P2 como contexto mínimo?** (recomendado: P7; antes no hay datos que lo justifiquen).
-6. **¿RootRouter se absorbe como paquete interno o se mantiene como repo externo?** (recomendado: vendorizar el selector ahora; decidir el resto en P7).
+6. **¿RootRouter se absorbe como paquete interno o se mantiene como repo externo?** **Resuelto (ADR-0001):** se mantiene independiente y se consume por puerto; no se absorbe ni se copia.
 7. **¿Se publica el benchmark (doc 06) como artefacto open source?** (recomendado: sí, es la mejor prueba de la tesis del producto).
 8. **¿Qué se hace con Avril Enterprise seats?** (recomendado: opción "Avril Harness como seat" en P8, sin migrar a los clientes existentes).
 

@@ -56,7 +56,7 @@ Es decir: **la diferenciación de Avril no está en el agent loop** (commodity, 
 
 **Riesgo estratégico:** `COMMERCIAL.md` reserva como producto propietario futuro *enterprise audit logs, managed telemetry, team analytics, managed dashboards, SLA* — precisamente las capas enterprise.
 
-**Veredicto:** **REUTILIZAR (estrecho) + CONSTRUIR el resto.** Adoptar el selector MMR (vendorizado, ~600–900 LOC, MIT) como motor de ranking y presupuesto; no adoptar sus grafos, su proxy ni su telemetría. Al ser proyecto propio, la decisión real es **de producto**: ¿RootRouter se convierte en la capa de grafo de Avril Harness (y se le añaden los cuatro grafos), o Avril Harness construye su capa de contexto y RootRouter queda como SDK independiente? La recomendación está en el documento 03.
+**Veredicto (actualizado por ADR-0001):** **REUTILIZAR como servicio externo + CONSTRUIR el resto.** RootRouter se mantiene como infraestructura independiente y se consume a través de un puerto (`ContextSelectionProvider`); **no se copia ni se absorbe** su selector. No adoptar sus grafos, su proxy ni su telemetría. Al ser proyecto propio, la decisión real es **de producto**: ¿RootRouter se convierte en la capa de grafo de Avril Harness (y se le añaden los cuatro grafos), o Avril Harness construye su capa de contexto y RootRouter queda como SDK independiente? La recomendación está en el documento 03.
 
 ### 1.2 hermes-agent — `NousResearch/hermes-agent`
 
@@ -234,7 +234,7 @@ Leyenda: ● resuelto y reutilizable · ◐ parcial o con fricción · ○ no ex
 
 **Regla de decisión propuesta:**
 
-1. **Dependencia directa**: solo con licencia permisiva, API estable y superficie pequeña. Hoy el único candidato real es el **selector de RootRouter**, y aun así se recomienda **vendorizar** (~600–900 LOC) en vez de depender de un paquete con 0 releases y bus factor 1.
+1. **Dependencia directa**: solo con licencia permisiva, API estable y superficie pequeña. Hoy el único candidato real es el **selector de RootRouter**, y la decisión aprobada (ADR-0001) es **consumirlo como servicio externo**, no vendorizarlo ni copiarlo: el acoplamiento se resuelve con un puerto, no con una copia.
 2. **Adaptación de algoritmos**: MIT permite copiar/portar con aviso. Candidatos: DAG de summaries, checkpoint de 9 secciones, offload a artefactos, escalera de compactación, gates de riesgo de command execution.
 3. **Referencia conceptual**: todo lo demás. Documentar el patrón y citar la fuente; no copiar código de proyectos con acoplamiento de host.
 
@@ -248,7 +248,7 @@ Esta tabla es la respuesta corta al entregable 4; la versión detallada, con arc
 |---|---|---|
 | **Conservar** | Cola durable, misiones/presupuesto, propuestas/aprobaciones, checkpoints, RBAC + scopes, contratos de arnés, catálogo de tools, Blueprint con confianza, telemetría Convex | Avril |
 | **Modularizar** | Turno (kernel), ejecutor de tools (por dominio), cliente Convex (tipado), worker (paquete), memoria (interfaz `ContextEngine`) | Avril |
-| **Reutilizar** | Selector MMR con presupuesto | RootRouter (vendorizado) |
+| **Reutilizar (externo)** | Selección MMR con presupuesto, vía `ContextSelectionProvider` | RootRouter como servicio independiente (sin copia) |
 | **Adaptar** | Modelo de datos de compactación con DAG y punteros; checkpoint de 9 secciones; offload a artefactos; escalera de 3 niveles; protocolo run/eventos (`/v1/runs`); fencing `runtime_epoch` + admissions `unknown`; wake queue con coalescing | lossless-claw, openclaw, deepagents, hermes, paperclip |
 | **Construir** | Bitemporalidad; provenance elemental con hash; grafos de contexto (Repo/Interaction/Topology/Domain); benchmark longitudinal; política declarativa evaluable; runtime portable (CLI/daemon/API/eventos/scheduler/librería) | Nadie lo tiene |
 

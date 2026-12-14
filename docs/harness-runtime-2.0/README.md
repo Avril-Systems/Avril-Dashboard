@@ -57,7 +57,7 @@ Producto = "un chat con agentes"   Producto = "procesos que duran y se pueden de
 1. **Licencia y nombre** del paquete (`@avril/harness-*`, Apache-2.0) y cuándo se abre (recomendado: interno hasta P5).
 2. **Un solo escritor** desde el primer flag: el kernel escribe; el camino viejo solo lee.
 3. **P2 como punto de no retorno**: no se empieza P6–P8 sin paridad de traces en P2.
-4. **RootRouter**: vendorizar el selector ahora; decidir en P7 si se absorbe el resto como capa de grafo propia.
+4. **RootRouter**: se mantiene como infraestructura independiente y se consume por puerto; no se absorbe ni se copia (ADR-0001, aprobado).
 5. **Benchmark público**: sí, es la mejor prueba de la tesis y el instrumento de aceptación de P6/P7.
 6. **Avril Enterprise**: modo "cerebro detrás del seat" (API) antes que reemplazo del seat.
 
@@ -73,6 +73,10 @@ Producto = "un chat con agentes"   Producto = "procesos que duran y se pueden de
 
 ---
 
-## Próximo paso propuesto
+## Próximo paso
 
-Aprobación de las decisiones de §"Lo que hay que decidir" y arranque de **P0** (instrumentación y línea base), que no cambia comportamiento y es la condición para todo lo demás.
+**P0 ejecutado el 2026-12-14** en modo offline y reproducible (sin llamadas facturables): ver [`harness/runtime-p0/`](../../harness/runtime-p0/README.md), con 6 escenarios, 9 variantes, línea base congelada y registro de los problemas conocidos.
+
+Las decisiones de frontera aprobadas al iniciar P0 están en [`adr/0001-p0-decisions.md`](adr/0001-p0-decisions.md): RootRouter se mantiene independiente (no se copia), la continuidad prima sobre el ahorro de tokens, el provenance es obligatorio desde el diseño y los tres flujos (telemetría, provenance, auditoría) quedan separados.
+
+El siguiente paso es aprobar **P1** (contratos y extracción de módulos puros); las recomendaciones concretas están en [`harness/runtime-p0/P1-RECOMMENDATIONS.md`](../../harness/runtime-p0/P1-RECOMMENDATIONS.md).

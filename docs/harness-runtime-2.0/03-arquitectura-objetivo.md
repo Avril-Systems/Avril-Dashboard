@@ -301,7 +301,7 @@ Se adoptan los cuatro grafos que pide el encargo, pero **derivados**, no escrito
 
 El experimento interno I02 ya midió el coste de L2 (~8–10k tokens por paso) frente a L1 (~1.2k): **L1 debe ser automático cuando hay omisión, L2 solo bajo demanda**. Esa conclusión se conserva.
 
-La selección se hace con el **selector MMR con presupuesto de tokens** de RootRouter (vendorizado), sobre candidatos hidratados por request desde Convex. Reglas: `annThreshold: 0` (el prefiltro ANN por defecto trunca a 200 y puede romper el recall), `useChambers: false`, `TF-IDF` local o embeddings propios, y **el índice es efímero** (si se apaga el flag, no queda nada).
+La selección la realiza **RootRouter como infraestructura externa**, consumida a través del puerto `ContextSelectionProvider` (ADR-0001: no se copia ni se absorbe su implementación). Avril hidrata los candidatos por request desde Convex y envía el presupuesto de tokens; RootRouter devuelve los ids seleccionados. Reglas de integración: `annThreshold: 0` (el prefiltro ANN por defecto trunca a 200 y puede romper el recall), `useChambers: false`, `TF-IDF` local o embeddings propios, y **el índice es efímero** (si se apaga el flag, no queda nada).
 
 ### 4.4 Memoria temporal y bitemporalidad
 

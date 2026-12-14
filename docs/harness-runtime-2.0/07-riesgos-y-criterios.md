@@ -80,7 +80,7 @@ P6 (benchmark) depende de P0 (trazas) y P2 (kernel); la corrida completa puede e
 | Venice / DeepSeek / NIM | Contratos y keys | Sin inferencia | Fallback textual y proveedor alterno (ya existe resolución `auto`) |
 | GitHub/Exa para prospección | Keys | Actividades bloqueadas | Adaptador devuelve `blocked` honesto |
 | Google Workspace / DigitalOcean OAuth | Implementado | Extensiones caídas | Modo `needs_human` |
-| RootRouter (vendorizado) | Copia local | Ninguno | El código es nuestro |
+| RootRouter (servicio externo, ADR-0001) | Servicio/SDK independiente | Sin selección de contexto | `FakeSelectionProvider` + degradación a `null` (el turno sigue sin recall) |
 | Suite de verificación (54 tests) | En verde | Sin red de seguridad | No se empieza P2 sin ella verde |
 
 ### 2.3 Del equipo
