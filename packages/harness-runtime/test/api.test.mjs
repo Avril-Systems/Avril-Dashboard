@@ -145,3 +145,25 @@ test('P7: API de procesos crea, registra hechos y consulta as-of', async () => {
     assert.equal(payload.facts[0].value, 35);
   });
 });
+
+
+test('H1: la API con orgScope rechaza otra organización', async () => {
+  const store = await JsonStore.open(null);
+  const model = new FakeModel([
+    { text: 'ok', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 30, completionTokens: 2 } },
+  ]);
+  await withServer({ store, model, tools: new FakeToolExecutor(), token: 'secret', orgScope: 'org_a' }, async (base) => {
+    const forbidden = await fetch(`${base}/v1/turns`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'hola', org: 'org_b' }),
+    });
+    assert.equal(forbidden.status, 403);
+    const allowed = await fetch(`${base}/v1/turns`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'hola', org: 'org_a' }),
+    });
+    assert.equal(allowed.status, 202);
+  });
+});

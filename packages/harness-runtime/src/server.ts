@@ -27,6 +27,8 @@ export type HarnessServerDeps = {
   telemetry?: TelemetryPort;
   processes?: ProcessStore;
   token?: string | null;
+  /** Si se define, todo request debe pertenecer a esta organización. */
+  orgScope?: string | null;
   maxBodyBytes?: number;
 };
 
@@ -82,6 +84,11 @@ function sendJson(response: ServerResponse, status: number, payload: unknown): v
 export function createHarnessServer(deps: HarnessServerDeps): Server {
   const turns = new Map<string, LiveTurn>();
   const maxBody = deps.maxBodyBytes ?? 128 * 1024;
+  const orgOf = (requested?: string): string | null => {
+    const org = requested ?? deps.orgScope ?? 'local';
+    if (deps.orgScope && org !== deps.orgScope) return null;
+    return org;
+  };
 
   const server = createServer(async (request, response) => {
     try {
@@ -115,8 +122,13 @@ export function createHarnessServer(deps: HarnessServerDeps): Server {
             sendJson(response, 400, { error: 'objective_owner_required' });
             return;
           }
+          const scoped = orgOf(body.org);
+          if (!scoped) {
+            sendJson(response, 403, { error: 'organization_forbidden' });
+            return;
+          }
           const record = await deps.processes.create({
-            organizationId: body.org ?? 'local',
+            organizationId: scoped,
             objective: String(body.objective),
             owner: String(body.owner),
             id: body.id,
@@ -179,10 +191,15 @@ export function createHarnessServer(deps: HarnessServerDeps): Server {
           sendJson(response, 400, { error: 'cancel_not_supported' });
           return;
         }
+        const proposalOrg = orgOf(body.org);
+        if (!proposalOrg) {
+          sendJson(response, 403, { error: 'organization_forbidden' });
+          return;
+        }
         const result = await confirmProposal({
           proposalId: decodeURIComponent(proposalMatch[1]),
           scope: {
-            organizationId: body.org ?? 'local',
+            organizationId: proposalOrg,
             sessionId: body.session ?? 'default',
             agentKey: body.agent ?? 'assistant',
           },
@@ -198,13 +215,18 @@ export function createHarnessServer(deps: HarnessServerDeps): Server {
           sendJson(response, 400, { error: 'message_required' });
           return;
         }
+        const turnOrg = orgOf(body.org);
+        if (!turnOrg) {
+          sendJson(response, 403, { error: 'organization_forbidden' });
+          return;
+        }
         const turnId = body.turnId ?? `turn_${randomUUID()}`;
         const live: LiveTurn = { status: 'running', events: [], listeners: new Set(), controller: new AbortController() };
         turns.set(turnId, live);
         const command: TurnCommand = {
           turnId,
           scope: {
-            organizationId: body.org ?? 'local',
+            organizationId: turnOrg,
             sessionId: body.session ?? 'default',
             agentKey: body.agent ?? 'assistant',
           },
