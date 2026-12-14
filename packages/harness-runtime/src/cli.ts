@@ -6,8 +6,10 @@
  *
  * `--fake` usa un modelo determinista (sin red ni costo) para pruebas locales.
  */
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { JsonStore } from './store/jsonStore.ts';
 import { runTurn, type TurnCommand } from './kernel.ts';
 import { createBuiltinTools } from './tools/builtin.ts';
@@ -209,4 +211,30 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
 
 function envUser(env: CliIo['env']): string {
   return env.USER ?? env.LOGNAME ?? 'local';
+}
+
+
+/**
+ * Entrypoint: solo se ejecuta si este archivo es el módulo principal.
+ * Importar `runCli` desde tests no dispara la CLI.
+ */
+function isEntryPoint(): boolean {
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      if (code !== 0) process.exitCode = code;
+    })
+    .catch((error) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    });
 }
