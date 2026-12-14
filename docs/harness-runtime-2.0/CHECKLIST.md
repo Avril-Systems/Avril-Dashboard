@@ -150,7 +150,7 @@ anotar el bloqueo.
 - [ ] Idempotencia atómica y concurrencia (store local + Convex)
 - [ ] Recuperación ante interrupciones (idempotencia + checkpoint)
 - [ ] Autorización de API por organización (token→org)
-- [ ] Enforcement de presupuesto del turno y de familia en el kernel
+- [x] Presupuesto de misión: reserva al iniciar y liquidación al cerrar (settled/uncertain); familia con gate opt-in
 - [ ] Contabilidad real de inferencia (tokens, caché, costo)
 - [ ] Paridad con `route.ts` (mecanismo listo; validación real pendiente)
 

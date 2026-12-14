@@ -393,3 +393,38 @@ test('H2: las lecciones de metacognición se inyectan como dato opcional', async
   assert.match(system, /<lecciones_metacognicion/);
   assert.match(system, /no usar precios vencidos/);
 });
+
+
+test('H1: reserva y liquida presupuesto de misión en el store', async () => {
+  const store = await JsonStore.open(null);
+  const calls = [];
+  const originalReserve = store.reserveBudget.bind(store);
+  const originalSettle = store.settleBudget.bind(store);
+  store.reserveBudget = async (input) => {
+    calls.push({ kind: 'reserve', input });
+    return originalReserve(input);
+  };
+  store.settleBudget = async (input) => {
+    calls.push({ kind: 'settle', input });
+    return originalSettle(input);
+  };
+  const model = new FakeModel([
+    { text: 'ok', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 60, completionTokens: 3 } },
+  ]);
+  const events = await drain(runTurn(command({ missionId: 'mission_1' }), { store, model, tools: fakeTool() }));
+  assert.equal(completed(events).text, 'ok');
+  assert.equal(calls[0].kind, 'reserve');
+  assert.equal(calls[0].input.missionId, 'mission_1');
+  const settle = calls.find((call) => call.kind === 'settle');
+  assert.equal(settle.input.settlement.state, 'settled');
+  assert.equal(settle.input.settlement.actualTokens, 63);
+});
+
+test('H1: si la misión no autoriza, no se llama al modelo', async () => {
+  const store = await JsonStore.open(null);
+  store.reserveBudget = async () => ({ ok: false, reason: 'budget_exhausted', available: 0 });
+  const model = new FakeModel([]);
+  const events = await drain(runTurn(command({ missionId: 'mission_2' }), { store, model, tools: fakeTool() }));
+  assert.equal(completed(events).stopReason, 'turn_budget');
+  assert.equal(store.snapshot().messages, 0);
+});

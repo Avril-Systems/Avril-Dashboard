@@ -61,6 +61,8 @@ export type TurnCommand = {
   /** Reanuda desde el último checkpoint del scope (nota de continuidad). */
   resume?: boolean;
   policy?: { allowWrites?: boolean };
+  /** Misión que financia el turno; si existe se reserva/liquida en el store. */
+  missionId?: string;
   /** Snapshot de familia; si se activa enforce, el turno no arranca si excede. */
   familyBudget?: FamilyBudgetInput;
   enforceFamilyBudget?: boolean;
@@ -176,6 +178,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     synthesisReserveTokens: command.budget.synthesisReserveTokens ?? base.synthesisReserveTokens,
   };
   const budget = new TurnBudget(config);
+  let reservationId: string | null = null;
 
   let auditSeq = 0;
   const audit = async (action: string, target: string | null, payload: unknown, argsHash: string | null = null, resultHash: string | null = null) => {
@@ -208,6 +211,31 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         yield { type: 'turn.completed', result: cached.result as TurnResult };
         return;
       }
+    }
+
+    if (command.missionId && deps.store.reserveBudget) {
+      const decision = await deps.store.reserveBudget({
+        scope,
+        missionId: command.missionId,
+        estimatedTokens: config.turnInputBudgetTokens,
+        idempotencyKey: command.idempotencyKey,
+      });
+      if (!decision.ok) {
+        const result: TurnResult = {
+          turnId: command.turnId,
+          text: '',
+          stopReason: 'turn_budget',
+          steps: 0,
+          toolCalls: [],
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+        };
+        await audit('turn.completed', command.turnId, { stopReason: 'mission_budget' }, null, null);
+        yield { type: 'turn.completed', result };
+        return;
+      }
+      reservationId = decision.reservationId;
     }
 
     // Presupuesto de familia: cálculo puro reutilizado; el enforcement es
@@ -617,11 +645,28 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       outputTokens: summary.outputTokens,
       costUsd: summary.costUsd,
     };
+    if (reservationId && deps.store.settleBudget) {
+      await deps.store.settleBudget({
+        scope,
+        settlement: {
+          reservationId,
+          actualTokens: summary.inputTokens + summary.outputTokens,
+          actualUsd: summary.costUsd,
+          state: 'settled',
+        },
+      });
+    }
     if (command.idempotencyKey && deps.store.saveTurnResult) {
       await deps.store.saveTurnResult(scope, command.idempotencyKey, result);
     }
     yield { type: 'turn.completed', result };
   } catch (error) {
+    if (reservationId && deps.store.settleBudget) {
+      await deps.store.settleBudget({
+        scope,
+        settlement: { reservationId, actualTokens: 0, state: 'uncertain' },
+      }).catch(() => {});
+    }
     yield {
       type: 'turn.failed',
       code: 'TURN_FAILED',
