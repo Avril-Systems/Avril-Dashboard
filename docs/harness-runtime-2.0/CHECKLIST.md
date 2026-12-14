@@ -114,7 +114,8 @@ anotar el bloqueo.
 - [x] Bitemporalidad completa: hechos inmutables + `factsAsOf(validAt, txAt)` con versión conocida en cada tiempo
 - [x] Grafo de proceso (`ProcessGraph`): proyección de entidades/hechos/obligaciones y vecindad acotada
 - [x] API de procesos: crear, obtener, hechos (`asOf`), obligaciones y `tick`
-- [ ] CLI de proceso y grafos de interacción/topología/dominio
+- [x] Grafo de conocimiento (derivaciones) y topología de agentes (`can_delegate_to`)
+- [ ] Grafo de interacción (traza) y CLI de proceso
 
 ## P8 — Empaquetado
 

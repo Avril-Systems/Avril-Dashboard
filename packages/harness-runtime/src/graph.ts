@@ -3,10 +3,18 @@
  * hechos y obligaciones. No es una base de datos nueva: se reconstruye desde
  * ProcessStore y se puede descartar.
  */
+import type { KnowledgeUnit } from '../../harness-contracts/src/index.ts';
 import type { ProcessRecord } from './process.ts';
 
-export type GraphNodeType = 'process' | 'entity' | 'fact' | 'obligation';
-export type GraphEdgeType = 'has_entity' | 'has_fact' | 'supersedes' | 'obliges';
+export type GraphNodeType = 'process' | 'entity' | 'fact' | 'obligation' | 'knowledge' | 'agent';
+export type GraphEdgeType =
+  | 'has_entity'
+  | 'has_fact'
+  | 'supersedes'
+  | 'obliges'
+  | 'derived_from'
+  | 'cites'
+  | 'can_delegate_to';
 
 export type GraphNode = { id: string; type: GraphNodeType; label: string; processId?: string };
 export type GraphEdge = { from: string; to: string; type: GraphEdgeType; at?: string };
@@ -58,6 +66,40 @@ export class ProcessGraph {
       const obligationId = `obligation:${obligation.id}`;
       this.addNode({ id: obligationId, type: 'obligation', label: obligation.title, processId: process.id });
       this.addEdge({ from: processNode, to: obligationId, type: 'obliges', at: obligation.dueAt });
+    }
+  }
+
+  /** Proyecta unidades de provenance y sus derivaciones. */
+  projectKnowledge(units: KnowledgeUnit[]): void {
+    const ids = new Set(units.map((unit) => unit.id));
+    for (const unit of units) {
+      const nodeId = `knowledge:${unit.id}`;
+      this.addNode({ id: nodeId, type: 'knowledge', label: unit.label, processId: unit.scope.processId ?? undefined });
+    }
+    for (const unit of units) {
+      const nodeId = `knowledge:${unit.id}`;
+      for (const derivation of unit.derivations) {
+        if (!ids.has(derivation.from)) continue;
+        const target = `knowledge:${derivation.from}`;
+        if (derivation.relation === 'derived_from' || derivation.relation === 'summarizes') {
+          this.addEdge({ from: nodeId, to: target, type: 'derived_from', at: unit.temporality.recordedAt });
+        } else if (derivation.relation === 'cites') {
+          this.addEdge({ from: nodeId, to: target, type: 'cites', at: unit.temporality.recordedAt });
+        }
+      }
+    }
+  }
+
+  /** Proyecta topología de agentes y delegación permitida. */
+  projectTopology(agents: Array<{ agentKey: string; canDelegateTo?: string[] }>): void {
+    for (const agent of agents) {
+      this.addNode({ id: `agent:${agent.agentKey}`, type: 'agent', label: agent.agentKey });
+    }
+    for (const agent of agents) {
+      for (const target of agent.canDelegateTo ?? []) {
+        if (!this.nodes.has(`agent:${target}`)) continue;
+        this.addEdge({ from: `agent:${agent.agentKey}`, to: `agent:${target}`, type: 'can_delegate_to' });
+      }
     }
   }
 

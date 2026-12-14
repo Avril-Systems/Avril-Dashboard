@@ -25,3 +25,27 @@ test('P7: grafo proyecta proceso, entidades, hechos y supersesión', async () =>
   assert.ok(neighborhood.nodes.some((node) => node.type === 'entity'));
   assert.ok(neighborhood.edges.some((edge) => edge.type === 'has_entity'));
 });
+
+
+test('P7: grafo de conocimiento y topología de agentes', () => {
+  const graph = new ProcessGraph();
+  const unit = (id, derivations = []) => ({
+    id,
+    contractsVersion: '1.0.0',
+    kind: 'fact',
+    label: id,
+    contentHash: 'a'.repeat(64),
+    epistemic: { type: 'evidence', trust: 'confirmed', verification: { status: 'unverified', method: 'none', verifiedBy: null, verifiedAt: null } },
+    origin: { type: 'tool', ref: `t:${id}` },
+    authorship: { actorId: 'a' },
+    temporality: { recordedAt: '2026-01-01T00:00:00.000Z' },
+    evidence: [{ kind: 'tool_call', ref: `c:${id}` }],
+    derivations,
+    scope: { organizationId: 'org' },
+  });
+  graph.projectKnowledge([unit('ku_1'), unit('ku_2', [{ from: 'ku_1', relation: 'derived_from' }])]);
+  graph.projectTopology([{ agentKey: 'orchestrator', canDelegateTo: ['prospecting'] }, { agentKey: 'prospecting' }]);
+  assert.equal(graph.node('knowledge:ku_2')?.type, 'knowledge');
+  assert.ok(graph.edgeList().some((edge) => edge.type === 'derived_from'));
+  assert.ok(graph.edgeList().some((edge) => edge.type === 'can_delegate_to'));
+});
