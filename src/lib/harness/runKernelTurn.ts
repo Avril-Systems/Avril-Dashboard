@@ -12,6 +12,7 @@ import { runTurn, type TurnResult } from '../../../packages/harness-runtime/src/
 import { createOpenAICompatibleModel } from '../../../packages/harness-runtime/src/models/openaiCompatible.ts';
 import { createRootRouterSelectionProvider } from '../../../packages/harness-runtime/src/adapters/rootRouter.ts';
 import { createSelectionContextEngine } from '../../../packages/harness-runtime/src/context/engines.ts';
+import { resolveKernelBudgetTokens } from '../../../packages/harness-runtime/src/budgetMap.ts';
 
 export type KernelTurnInput = {
   organizationId: string;
@@ -22,7 +23,11 @@ export type KernelTurnInput = {
   actorRole: string;
   tools?: string[];
   maxSteps?: number;
+  missionId?: string;
+  budgetTokens?: number;
 };
+
+export { resolveKernelBudgetTokens };
 
 export type KernelTurnOutcome =
   | { ok: true; turnId: string; result: TurnResult; events: unknown[] }
@@ -55,7 +60,8 @@ export async function runKernelTurn(input: KernelTurnInput): Promise<KernelTurnO
         actor: { id: input.actorId, kind: 'human', role: input.actorRole },
         agentKey: input.agentKey,
         input: { kind: 'message', text: input.message },
-        budget: { turnInputBudgetTokens: 48_000 },
+        budget: { turnInputBudgetTokens: resolveKernelBudgetTokens(input) },
+        ...(input.missionId ? { missionId: input.missionId } : {}),
         idempotencyKey: turnId,
         mode: 'operation',
         model: { provider: resolved.provider, model: resolved.config.model },

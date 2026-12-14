@@ -28,6 +28,8 @@ export async function POST(req: Request): Promise<NextResponse> {
     agentKey?: string;
     tools?: string[];
     maxSteps?: number;
+    missionId?: string;
+    budgetTokens?: number;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -47,6 +49,8 @@ export async function POST(req: Request): Promise<NextResponse> {
     actorRole: org.role,
     tools: Array.isArray(body.tools) ? body.tools : [],
     maxSteps: body.maxSteps,
+    missionId: body.missionId,
+    budgetTokens: body.budgetTokens,
   });
   if (!outcome.ok) {
     return NextResponse.json(

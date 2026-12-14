@@ -821,6 +821,8 @@ export async function POST(req: Request): Promise<NextResponse> {
         actorId: actorAddress ?? 'operator',
         actorRole: org.role,
         tools: Array.isArray(body.tools) ? body.tools : undefined,
+        missionId: body.missionId,
+        budgetTokens: body.delegationBudgetTokens,
       });
       if (!kernel.ok) {
         return errorResponse(kernel.status, kernel.code as ApiErrorCode, kernel.error, { details: { missing: kernel.missing } });

@@ -150,7 +150,8 @@ anotar el bloqueo.
 - [x] Idempotencia atómica: `claimTurn` antes de inferir (lock de archivo local + mutación serializada en Convex); `TURN_IN_PROGRESS` si hay lease vivo
 - [x] Recuperación ante interrupciones: checkpoint + firmas + idempotencia
 - [x] Autorización de API por organización (`orgScope`: token + organización obligatoria)
-- [x] Presupuesto de misión: reserva al iniciar y liquidación al cerrar (settled/uncertain); familia con gate opt-in
+- [x] Presupuesto de misión: reserva/liquidación en el kernel
+- [x] Runner del Dashboard conecta `missionId` y presupuesto autorizado del request
 - [x] Contabilidad real: `costUsd` por llamada en `usage`, precios por entorno
 - [x] Mecanismo de paridad (`avril parity`)
 - [ ] Validación de paridad con tráfico real
