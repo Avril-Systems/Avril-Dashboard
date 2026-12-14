@@ -32,6 +32,7 @@ import { pricingFromEnv } from './pricing.ts';
 import { JsonlTelemetry } from './telemetryStore.ts';
 import { createSelectionContextEngine } from './context/engines.ts';
 import { createRootRouterSelectionProvider } from './adapters/rootRouter.ts';
+import { createActivityReporter } from './activity.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -84,19 +85,37 @@ function staticModel(): ModelPort {
   };
 }
 
-export function resolveModel(argv: string[], env: CliIo['env']): { model: ModelPort; label: string; modelId: string } | null {
+export function resolveModel(
+  argv: string[],
+  env: CliIo['env'],
+): { model: ModelPort; label: string; modelId: string; provider: string } | null {
   if (hasFlag(argv, '--fake') || env.AVRIL_FAKE === '1') {
-    return { model: staticModel(), label: 'fake', modelId: 'fake' };
+    return { model: staticModel(), label: 'fake', modelId: 'fake', provider: 'fake' };
   }
   const baseUrl = env.AVRIL_MODEL_BASE_URL ?? env.INFERENCE_BASE_URL;
   const apiKey = env.AVRIL_MODEL_API_KEY ?? env.NVIDIA_API_KEY ?? env.INFERENCE_API_KEY;
   const modelName = env.AVRIL_MODEL ?? env.INFERENCE_MODEL;
   if (!baseUrl || !apiKey || !modelName) return null;
+  const timeoutValue = Number(flag(argv, '--inference-timeout-ms') ?? env.AVRIL_INFERENCE_TIMEOUT_MS ?? 60_000);
+  const timeoutMs = Number.isFinite(timeoutValue) && timeoutValue >= 1_000 ? timeoutValue : 60_000;
+  let provider = 'configured';
+  try {
+    const host = new URL(baseUrl).hostname;
+    provider = host.includes('nvidia') ? 'nvidia' : host.includes('venice') ? 'venice' : host;
+  } catch {
+    provider = 'configured';
+  }
   return {
-    model: createOpenAICompatibleModel({ baseUrl, apiKey, pricing: pricingFromEnv(env) }),
+    model: createOpenAICompatibleModel({ baseUrl, apiKey, pricing: pricingFromEnv(env), timeoutMs }),
     label: `${modelName} @ ${baseUrl}`,
     modelId: modelName,
+    provider,
   };
+}
+
+export function turnTimeoutMs(argv: string[], env: CliIo['env']): number {
+  const value = Number(flag(argv, '--timeout-ms') ?? env.AVRIL_TURN_TIMEOUT_MS ?? 120_000);
+  return Number.isFinite(value) && value >= 1_000 ? value : 120_000;
 }
 
 export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<number> {
@@ -108,9 +127,9 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     out.stdout(
       [
         'avril — Avril Harness CLI',
-        '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now]',
+        '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now] [--timeout-ms 120000] [--inference-timeout-ms 60000]',
         '  serve [--port 8787] [--fake]   (API /v1)',
-        '  chat [--fake] [--session id]   (REPL)',
+        '  chat [--fake] [--session id] [--timeout-ms 120000]   (REPL)',
         '  replay --trace <archivo.jsonl>',
         '  process create <objetivo> | fact <id> | asof <id> | tick <id> | get <id>',
         '  parity --a <viejo.jsonl> --b <nuevo.jsonl>',
@@ -252,6 +271,10 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     const session = flag(argv, '--session') ?? 'chat';
     const agent = flag(argv, '--agent') ?? 'assistant';
     const org = flag(argv, '--org') ?? 'local';
+    const activity = createActivityReporter({
+      write: out.stderr,
+      tty: Boolean(process.stderr.isTTY) && !out.input,
+    });
     const lines =
       out.input ??
       readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
@@ -263,27 +286,84 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       if (text === 'salir' || text === 'exit') break;
       index += 1;
       const turnId = `chat_${Date.now().toString(36)}_${index}`;
-      for await (const event of runTurn(
-        {
-          turnId,
-          scope: { organizationId: org, sessionId: session, agentKey: agent },
-          actor: { id: `cli:${envUser(out.env)}`, kind: 'human' },
-          agentKey: agent,
-          input: { kind: 'message', text },
-          budget: { turnInputBudgetTokens: 48_000 },
-          idempotencyKey: turnId,
-          mode: 'operation',
-          model: { provider: 'configured', model: resolved.modelId },
-          tools: ['echo', 'now', 'read_artifact'],
-        },
-        { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry, audit, contextEngine, contextSelection },
-      )) {
-        if (event.type === 'turn.completed') out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
-        if (event.type === 'turn.failed') {
-          out.stderr(`turno fallido: ${event.code} ${event.message}`);
-          return 1;
+      const wallMs = turnTimeoutMs(argv, out.env);
+      const controller = new AbortController();
+      let timedOut = false;
+      let interrupted = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, wallMs);
+      const onSigint = () => {
+        interrupted = true;
+        controller.abort();
+      };
+      process.once('SIGINT', onSigint);
+      const startedAt = Date.now();
+      try {
+        for await (const event of runTurn(
+          {
+            turnId,
+            scope: { organizationId: org, sessionId: session, agentKey: agent },
+            actor: { id: `cli:${envUser(out.env)}`, kind: 'human' },
+            agentKey: agent,
+            input: { kind: 'message', text },
+            budget: { turnInputBudgetTokens: 48_000 },
+            idempotencyKey: turnId,
+            mode: 'operation',
+            model: { provider: resolved.provider, model: resolved.modelId },
+            tools: ['echo', 'now', 'read_artifact'],
+            maxWallMs: wallMs,
+            signal: controller.signal,
+          },
+          { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry, audit, contextEngine, contextSelection },
+        )) {
+          if (event.type === 'context.assembled') {
+            activity.context(event);
+          } else if (event.type === 'model.request') {
+            activity.modelStart({ provider: resolved.provider, model: resolved.modelId });
+          } else if (event.type === 'model.response') {
+            activity.modelEnd(event);
+          } else if (event.type === 'tool.completed') {
+            activity.tool(event);
+          } else if (event.type === 'turn.completed') {
+            activity.persisted();
+            activity.done({
+              elapsedMs: Date.now() - startedAt,
+              steps: event.result.steps,
+              inputTokens: event.result.inputTokens,
+              outputTokens: event.result.outputTokens,
+              costUsd: event.result.costUsd,
+            });
+            out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
+            if (event.result.stopReason === 'timeout') {
+              timedOut = true;
+              out.stderr(`turno detenido por timeout (${wallMs}ms); escribe otra instrucción`);
+            }
+          } else if (event.type === 'turn.failed') {
+            if (event.code === 'CANCELLED') {
+              activity.fail({
+                code: timedOut ? 'TIMEOUT' : 'CANCELLED',
+                message: timedOut ? `límite de ${wallMs}ms` : 'Ctrl+C',
+              });
+              out.stderr(
+                timedOut
+                  ? `turno cancelado por timeout (${wallMs}ms); escribe otra instrucción`
+                  : 'turno cancelado por el usuario; escribe otra instrucción',
+              );
+            } else {
+              activity.fail({ code: event.code, message: event.message });
+              out.stderr(`turno fallido: ${event.code} ${event.message}`);
+              return 1;
+            }
+          }
         }
+      } finally {
+        clearTimeout(timer);
+        process.removeListener('SIGINT', onSigint);
+        activity.stop();
       }
+      if (interrupted) out.stderr('(cancelado con Ctrl+C; el proceso sigue activo)');
     }
     return 0;
   }
@@ -474,6 +554,21 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
   const toolPort = createBuiltinTools(artifacts);
   const scope = { organizationId: org, sessionId: session, agentKey: agent };
   const turnId = `cli_${Date.now().toString(36)}`;
+  const wallMs = turnTimeoutMs(argv, out.env);
+  const controller = new AbortController();
+  let timedOut = false;
+  let interrupted = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, wallMs);
+  const onSigint = () => {
+    interrupted = true;
+    controller.abort();
+  };
+  process.once('SIGINT', onSigint);
+  const startedAt = Date.now();
+  const activity = createActivityReporter({ write: out.stderr, tty: Boolean(process.stderr.isTTY) });
   const turn: TurnCommand = {
     turnId,
     scope,
@@ -483,8 +578,10 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     budget: { turnInputBudgetTokens: 48_000 },
     idempotencyKey: `${session}:${turnId}`,
     mode: 'operation',
-    model: { provider: 'configured', model: resolved.modelId },
+    model: { provider: resolved.provider, model: resolved.modelId },
     tools,
+    maxWallMs: wallMs,
+    signal: controller.signal,
   };
 
   try {
@@ -500,21 +597,63 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       contextEngine,
       contextSelection,
     })) {
-      if (event.type === 'turn.completed') {
+      if (event.type === 'context.assembled') {
+        activity.context(event);
+      } else if (event.type === 'model.request') {
+        activity.modelStart({ provider: resolved.provider, model: resolved.modelId });
+      } else if (event.type === 'model.response') {
+        activity.modelEnd(event);
+      } else if (event.type === 'tool.completed') {
+        activity.tool(event);
+      } else if (event.type === 'turn.completed') {
+        activity.persisted();
+        activity.done({
+          elapsedMs: Date.now() - startedAt,
+          steps: event.result.steps,
+          inputTokens: event.result.inputTokens,
+          outputTokens: event.result.outputTokens,
+          costUsd: event.result.costUsd,
+        });
         out.stdout(event.result.text || `(sin texto · ${event.result.stopReason})`);
         out.stdout(
-          `turno ${event.result.turnId}: ${event.result.stopReason} · ${event.result.steps} paso(s) · ${event.result.inputTokens} tok in`,
+          `turno ${event.result.turnId}: ${event.result.stopReason} · ${event.result.steps} paso(s) · ${event.result.inputTokens} tok in / ${event.result.outputTokens} tok out · ${((Date.now() - startedAt) / 1000).toFixed(1)}s`,
         );
-      }
-      if (event.type === 'turn.failed') {
+        if (event.result.stopReason === 'timeout') {
+          timedOut = true;
+          out.stderr(`turno detenido por timeout (${wallMs}ms)`);
+        }
+      } else if (event.type === 'turn.failed') {
+        if (event.code === 'CANCELLED') {
+          activity.fail({
+            code: timedOut ? 'TIMEOUT' : 'CANCELLED',
+            message: timedOut ? `límite de ${wallMs}ms` : 'Ctrl+C',
+          });
+          out.stderr(
+            timedOut
+              ? `turno cancelado por timeout (${wallMs}ms)`
+              : 'turno cancelado por el usuario',
+          );
+          return 130;
+        }
+        activity.fail({ code: event.code, message: event.message });
         out.stderr(`turno fallido: ${event.code} ${event.message}`);
         return 1;
       }
     }
   } catch (error) {
+    activity.fail({
+      code: 'CLI_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+    });
     out.stderr(error instanceof Error ? error.message : String(error));
     return 1;
+  } finally {
+    clearTimeout(timer);
+    process.removeListener('SIGINT', onSigint);
+    activity.stop();
   }
+  if (interrupted) out.stderr('(cancelado con Ctrl+C)');
+  if (timedOut) return 130;
   return 0;
 }
 

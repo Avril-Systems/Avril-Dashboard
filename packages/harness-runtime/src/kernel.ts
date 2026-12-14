@@ -71,7 +71,14 @@ export type TurnCommand = {
 
 export type TurnEvent =
   | { type: 'turn.started'; turnId: string }
-  | { type: 'context.assembled'; estimatedPromptTokens: number; messageCount: number; toolCount: number }
+  | {
+      type: 'context.assembled';
+      estimatedPromptTokens: number;
+      messageCount: number;
+      toolCount: number;
+      memoryItems?: number;
+      degraded?: boolean;
+    }
   | { type: 'model.request'; callId: string; step: number; estimatedPromptTokens: number }
   | { type: 'model.response'; callId: string; promptTokens: number; completionTokens: number; toolCalls: number }
   | { type: 'tool.completed'; callId: string; tool: string; ok: boolean; errorCode?: string }
@@ -298,6 +305,8 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       { role: 'user', content: command.input.text },
     ];
 
+    let selectedMemoryCount = 0;
+    let contextDegraded = false;
     if (deps.contextEngine) {
       // Recuperación sobre memoria histórica: una ventana anterior al historial
       // reciente, para no limitar el recall a los últimos mensajes.
@@ -321,6 +330,8 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         command.signal ?? new AbortController().signal,
       );
       messages = assembled.messages;
+      selectedMemoryCount = assembled.selectedIds.length;
+      contextDegraded = assembled.degraded;
     }
 
     const resumedSignatures = new Set<string>();
@@ -363,6 +374,19 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         inputSchema: toolSchema(descriptor.def),
       });
     }
+
+    const initialContextTokens =
+      PROMPT_TOKEN_OVERHEAD +
+      messages.reduce((total, message) => total + estimateTokens(message.content) + 6, 0) +
+      toolDefs.reduce((total, tool) => total + estimateTokens(JSON.stringify(tool)), 0);
+    yield {
+      type: 'context.assembled',
+      estimatedPromptTokens: initialContextTokens,
+      messageCount: messages.length,
+      toolCount: toolDefs.length,
+      memoryItems: selectedMemoryCount,
+      degraded: contextDegraded,
+    };
 
     let step = 0;
     let finalText = '';
@@ -619,6 +643,19 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       yield { type: 'checkpoint.written', checkpointId: checkpoint.checkpointId, sequence: step };
     }
 
+    if (command.signal?.aborted) {
+      if (claimHeld && command.idempotencyKey && deps.store.releaseTurnClaim) {
+        await deps.store.releaseTurnClaim(scope, command.idempotencyKey).catch(() => {});
+      }
+      if (reservationId && deps.store.settleBudget) {
+        await deps.store.settleBudget({
+          scope,
+          settlement: { reservationId, actualTokens: 0, state: 'uncertain' },
+        }).catch(() => {});
+      }
+      yield { type: 'turn.failed', code: 'CANCELLED', message: 'Turno cancelado.' };
+      return;
+    }
     if (step >= maxSteps && !finalText) {
       stopReason = stopReason === 'final' ? 'max_steps' : stopReason;
     }
@@ -705,8 +742,12 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     }
     yield {
       type: 'turn.failed',
-      code: 'TURN_FAILED',
-      message: error instanceof Error ? error.message : String(error),
+      code: command.signal?.aborted ? 'CANCELLED' : 'TURN_FAILED',
+      message: command.signal?.aborted
+        ? 'Turno cancelado.'
+        : error instanceof Error
+          ? error.message
+          : String(error),
     };
   } finally {
     span?.end();

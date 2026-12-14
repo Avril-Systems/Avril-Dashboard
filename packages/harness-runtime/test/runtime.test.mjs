@@ -8,8 +8,10 @@ import { runTurn } from '../../harness-runtime/src/kernel.ts';
 import { JsonStore } from '../../harness-runtime/src/store/jsonStore.ts';
 import { JsonArtifactStore } from '../../harness-runtime/src/artifacts.ts';
 import { sha256 } from '../../harness-runtime/src/hash.ts';
+import { createSelectionContextEngine } from '../../harness-runtime/src/context/engines.ts';
 import {
   FakeModel,
+  FakeSelectionProvider,
   InMemoryAudit,
   InMemoryProvenance,
   InMemoryTelemetry,
@@ -475,4 +477,42 @@ test('H1: costUsd por llamada se registra con el precio del proveedor', async ()
   assert.equal(usageRows.length, 1);
   assert.ok(usageRows[0].costUsd > 0);
   assert.equal(usageRows[0].costUsd, 0.00102);
+});
+
+
+test('H2: el kernel emite context.assembled con memoria seleccionada y tokens', async () => {
+  const store = await JsonStore.open(null);
+  await store.appendMessage({ scope: SCOPE, role: 'user', content: 'precio vigente 35 USD del plan', createdAt: '2026-01-01T00:00:00.000Z' });
+  const model = new FakeModel([
+    { text: 'ok', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 40, completionTokens: 2 } },
+  ]);
+  const events = await drain(
+    runTurn(command({ historyLimit: 5, input: { kind: 'message', text: 'precio vigente' } }), {
+      store,
+      model,
+      tools: fakeTool(),
+      contextEngine: createSelectionContextEngine({ maxItems: 2 }),
+      contextSelection: new FakeSelectionProvider(),
+    }),
+  );
+  const assembled = events.find((event) => event.type === 'context.assembled');
+  assert.ok(assembled);
+  assert.ok(assembled.memoryItems >= 1);
+  assert.ok(assembled.estimatedPromptTokens > 0);
+  assert.ok(assembled.messageCount >= 2);
+});
+
+test('H1: un turno cancelado termina CANCELLED sin persistir ni inferir', async () => {
+  const store = await JsonStore.open(null);
+  const controller = new AbortController();
+  controller.abort();
+  const model = new FakeModel([]);
+  const events = await drain(
+    runTurn(command({ signal: controller.signal }), { store, model, tools: fakeTool() }),
+  );
+  const failed = events.find((event) => event.type === 'turn.failed');
+  assert.equal(failed?.code, 'CANCELLED');
+  // Solo se persistió el mensaje del usuario; no hay respuesta ni checkpoint.
+  assert.equal(store.snapshot().messages, 1);
+  assert.equal(store.snapshot().checkpoints, 0);
 });

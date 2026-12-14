@@ -14,11 +14,34 @@ export type OpenAICompatibleOptions = {
   maxContextTokens?: number;
   pricing?: Pricing;
   timeoutMs?: number;
+  /** Reintentos acotados ante 408/429/5xx, timeout o error de red. */
+  maxAttempts?: number;
+  retryBaseMs?: number;
 };
 
 function endpoint(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, '');
   return trimmed.endsWith('/chat/completions') ? trimmed : `${trimmed}/chat/completions`;
+}
+
+const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error('aborted'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error('aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export function createOpenAICompatibleModel(options: OpenAICompatibleOptions): ModelPort {
@@ -58,29 +81,67 @@ export function createOpenAICompatibleModel(options: OpenAICompatibleOptions): M
         ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       };
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 60_000);
-      const onAbort = () => controller.abort();
-      signal.addEventListener('abort', onAbort, { once: true });
+      const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
+      const retryBaseMs = Math.max(0, options.retryBaseMs ?? 250);
+      const timeoutMs = options.timeoutMs ?? 60_000;
       let payload: any;
-      try {
-        const response = await fetchImpl(endpoint(options.baseUrl), {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${options.apiKey}`,
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          throw new Error(`inference HTTP ${response.status}`);
+      let lastError: unknown = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), timeoutMs);
+        const onAbort = () => controller.abort();
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+          const response = await fetchImpl(endpoint(options.baseUrl), {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${options.apiKey}`,
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            let detail = '';
+            try {
+              detail = (await response.text()).slice(0, 200);
+            } catch {
+              // sin cuerpo disponible
+            }
+            const error = new Error(`inference HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
+            if (RETRYABLE_STATUS.has(response.status) && attempt < maxAttempts && !signal.aborted) {
+              lastError = error;
+              await abortableDelay(retryBaseMs * 2 ** (attempt - 1), signal);
+              continue;
+            }
+            throw error;
+          }
+          payload = await response.json();
+          lastError = null;
+          break;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          const name = (error as { name?: string })?.name;
+          const message = error instanceof Error ? error.message : String(error);
+          const transient =
+            name === 'AbortError' ||
+            name === 'TypeError' ||
+            /fetch failed|network|ECONN|ETIMEDOUT|socket|terminated/i.test(message);
+          if (transient && attempt < maxAttempts) {
+            lastError = error;
+            await abortableDelay(retryBaseMs * 2 ** (attempt - 1), signal);
+            continue;
+          }
+          if (name === 'AbortError') {
+            throw new Error(`inference timeout after ${timeoutMs}ms`);
+          }
+          throw error;
+        } finally {
+          clearTimeout(timeout);
+          signal.removeEventListener('abort', onAbort);
         }
-        payload = await response.json();
-      } finally {
-        clearTimeout(timeout);
-        signal.removeEventListener('abort', onAbort);
       }
+      if (lastError) throw lastError;
 
       const message = payload?.choices?.[0]?.message ?? {};
       const toolCalls = Array.isArray(message.tool_calls)

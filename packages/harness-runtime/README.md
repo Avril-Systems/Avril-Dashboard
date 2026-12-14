@@ -94,3 +94,19 @@ node --experimental-strip-types packages/harness-runtime/src/cli.ts run \
   --message "hola" --tools echo --session demo
 node --experimental-strip-types packages/harness-runtime/src/cli.ts chat
 ```
+
+
+## Actividad en tiempo real
+
+`run` y `chat` imprimen en stderr, a partir de los eventos del kernel:
+
+- contexto y memoria recuperada (recuerdos + tokens ensamblados);
+- espera de inferencia con proveedor, modelo y tiempo transcurrido;
+- ejecución de tools;
+- persistencia del resultado;
+- total de tiempo y de tokens.
+
+Flags: `--timeout-ms` (límite del turno, por defecto 120000), `--inference-timeout-ms`
+(por defecto 60000, o `AVRIL_INFERENCE_TIMEOUT_MS`). Ctrl+C cancela el turno en
+curso y devuelve el control al prompt en `chat`. El adaptador reintenta de forma
+acotada 408/409/425/429/5xx, timeout y errores de red (máximo 3 intentos).

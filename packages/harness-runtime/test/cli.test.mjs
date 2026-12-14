@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { runCli, resolveModel } from '../src/cli.ts';
+import { runCli, resolveModel, turnTimeoutMs } from '../src/cli.ts';
 
 function capture() {
   const stdout = [];
@@ -144,4 +144,47 @@ test('H3: doctor --fake reporta el modelo fake disponible', async () => {
   const code = await runCli(['doctor', '--fake'], { env: { AVRIL_HOME: home }, stdout: io.stdout, stderr: io.stderr });
   assert.equal(code, 0, io.errors());
   assert.match(io.text(), /model: fake/);
+});
+
+
+test('CLI run emite indicadores de actividad y totales', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'avril-activity-'));
+  const io = capture();
+  const code = await runCli(['run', '--fake', '--message', 'hola', '--session', 's-ind'], {
+    env: { AVRIL_HOME: home, USER: 'tester' },
+    stdout: io.stdout,
+    stderr: io.stderr,
+  });
+  assert.equal(code, 0, io.errors());
+  assert.match(io.errors(), /contexto: .* tok ensamblados/);
+  assert.match(io.errors(), /esperando inferencia: fake\/fake/);
+  assert.match(io.errors(), /inferencia .* tok in/);
+  assert.match(io.errors(), /resultado persistido/);
+  assert.match(io.errors(), /total .* paso\(s\)/);
+});
+
+test('CLI chat emite indicadores de actividad por turno', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'avril-chat-ind-'));
+  const io = capture();
+  async function* input() {
+    yield 'hola';
+    yield 'salir';
+  }
+  const code = await runCli(['chat', '--fake', '--session', 's-ind'], {
+    env: { AVRIL_HOME: home, USER: 'tester' },
+    stdout: io.stdout,
+    stderr: io.stderr,
+    input: input(),
+  });
+  assert.equal(code, 0, io.errors());
+  assert.match(io.errors(), /esperando inferencia: fake\/fake/);
+  assert.match(io.errors(), /resultado persistido/);
+  assert.match(io.errors(), /total /);
+});
+
+test('CLI timeout: bandera y valor por defecto', () => {
+  assert.equal(turnTimeoutMs([], {}), 120_000);
+  assert.equal(turnTimeoutMs(['--timeout-ms', '5000'], {}), 5000);
+  assert.equal(turnTimeoutMs([], { AVRIL_TURN_TIMEOUT_MS: '30000' }), 30_000);
+  assert.equal(turnTimeoutMs(['--timeout-ms', '10'], {}), 120_000);
 });
