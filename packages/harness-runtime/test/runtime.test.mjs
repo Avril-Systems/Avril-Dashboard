@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { runTurn } from '../../harness-runtime/src/kernel.ts';
 import { JsonStore } from '../../harness-runtime/src/store/jsonStore.ts';
+import { JsonArtifactStore } from '../../harness-runtime/src/artifacts.ts';
 import {
   FakeModel,
   InMemoryAudit,
@@ -255,4 +256,65 @@ test('P6: resume inyecta el último checkpoint como nota de continuidad', async 
   assert.match(system, /<checkpoint /);
   assert.match(system, /call_abc/);
   assert.match(system, /revisar Blueprint/);
+});
+
+
+test('P6: resultado grande se externaliza a artefacto y el contexto ve el ref', async () => {
+  const store = await JsonStore.open(null);
+  const artifacts = await JsonArtifactStore.open(null);
+  const requests = [];
+  const bigTool = {
+    async describe() {
+      return {
+        def: { name: 'big', kind: 'read', description: 'big', args: [] },
+        metered: false,
+        requiresApproval: false,
+      };
+    },
+    async execute() {
+      return { ok: true, result: { payload: 'x'.repeat(20_000) }, resultHash: 'h'.repeat(64), resultTokens: 5_000, artifactRef: null };
+    },
+  };
+  const model = {
+    async call(request) {
+      requests.push(request);
+      if (requests.length === 1) {
+        return {
+          text: '',
+          toolCalls: [{ id: 'call_big', name: 'big', args: {} }],
+          finishReason: 'tool_calls',
+          usage: { promptTokens: 100, completionTokens: 5 },
+        };
+      }
+      return { text: 'listo', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 120, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: true, parallelTools: false, strictToolSchemas: false, jsonSchemaResponse: false,
+        toolResultRole: 'tool', maxContextTokens: 8_000, supportsStreaming: false, supportsPromptCache: false,
+      };
+    },
+  };
+  const events = await drain(runTurn(command({ tools: ['big'] }), { store, model, tools: bigTool, artifacts }));
+  assert.equal(completed(events).text, 'listo');
+  const toolMessage = requests[1].messages.find((message) => message.role === 'tool');
+  assert.match(toolMessage.content, /artifactRef/);
+  assert.match(toolMessage.content, /art_/);
+  const ref = JSON.parse(toolMessage.content).artifactRef;
+  assert.match(await artifacts.get(ref), /x{1000}/);
+});
+
+test('P2: idempotencia persiste entre reaperturas del store', async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(tmpdir(), 'avril-idem-'));
+  const file = path.join(dir, 'state.json');
+  const cmd = command({ idempotencyKey: 'idem-persist' });
+  const first = await drain(runTurn(cmd, { store: await JsonStore.open(file), model: new FakeModel([
+    { text: 'persistido', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 30, completionTokens: 2 } },
+  ]), tools: fakeTool() }));
+  assert.equal(completed(first).text, 'persistido');
+  const second = await drain(runTurn(cmd, { store: await JsonStore.open(file), model: new FakeModel([]), tools: fakeTool() }));
+  assert.equal(completed(second).text, 'persistido');
 });

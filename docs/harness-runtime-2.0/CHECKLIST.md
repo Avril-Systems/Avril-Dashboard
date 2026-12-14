@@ -99,7 +99,7 @@ anotar el bloqueo.
 - [x] RootRouter: adaptador SDK (`selectContext`) con interfaz versionada, wiring en `runKernelTurn` y degradación explícita si no está instalado
 - [x] Metacognición longitudinal: `MetacognitionStore` + `runReflectionCycle` (JSON validado, cap 20, selección léxica)
 - [x] Provenance persistente: `JsonProvenanceStore` + CLI (`run`/`serve`/`daemon`)
-- [ ] Artefactos para resultados grandes y `read_artifact`
+- [x] Artefactos: `JsonArtifactStore`, offload por umbral en el kernel, `artifactRef` + preview y tool `read_artifact`; wiring CLI
 - [x] Reanudación: `getLatestCheckpoint` (JsonStore y adaptador Convex) + nota `<checkpoint>` inyectada con `resume: true`
 - [ ] Reanudación con evitación de re-ejecución por firma (tool+argsHash)
 - [x] Tests legacy vs selección y degradación sin provider (3/3)

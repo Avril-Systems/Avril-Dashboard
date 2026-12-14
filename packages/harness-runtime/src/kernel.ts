@@ -97,6 +97,8 @@ export type HarnessDeps = {
   audit?: AuditPort;
   contextEngine?: ContextEngine;
   contextSelection?: ContextSelectionProviderV1 | null;
+  artifacts?: { put(content: string): Promise<{ id: string; hash: string }>; get(id: string): Promise<string | null> };
+  artifactThresholdTokens?: number;
   now?: () => string;
   /** Injectado para pruebas deterministas. */
   clock?: { nowMs: () => number };
@@ -427,6 +429,26 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
           }
         }
 
+        let artifactRef = outcome.ok ? outcome.artifactRef ?? null : null;
+        let observationContent = outcome.ok
+          ? JSON.stringify({ ok: true, result: outcome.result ?? null, artifactRef })
+          : JSON.stringify({ ok: false, errorCode: outcome.errorCode, message: outcome.message });
+        if (
+          outcome.ok &&
+          deps.artifacts &&
+          outcome.resultTokens > (deps.artifactThresholdTokens ?? 1_500)
+        ) {
+          const serialized = JSON.stringify(outcome.result ?? null);
+          const stored = await deps.artifacts.put(serialized);
+          artifactRef = stored.id;
+          outcome = { ...outcome, artifactRef: stored.id };
+          observationContent = JSON.stringify({
+            ok: true,
+            artifactRef: stored.id,
+            preview: serialized.slice(0, 400),
+            note: 'resultado completo fuera del contexto; se referencia por artifactRef',
+          });
+        }
         completedToolCallIds.push(callId);
         toolLog.push({ callId, tool: call.name, ok: outcome.ok });
         await deps.store.recordToolCall({
@@ -438,7 +460,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
             argsHash,
             ok: outcome.ok,
             resultHash: outcome.ok ? outcome.resultHash : null,
-            artifactRef: outcome.ok ? outcome.artifactRef ?? null : null,
+            artifactRef,
             errorCode: outcome.ok ? null : outcome.errorCode,
           },
         });
@@ -477,10 +499,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
             }),
           );
         }
-        const content = outcome.ok
-          ? JSON.stringify({ ok: true, result: outcome.result ?? null, artifactRef: outcome.artifactRef ?? null })
-          : JSON.stringify({ ok: false, errorCode: outcome.errorCode, message: outcome.message });
-        messages.push({ role: 'tool', content, toolCallId: callId });
+        messages.push({ role: 'tool', content: observationContent, toolCallId: callId });
         yield {
           type: 'tool.completed',
           callId,

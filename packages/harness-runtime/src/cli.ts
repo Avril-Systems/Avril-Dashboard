@@ -19,6 +19,7 @@ import { FileQueue, Scheduler, runDaemonOnce } from './daemon.ts';
 import type { ModelPort } from '../../harness-core/src/ports/index.ts';
 import { InMemoryAudit, InMemoryTelemetry } from '../../harness-core/src/index.ts';
 import { JsonProvenanceStore } from './provenanceStore.ts';
+import { JsonArtifactStore } from './artifacts.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -129,9 +130,10 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     }
     const store = await JsonStore.open(storePath);
     const provenance = await JsonProvenanceStore.open(path.join(home, 'provenance.json'));
+    const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
     const queue = await FileQueue.open(path.join(home, 'queue.json'));
     const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
-    const tools = createBuiltinTools();
+    const tools = createBuiltinTools(artifacts);
     const interval = Math.max(200, Number(flag(argv, '--interval') ?? 1000));
     const workerId = `daemon_${process.pid}`;
     out.stdout(`avril daemon · cola ${path.join(home, 'queue.json')} · interval ${interval}ms`);
@@ -174,6 +176,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
               tools,
               telemetry: new InMemoryTelemetry(),
               provenance,
+              artifacts,
               audit: new InMemoryAudit(),
             },
           )) {
@@ -194,10 +197,11 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     }
     const port = Number(flag(argv, '--port') ?? out.env.AVRIL_PORT ?? 8787);
     const store = await JsonStore.open(storePath);
+    const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
     const server = createHarnessServer({
       store,
       model: resolved.model,
-      tools: createBuiltinTools(),
+      tools: createBuiltinTools(artifacts),
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
       token: out.env.AVRIL_API_TOKEN ?? null,
     });
@@ -235,7 +239,8 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     .filter(Boolean);
 
   const store = await JsonStore.open(storePath);
-  const toolPort = createBuiltinTools();
+  const artifacts = await JsonArtifactStore.open(path.join(home, 'artifacts.json'));
+  const toolPort = createBuiltinTools(artifacts);
   const scope = { organizationId: org, sessionId: session, agentKey: agent };
   const turnId = `cli_${Date.now().toString(36)}`;
   const turn: TurnCommand = {
@@ -258,6 +263,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       tools: toolPort,
       telemetry: new InMemoryTelemetry(),
       provenance: await JsonProvenanceStore.open(path.join(home, 'provenance.json')),
+      artifacts,
       audit: new InMemoryAudit(),
     })) {
       if (event.type === 'turn.completed') {
