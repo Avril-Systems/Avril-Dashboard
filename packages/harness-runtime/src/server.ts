@@ -14,6 +14,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { runTurn, type TurnCommand, type TurnResult } from './kernel.ts';
+import { confirmProposal } from './approvals.ts';
 import type { AuditPort, ModelPort, ProvenancePort, StorePort, TelemetryPort, ToolPort } from '../../harness-core/src/ports/index.ts';
 
 export type HarnessServerDeps = {
@@ -76,6 +77,26 @@ export function createHarnessServer(deps: HarnessServerDeps): Server {
       }
       if (request.method === 'GET' && url.pathname === '/v1/capabilities') {
         sendJson(response, 200, { harness: 'avril-harness', contracts: '1.0.0', modalities: ['api'], sse: true });
+        return;
+      }
+      const proposalMatch = url.pathname.match(/^\/v1\/proposals\/([^/]+)\/decide$/);
+      if (request.method === 'POST' && proposalMatch) {
+        const body = JSON.parse((await readBody(request, maxBody)) || '{}');
+        if (body.approve !== true) {
+          sendJson(response, 400, { error: 'cancel_not_supported' });
+          return;
+        }
+        const result = await confirmProposal({
+          proposalId: decodeURIComponent(proposalMatch[1]),
+          scope: {
+            organizationId: body.org ?? 'local',
+            sessionId: body.session ?? 'default',
+            agentKey: body.agent ?? 'assistant',
+          },
+          actor: { id: body.actor ?? 'api:operator', kind: 'human', role: 'operator' },
+          deps: { store: deps.store, tools: deps.tools },
+        });
+        sendJson(response, result.ok ? 200 : 409, result);
         return;
       }
       if (request.method === 'POST' && url.pathname === '/v1/turns') {

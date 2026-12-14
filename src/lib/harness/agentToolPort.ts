@@ -6,7 +6,7 @@
  * executeConfirmedAgentTool) se integrará en el slice de paridad.
  */
 import { createAgentToolPort } from '../../../packages/harness-runtime/src/adapters/agentTools.ts';
-import { executeAgentTool } from '../../modules/agents/executeAgentTool.ts';
+import { executeAgentTool, executeConfirmedAgentTool } from '../../modules/agents/executeAgentTool.ts';
 import { getAgentTool } from '../../modules/agents/toolCatalog.ts';
 
 export function getAgentToolPort() {
@@ -19,6 +19,15 @@ export function getAgentToolPort() {
         organizationId: context.organizationId,
         actorRole: context.actorRole,
         actorAddress: context.actorAddress,
+      }),
+    executeWrite: (call, context) =>
+      executeConfirmedAgentTool(call as never, {
+        sessionId: context.sessionId,
+        agentKey: context.agentKey,
+        organizationId: context.organizationId,
+        actorRole: context.actorRole,
+        actorAddress: context.actorAddress,
+        proposalId: context.proposalId,
       }),
   });
 }

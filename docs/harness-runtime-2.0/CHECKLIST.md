@@ -61,7 +61,8 @@ anotar el bloqueo.
 - [x] Adaptador `StorePort` sobre Convex (`createConvexStore` + wiring con wrappers reales) — 4 tests offline
 - [x] `ToolPort` sobre `executeAgentTool` (lecturas reales) + wiring en `src/lib/harness/agentToolPort.ts` — 4 tests
 - [x] Kernel materializa escrituras como propuestas pendientes (`proposalId`, `executed:false`) con auditoría `proposal.created`
-- [ ] Confirmación/ejecución de propuestas (claim + `executeConfirmedAgentTool`) y paridad `route.ts`
+- [x] Confirmación/ejecución de propuestas: `claimProposal` → `ToolPort.execute(proposalId)` → `executeConfirmedAgentTool`; endpoint `POST /v1/proposals/:id/decide`; 4 tests
+- [ ] Paridad `route.ts` (flag y golden traces; validación en entorno aislado)
 
 ## P3 — CLI
 

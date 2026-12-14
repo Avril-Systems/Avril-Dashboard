@@ -80,12 +80,28 @@ export function createAgentToolPort(deps: AgentToolDeps): ToolPort {
         return { ok: false, errorCode: 'SCOPE_REQUIRED', message: 'Falta sessionId en el scope', retryable: false };
       }
       if (def.kind === 'write') {
-        return {
-          ok: false,
-          errorCode: 'APPROVAL_REQUIRED',
-          message: 'Escritura sujeta a propuesta y aprobación del operador.',
-          retryable: false,
-        };
+        if (!call.proposalId || !deps.executeWrite) {
+          return {
+            ok: false,
+            errorCode: 'APPROVAL_REQUIRED',
+            message: 'Escritura sujeta a propuesta y aprobación del operador.',
+            retryable: false,
+          };
+        }
+        try {
+          const outcome = await deps.executeWrite(
+            { tool: call.tool, args: call.args },
+            { ...toContext(context.scope, context.actor), proposalId: call.proposalId },
+          );
+          return mapOutcome(call.tool, outcome);
+        } catch (error) {
+          return {
+            ok: false,
+            errorCode: 'AGENT_TOOL_THREW',
+            message: error instanceof Error ? error.message : String(error),
+            retryable: true,
+          };
+        }
       }
       try {
         const outcome = await deps.executeRead(

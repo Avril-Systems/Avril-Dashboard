@@ -19,6 +19,8 @@ export type ValidatedToolCall = {
   tool: string;
   args: Record<string, unknown>;
   argsHash: string;
+  /** Propuesta confirmada que autoriza una escritura. */
+  proposalId?: string | null;
 };
 
 export type ExecContext = {

@@ -74,3 +74,31 @@ test('P5: SSE entrega eventos del turno', async () => {
     assert.match(text, /sse ok/);
   });
 });
+
+
+test('P5: POST /v1/proposals/:id/decide confirma una propuesta una sola vez', async () => {
+  const store = await JsonStore.open(null);
+  const tools = new FakeToolExecutor();
+  const created = await store.createProposal({
+    scope: { organizationId: 'org_a', sessionId: 's', agentKey: 'a' },
+    actor: { id: 'operator:1', kind: 'human' },
+    tool: 'write_note',
+    args: { text: 'x' },
+    argsHash: 'h',
+    summary: 's',
+  });
+  await withServer({ store, model: new FakeModel([]), tools }, async (base) => {
+    const first = await fetch(`${base}/v1/proposals/${created.proposalId}/decide`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ approve: true, org: 'org_a', session: 's', agent: 'a' }),
+    });
+    assert.equal(first.status, 200);
+    const second = await fetch(`${base}/v1/proposals/${created.proposalId}/decide`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ approve: true, org: 'org_a', session: 's', agent: 'a' }),
+    });
+    assert.equal(second.status, 409);
+  });
+});

@@ -93,3 +93,28 @@ test('ToolPort real: tool desconocida, excepción y scope incompleto', async () 
   );
   assert.equal(noSession.errorCode, 'SCOPE_REQUIRED');
 });
+
+
+test('ToolPort real: escritura con proposalId ejecuta el flujo confirmado', async () => {
+  const written = [];
+  const port = createAgentToolPort({
+    getTool(tool) {
+      if (tool === 'write_note') return { name: 'write_note', kind: 'write', description: 'note', args: [] };
+      return undefined;
+    },
+    async executeRead() {
+      throw new Error('no debe ejecutarse una lectura');
+    },
+    async executeWrite(call, context) {
+      written.push({ call, context });
+      return { tool: call.tool, ok: true, data: { saved: true } };
+    },
+  });
+  const outcome = await port.execute(
+    { callId: 'c9', tool: 'write_note', args: { text: 'x' }, argsHash: 'a', proposalId: 'prop_1' },
+    { scope: SCOPE, actor: ACTOR, turnId: 't', signal: new AbortController().signal },
+  );
+  assert.equal(outcome.ok, true);
+  assert.equal(written.length, 1);
+  assert.equal(written[0].context.proposalId, 'prop_1');
+});
