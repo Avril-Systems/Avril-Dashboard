@@ -156,3 +156,23 @@ test('H2: la recuperación consulta memoria histórica, no solo el historial rec
   const all = model.requests[0].messages.map((message) => message.content).join('\n');
   assert.equal((all.match(/precio vigente 35 USD/g) ?? []).length, 1);
 });
+
+
+test('H2: los candidatos de grafos entran al Context Engine y se inyectan', async () => {
+  const store = await seed();
+  const model = captureModel();
+  await drain(
+    runTurn(command(), {
+      store,
+      model,
+      tools: { async describe() { return null; }, async execute() { throw new Error('no'); } },
+      contextEngine: createSelectionContextEngine({ maxItems: 3 }),
+      contextSelection: new FakeSelectionProvider(),
+      graphCandidates: async () => [
+        { id: 'graph:fact:1', text: 'precio vigente plan.price = 35', kind: 'fact' },
+      ],
+    }),
+  );
+  const system = model.requests[0].messages[0].content;
+  assert.match(system, /plan\.price = 35/);
+});

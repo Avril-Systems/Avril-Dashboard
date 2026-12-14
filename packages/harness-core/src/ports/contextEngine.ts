@@ -15,6 +15,8 @@ export type ContextEngineInput = {
   history: MessageRow[];
   /** Ventana histórica anterior a `history`, para recuperación selectiva. */
   historical?: MessageRow[];
+  /** Candidatos de grafos (dominio/conocimiento/topología/interacción). */
+  graphCandidates?: Array<{ id: string; text: string; kind: string; timestamp?: string }>;
   userText: string;
   scope: Scope;
   provider?: ContextSelectionProviderV1 | null;

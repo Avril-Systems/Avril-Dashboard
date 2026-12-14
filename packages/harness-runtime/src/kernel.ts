@@ -101,6 +101,10 @@ export type HarnessDeps = {
   contextSelection?: ContextSelectionProviderV1 | null;
   artifacts?: { put(content: string): Promise<{ id: string; hash: string }>; get(id: string): Promise<string | null> };
   metacognition?: { select(scope: Scope, query: string, max?: number): Array<{ text: string }> };
+  graphCandidates?: (input: {
+    scope: Scope;
+    query: string;
+  }) => Promise<Array<{ id: string; text: string; kind: string; timestamp?: string }>>;
   artifactThresholdTokens?: number;
   now?: () => string;
   /** Injectado para pruebas deterministas. */
@@ -301,11 +305,15 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       if (history.length > 0) {
         historical = await deps.store.listMessages(scope, { limit: 200, before: history[0].createdAt });
       }
+      const graphCandidates = deps.graphCandidates
+        ? await deps.graphCandidates({ scope, query: command.input.text })
+        : [];
       const assembled = await deps.contextEngine.assemble(
         {
           system,
           history,
           historical,
+          graphCandidates,
           userText: command.input.text,
           scope,
           provider: deps.contextSelection ?? null,

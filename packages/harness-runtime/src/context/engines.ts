@@ -48,7 +48,14 @@ export function createSelectionContextEngine(options: { tokenBudget?: number; ma
       let memoryText = '';
       let degraded = false;
       const historical = input.historical ?? [];
-      const pool = [...historical, ...input.history];
+      const graph = (input.graphCandidates ?? []).map((candidate) => ({
+        id: candidate.id,
+        role: 'system' as const,
+        content: candidate.text,
+        createdAt: candidate.timestamp ?? new Date(0).toISOString(),
+        toolCallId: null,
+      }));
+      const pool = [...historical, ...input.history, ...graph];
       if (input.provider && pool.length > 0) {
         const response = await input.provider.select(
           {
