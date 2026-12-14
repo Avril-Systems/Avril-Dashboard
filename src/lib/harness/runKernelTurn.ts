@@ -10,6 +10,8 @@ import { getConvexHarnessStore } from './convexStoreAdapter.ts';
 import { getAgentToolPort } from './agentToolPort.ts';
 import { runTurn, type TurnResult } from '../../../packages/harness-runtime/src/kernel.ts';
 import { createOpenAICompatibleModel } from '../../../packages/harness-runtime/src/models/openaiCompatible.ts';
+import { createRootRouterSelectionProvider } from '../../../packages/harness-runtime/src/adapters/rootRouter.ts';
+import { createSelectionContextEngine } from '../../../packages/harness-runtime/src/context/engines.ts';
 
 export type KernelTurnInput = {
   organizationId: string;
@@ -60,7 +62,13 @@ export async function runKernelTurn(input: KernelTurnInput): Promise<KernelTurnO
         tools: input.tools ?? [],
         maxSteps: input.maxSteps,
       },
-      { store, model, tools },
+      {
+        store,
+        model,
+        tools,
+        contextEngine: createSelectionContextEngine(),
+        contextSelection: createRootRouterSelectionProvider(),
+      },
     )) {
       events.push(event);
     }

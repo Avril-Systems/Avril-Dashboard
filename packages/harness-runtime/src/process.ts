@@ -2,11 +2,11 @@
  * Proceso longitudinal (P7 slice): hechos con vigencia (bitemporalidad básica),
  * obligaciones y cierre. Persistencia JSON local; no es el store de producción.
  *
- * Bitemporalidad básica: cada hecho tiene tiempo válido (`validFrom`/`validTo`)
- * y tiempo de registro (`recordedAt`). `asOf` filtra ambos ejes. Limitación
- * conocida: al superseder se muta el `validTo` del anterior, así que la
- * historia de correcciones de validTo no se versiona (queda para el slice de
- * bitemporalidad completa).
+ * Bitemporalidad: cada hecho guarda tiempo válido (`validFrom`/`validTo`) y
+ * tiempo de transacción (`recordedAt`). Los hechos son inmutables: superseder
+ * crea otro hecho, no muta el anterior. `factsAsOf(validAt, txAt)` elige, por
+ * entidad+atributo, la versión conocida en `txAt` que era válida en `validAt`.
+ * Así se conserva lo que el sistema creía en cada momento.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -157,8 +157,7 @@ export class ProcessStore {
     const recordedAt = input.recordedAt ?? new Date().toISOString();
     const previous = [...process.facts]
       .reverse()
-      .find((fact) => fact.entity === input.entity && fact.attribute === input.attribute && fact.validTo === null);
-    if (previous) previous.validTo = input.validFrom;
+      .find((fact) => fact.entity === input.entity && fact.attribute === input.attribute);
     const fact: Fact = {
       id: `fact_${randomUUID().slice(0, 8)}`,
       processId,
@@ -187,11 +186,19 @@ export class ProcessStore {
     if (!process) return [];
     const valid = Date.parse(validAt);
     const tx = txAt ? Date.parse(txAt) : Infinity;
-    return process.facts.filter((fact) => {
+    const latestByKey = new Map<string, { fact: Fact; recordedAt: number; index: number }>();
+    process.facts.forEach((fact, index) => {
       const from = Date.parse(fact.validFrom);
       const to = fact.validTo ? Date.parse(fact.validTo) : Infinity;
-      return from <= valid && valid < to && Date.parse(fact.recordedAt) <= tx;
+      const recordedAt = Date.parse(fact.recordedAt);
+      if (recordedAt > tx || from > valid || valid >= to) return;
+      const key = `${fact.entity}\u0000${fact.attribute}`;
+      const current = latestByKey.get(key);
+      if (!current || recordedAt > current.recordedAt || (recordedAt === current.recordedAt && index > current.index)) {
+        latestByKey.set(key, { fact, recordedAt, index });
+      }
     });
+    return [...latestByKey.values()].map((entry) => entry.fact);
   }
 
   /** Obligaciones vencidas y hechos cuyo intervalo cerró (para el tick). */

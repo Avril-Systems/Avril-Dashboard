@@ -12,13 +12,15 @@ test('P7: bitemporalidad — vigencia y tiempo de transacción', async () => {
   const f2 = await store.recordFact('p1', { ...FACT, value: 35, validFrom: '2026-02-01T00:00:00.000Z', recordedAt: '2026-02-01T00:00:00.000Z' });
 
   assert.equal(f2.supersedes, f1.id);
-  assert.equal(store.get('p1').facts.find((fact) => fact.id === f1.id).validTo, '2026-02-01T00:00:00.000Z');
+  assert.equal(store.get('p1').facts.find((fact) => fact.id === f1.id).validTo, null, 'los hechos no se mutan');
 
   assert.equal(store.factsAsOf('p1', '2026-01-15T00:00:00.000Z')[0].value, 29);
   assert.equal(store.factsAsOf('p1', '2026-03-01T00:00:00.000Z')[0].value, 35);
   // Eje de transacción: en enero solo existía lo registrado en enero.
   assert.equal(store.factsAsOf('p1', '2026-01-15T00:00:00.000Z', '2026-01-20T00:00:00.000Z')[0].value, 29);
   assert.equal(store.factsAsOf('p1', '2026-01-15T00:00:00.000Z', '2025-12-31T00:00:00.000Z').length, 0);
+  // Marzo visto desde enero: el sistema aún creía 29 (no conocía el cambio).
+  assert.equal(store.factsAsOf('p1', '2026-03-01T00:00:00.000Z', '2026-01-20T00:00:00.000Z')[0].value, 29);
 });
 
 test('P7: obligaciones vencidas en tick y cierre', async () => {
