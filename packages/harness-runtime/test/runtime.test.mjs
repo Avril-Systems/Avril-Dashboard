@@ -181,3 +181,41 @@ test('P2: JsonStore persiste y reabre en disco', async () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].content, 'persistido');
 });
+
+
+test('P2: idempotencia de turno no re-ejecuta ni duplica mensajes', async () => {
+  const store = await JsonStore.open(null);
+  const model = new FakeModel([
+    { text: 'una vez', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 40, completionTokens: 2 } },
+  ]);
+  const deps = { store, model, tools: fakeTool(), audit: new InMemoryAudit() };
+  const cmd = command({ idempotencyKey: 'idem-1' });
+  const first = await drain(runTurn(cmd, deps));
+  assert.equal(completed(first).text, 'una vez');
+  const second = await drain(runTurn(cmd, deps));
+  assert.equal(completed(second).text, 'una vez');
+  assert.equal(store.snapshot().messages, 2, 'no debe duplicar el historial');
+});
+
+
+test('P2: presupuesto de familia bloquea si se activa enforcement', async () => {
+  const store = await JsonStore.open(null);
+  const model = new FakeModel([]);
+  const events = await drain(
+    runTurn(
+      command({
+        enforceFamilyBudget: true,
+        familyBudget: {
+          missionId: 'm1',
+          authorizedTokens: 100,
+          parentConsumedTokens: 200,
+          delegations: [],
+        },
+      }),
+      { store, model, tools: fakeTool() },
+    ),
+  );
+  const result = completed(events);
+  assert.equal(result.stopReason, 'turn_budget');
+  assert.equal(store.snapshot().messages, 0);
+});

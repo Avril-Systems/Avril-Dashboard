@@ -65,8 +65,9 @@ anotar el bloqueo.
 - [x] Puente `/api/harness/turn` con auth de la app + adaptadores Convex/tools/modelo reales (aditivo; no sustituye a `route.ts`)
 - [x] Flag `HARNESS_KERNEL=1` en `route.ts` (default off) + runner compartido `src/lib/harness/runKernelTurn.ts`
 - [ ] Golden traces de paridad (validación pendiente en entorno aislado)
-- [ ] Delegaciones (`delegate_to_agent`) y presupuesto de familia en el kernel
-- [ ] Idempotencia de turno extremo a extremo
+- [x] Escrituras `direct` ejecutan en el turno (incluye `delegate_to_agent`); reutiliza `executeConfirmedAgentTool` y su flujo de delegación
+- [x] Presupuesto de familia: cálculo reutilizado + gate opt-in por comando (`enforceFamilyBudget`)
+- [x] Idempotencia local de turno (`idempotencyKey` + `getTurnResult/saveTurnResult` en JsonStore); Convex pendiente de función de soporte
 
 ## P3 — CLI
 

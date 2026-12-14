@@ -80,7 +80,7 @@ export function createAgentToolPort(deps: AgentToolDeps): ToolPort {
         return { ok: false, errorCode: 'SCOPE_REQUIRED', message: 'Falta sessionId en el scope', retryable: false };
       }
       if (def.kind === 'write') {
-        if (!call.proposalId || !deps.executeWrite) {
+        if ((!call.proposalId && !def.direct) || !deps.executeWrite) {
           return {
             ok: false,
             errorCode: 'APPROVAL_REQUIRED',
@@ -91,7 +91,7 @@ export function createAgentToolPort(deps: AgentToolDeps): ToolPort {
         try {
           const outcome = await deps.executeWrite(
             { tool: call.tool, args: call.args },
-            { ...toContext(context.scope, context.actor), proposalId: call.proposalId },
+            { ...toContext(context.scope, context.actor), proposalId: call.proposalId ?? undefined },
           );
           return mapOutcome(call.tool, outcome);
         } catch (error) {

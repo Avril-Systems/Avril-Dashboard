@@ -41,4 +41,8 @@ export interface StorePort {
   claimProposal(input: { scope: Scope; proposalId: string; actor: Actor }): Promise<ProposalClaim>;
 
   appendEvent(input: DomainEvent): Promise<void>;
+
+  /** Idempotencia de turno: resultado previo para la clave, si existe. */
+  getTurnResult?(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null>;
+  saveTurnResult?(scope: Scope, idempotencyKey: string, result: unknown): Promise<void>;
 }

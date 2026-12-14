@@ -31,11 +31,12 @@ type State = {
   usage: unknown[];
   proposals: Record<string, ProposalInput & { status: 'pending' | 'claimed' | 'consumed'; claimedBy?: string }>;
   events: DomainEvent[];
+  turns: Record<string, unknown>;
   seq: number;
 };
 
 function emptyState(): State {
-  return { sessions: {}, messages: {}, checkpoints: {}, toolCalls: [], usage: [], proposals: {}, events: [], seq: 0 };
+  return { sessions: {}, messages: {}, checkpoints: {}, toolCalls: [], usage: [], proposals: {}, events: [], turns: {}, seq: 0 };
 }
 
 export function scopeKey(scope: Scope): string {
@@ -165,6 +166,17 @@ export class JsonStore implements StorePort {
 
   async appendEvent(input: DomainEvent): Promise<void> {
     this.state.events.push(input);
+    await this.save();
+  }
+
+  async getTurnResult(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null> {
+    const key = `${scopeKey(scope)}|${idempotencyKey}`;
+    if (!(key in this.state.turns)) return null;
+    return { result: this.state.turns[key] };
+  }
+
+  async saveTurnResult(scope: Scope, idempotencyKey: string, result: unknown): Promise<void> {
+    this.state.turns[`${scopeKey(scope)}|${idempotencyKey}`] = result;
     await this.save();
   }
 

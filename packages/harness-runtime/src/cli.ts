@@ -15,6 +15,7 @@ import { runTurn, type TurnCommand } from './kernel.ts';
 import { createBuiltinTools } from './tools/builtin.ts';
 import { createOpenAICompatibleModel } from './models/openaiCompatible.ts';
 import { createHarnessServer } from './server.ts';
+import { FileQueue, Scheduler, runDaemonOnce } from './daemon.ts';
 import type { ModelPort } from '../../harness-core/src/ports/index.ts';
 import { InMemoryAudit, InMemoryProvenance, InMemoryTelemetry } from '../../harness-core/src/index.ts';
 
@@ -91,6 +92,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         'avril — Avril Harness CLI',
         '  run --message "..." [--fake] [--org id] [--session id] [--agent key] [--tools echo,now]',
         '  serve [--port 8787] [--fake]   (API /v1)',
+        '  daemon [--interval 1000] [--fake]   (cola local)',
         '  doctor',
         '  help',
         '',
@@ -115,6 +117,70 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         `  tools: ${createBuiltinTools().names.join(', ')}`,
       ].join('\n'),
     );
+    return 0;
+  }
+
+  if (command === 'daemon') {
+    const resolved = resolveModel(argv, out.env);
+    if (!resolved) {
+      out.stderr('Modelo no configurado. Usa --fake o define AVRIL_MODEL_* / INFERENCE_*.');
+      return 1;
+    }
+    const store = await JsonStore.open(storePath);
+    const queue = await FileQueue.open(path.join(home, 'queue.json'));
+    const scheduler = await Scheduler.open(path.join(home, 'schedule.json'));
+    const tools = createBuiltinTools();
+    const interval = Math.max(200, Number(flag(argv, '--interval') ?? 1000));
+    const workerId = `daemon_${process.pid}`;
+    out.stdout(`avril daemon · cola ${path.join(home, 'queue.json')} · interval ${interval}ms`);
+    let running = true;
+    process.once('SIGINT', () => {
+      running = false;
+    });
+    process.once('SIGTERM', () => {
+      running = false;
+    });
+    while (running) {
+      await scheduler.tick(Date.now(), queue);
+      await runDaemonOnce({
+        queue,
+        workerId,
+        leaseMs: 600_000,
+        handler: async (item) => {
+          const payload = item.payload;
+          for await (const event of runTurn(
+            {
+              turnId: payload.turnId,
+              scope: {
+                organizationId: payload.organizationId,
+                sessionId: payload.sessionId,
+                agentKey: payload.agentKey,
+              },
+              actor: { id: payload.actorId ?? 'daemon:local', kind: 'service', role: payload.actorRole },
+              agentKey: payload.agentKey,
+              input: { kind: 'message', text: payload.message },
+              budget: { turnInputBudgetTokens: 48_000 },
+              idempotencyKey: payload.turnId,
+              mode: 'operation',
+              model: { provider: 'configured', model: resolved.label },
+              tools: payload.tools ?? [],
+              maxSteps: payload.maxSteps,
+            },
+            {
+              store,
+              model: resolved.model,
+              tools,
+              telemetry: new InMemoryTelemetry(),
+              provenance: new InMemoryProvenance(),
+              audit: new InMemoryAudit(),
+            },
+          )) {
+            if (event.type === 'turn.failed') throw new Error(`${event.code}: ${event.message}`);
+          }
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, interval));
+    }
     return 0;
   }
 

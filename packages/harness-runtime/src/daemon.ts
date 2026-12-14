@@ -168,3 +168,73 @@ export async function runDaemonOnce(deps: DaemonDeps): Promise<DaemonTickResult>
     return { recovered, claimed: true, itemId: item.id, ok: false };
   }
 }
+
+
+/** ---------- Scheduler simple: jobs con intervalo y enqueue en la cola ---------- */
+
+export type ScheduleJob = {
+  id: string;
+  intervalMs: number;
+  nextRunAt: number;
+  payload: QueuePayload;
+};
+
+type SchedulerState = { jobs: ScheduleJob[]; seq: number };
+
+export class Scheduler {
+  private readonly path: string | null;
+  private state: SchedulerState;
+
+  private constructor(path: string | null, state: SchedulerState) {
+    this.path = path;
+    this.state = state;
+  }
+
+  static async open(path: string | null): Promise<Scheduler> {
+    if (!path) return new Scheduler(null, { jobs: [], seq: 0 });
+    try {
+      const raw = await readFile(path, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<SchedulerState>;
+      return new Scheduler(path, { jobs: parsed.jobs ?? [], seq: parsed.seq ?? 0 });
+    } catch {
+      return new Scheduler(path, { jobs: [], seq: 0 });
+    }
+  }
+
+  private async save(): Promise<void> {
+    if (!this.path) return;
+    await mkdir(dirname(this.path), { recursive: true });
+    const tmp = `${this.path}.tmp`;
+    await writeFile(tmp, JSON.stringify(this.state), 'utf8');
+    await rename(tmp, this.path);
+  }
+
+  async add(payload: QueuePayload, intervalMs: number, nowMs = Date.now()): Promise<ScheduleJob> {
+    const job: ScheduleJob = {
+      id: `s_${this.state.seq++}`,
+      intervalMs: Math.max(1_000, intervalMs),
+      nextRunAt: nowMs + Math.max(1_000, intervalMs),
+      payload,
+    };
+    this.state.jobs.push(job);
+    await this.save();
+    return job;
+  }
+
+  async list(): Promise<ScheduleJob[]> {
+    return this.state.jobs.map((job) => ({ ...job }));
+  }
+
+  /** Encola un job por cada vencimiento (sin ráfagas: siguiente = now + intervalo). */
+  async tick(nowMs: number, queue: FileQueue): Promise<number> {
+    let enqueued = 0;
+    for (const job of this.state.jobs) {
+      if (job.nextRunAt > nowMs) continue;
+      await queue.enqueue(job.payload, nowMs);
+      enqueued += 1;
+      job.nextRunAt = nowMs + job.intervalMs;
+    }
+    if (enqueued > 0) await this.save();
+    return enqueued;
+  }
+}

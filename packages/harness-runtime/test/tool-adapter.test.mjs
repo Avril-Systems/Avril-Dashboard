@@ -118,3 +118,30 @@ test('ToolPort real: escritura con proposalId ejecuta el flujo confirmado', asyn
   assert.equal(written.length, 1);
   assert.equal(written[0].context.proposalId, 'prop_1');
 });
+
+
+test('ToolPort real: herramienta direct ejecuta sin proposalId', async () => {
+  const written = [];
+  const port = createAgentToolPort({
+    getTool(tool) {
+      if (tool === 'delegate_to_agent') {
+        return { name: 'delegate_to_agent', kind: 'write', direct: true, description: 'delega', args: [] };
+      }
+      return undefined;
+    },
+    async executeRead() {
+      throw new Error('no debe ejecutarse');
+    },
+    async executeWrite(call, context) {
+      written.push({ call, context });
+      return { tool: call.tool, ok: true, data: { delegationId: 'd1' } };
+    },
+  });
+  const outcome = await port.execute(
+    { callId: 'c10', tool: 'delegate_to_agent', args: { agentKey: 'prospecting' }, argsHash: 'a' },
+    { scope: SCOPE, actor: ACTOR, turnId: 't', signal: new AbortController().signal },
+  );
+  assert.equal(outcome.ok, true);
+  assert.equal(written.length, 1);
+  assert.equal(written[0].context.proposalId, undefined);
+});

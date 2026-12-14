@@ -19,6 +19,7 @@ import type {
   UsageRow,
 } from '../../harness-contracts/src/index.ts';
 import { PROVENANCE_VERSION } from '../../harness-contracts/src/index.ts';
+import type { FamilyBudgetInput } from '../../harness-contracts/src/index.ts';
 import type {
   AuditPort,
   ContextEngine,
@@ -38,6 +39,7 @@ import {
   inferenceCostUsd,
   readMemoryConfig,
   withAuthorizedTurnBudget,
+  computeFamilyBudget,
 } from '../../harness-core/src/index.ts';
 import { sha256, sha256Text } from './hash.ts';
 
@@ -57,6 +59,9 @@ export type TurnCommand = {
   maxSteps?: number;
   maxWallMs?: number;
   policy?: { allowWrites?: boolean };
+  /** Snapshot de familia; si se activa enforce, el turno no arranca si excede. */
+  familyBudget?: FamilyBudgetInput;
+  enforceFamilyBudget?: boolean;
   signal?: AbortSignal;
 };
 
@@ -189,6 +194,37 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
   try {
     yield { type: 'turn.started', turnId: command.turnId };
     await audit('turn.started', command.turnId, { mode: command.mode });
+
+    // Idempotencia de turno: si el store ya tiene el resultado de esta clave,
+    // se devuelve sin re-ejecutar ni volver a escribir mensajes.
+    if (command.idempotencyKey && deps.store.getTurnResult) {
+      const cached = await deps.store.getTurnResult(scope, command.idempotencyKey);
+      if (cached) {
+        yield { type: 'turn.completed', result: cached.result as TurnResult };
+        return;
+      }
+    }
+
+    // Presupuesto de familia: cálculo puro reutilizado; el enforcement es
+    // opt-in (enforcement:'none' en el contrato, aquí se decide por comando).
+    if (command.familyBudget && command.enforceFamilyBudget) {
+      const family = computeFamilyBudget(command.familyBudget);
+      if (family.overParentBudget || family.overGlobalBudget) {
+        const result: TurnResult = {
+          turnId: command.turnId,
+          text: '',
+          stopReason: 'turn_budget',
+          steps: 0,
+          toolCalls: [],
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+        };
+        await audit('turn.completed', command.turnId, { stopReason: 'family_budget' }, null, null);
+        yield { type: 'turn.completed', result };
+        return;
+      }
+    }
 
     await deps.store.getSession(scope);
     const history = await deps.store.listMessages(scope, { limit: command.historyLimit ?? 40 });
@@ -334,7 +370,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         const descriptor = descriptors.get(call.name);
         if (!descriptor) {
           outcome = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Tool desconocida: ${call.name}`, retryable: false };
-        } else if (descriptor.def.kind === 'write' && !allowWrites) {
+        } else if (descriptor.def.kind === 'write' && !allowWrites && !descriptor.def.direct) {
           // Paridad con el runtime actual: una escritura no se ejecuta; se
           // materializa como propuesta pendiente y el modelo recibe su id.
           try {
@@ -515,6 +551,9 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       outputTokens: summary.outputTokens,
       costUsd: summary.costUsd,
     };
+    if (command.idempotencyKey && deps.store.saveTurnResult) {
+      await deps.store.saveTurnResult(scope, command.idempotencyKey, result);
+    }
     yield { type: 'turn.completed', result };
   } catch (error) {
     yield {

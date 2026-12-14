@@ -75,3 +75,15 @@ test('P4: la cola persiste en disco y sobrevive a reapertura', async () => {
   assert.equal((await reopened.list()).length, 1);
   assert.equal((await reopened.claim('w2', 1000, 1000))?.payload.message, 'hola');
 });
+
+test('P4: scheduler encola por vencimiento sin ráfagas', async () => {
+  const { Scheduler } = await import('../src/daemon.ts');
+  const queue = await FileQueue.open(null);
+  const scheduler = await Scheduler.open(null);
+  await scheduler.add(PAYLOAD, 60_000, 0);
+  assert.equal(await scheduler.tick(30_000, queue), 0);
+  assert.equal(await scheduler.tick(60_000, queue), 1);
+  assert.equal(await scheduler.tick(60_000, queue), 0, 'no debe reencolar en el mismo instante');
+  assert.equal((await queue.list()).length, 1);
+  assert.equal(await scheduler.tick(120_000, queue), 1);
+});
