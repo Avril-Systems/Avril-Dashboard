@@ -94,7 +94,8 @@ anotar el bloqueo.
 - [x] Auth por token opcional; `avril serve`
 - [x] Tests con fetch local (2/2)
 - [x] Contrato `/v1` publicado en `GET /openapi.json`
-- [ ] Proxy de compatibilidad con `/api/chat/respond` (flag ya existe)
+- [x] Mecanismo de compatibilidad: flag `HARNESS_KERNEL` en `/api/chat/respond` (default off)
+- [ ] Validación de paridad del flag con tráfico real
 
 ## P6 — Contexto v2
 
@@ -106,7 +107,8 @@ anotar el bloqueo.
 - [x] Reanudación: `getLatestCheckpoint` (JsonStore y adaptador Convex) + nota `<checkpoint>` inyectada con `resume: true`
 - [x] Reanudación sin re-ejecución por firma (tool+argsHash): checkpoint guarda firmas y el kernel marca `already_completed`
 - [x] Tests legacy vs selección y degradación sin provider (3/3)
-- [ ] Evaluación A/B con escenarios P0
+- [x] Motor A/B (`compareContextEngines`) con prueba de evidencia/tokens
+- [ ] Corrida A/B sobre los escenarios P0 con datos reales
 
 ## P7 — Proceso y bitemporal
 
@@ -143,29 +145,31 @@ anotar el bloqueo.
 
 ---
 
-## Cierre de sesión (2026-12-14)
+## Validación V4 — cierre offline (2026-12-14)
 
-**Slices entregados en esta sesión**
-
-| Commit | Slice |
+| Check | Resultado |
 |---|---|
-| `c78c695` | P2 kernel portable + JsonStore + 5 tests |
-| `9af4bbf` | P3 CLI `run/doctor` + adaptador OpenAI-compatible + 3 tests |
-| `059b8e2` | P5 API `/v1` + SSE + `avril serve` + 2 tests |
-| `0cf3189` | P6 recuperación L1 vía `ContextSelectionProvider` + 3 tests |
-| `dc6acdc` | P2 adaptador Convex (`createConvexStore` + wiring con wrappers reales) + 4 tests |
+| `npm run typecheck` | ✅ |
+| `npm run harness:test` | **80/80** |
+| `npm run p0:verify` | ✅ reproducible (digest `c3c24eb…`) |
+| Regresión offline | ✅ incluida en `harness:test` (P0 + P1 + runtime/CLI/API/contexto/grafo/proceso/paridad) |
+| `npm run build` | ✅ |
 
-**Validación del slice Convex:** `typecheck` OK · `harness:test` 38/38 · `p0:verify` reproducible (digest `c3c24eb…`). Build se reserva para el cierre del SDD.
+## Pendiente de infraestructura real (no ejecutado)
 
-**Pendiente para cerrar el SDD** (no bloqueado por código; requiere más sesiones y validación autorizada):
+| ID | Validación | Motivo |
+|---|---|---|
+| I1 | `harnessTurns` (schema/funciones) en Convex aislado | No se despliega Convex en esta rama |
+| I2 | Adaptador Convex/E2E de `/api/harness/turn` | Requiere entorno aislado autorizado |
+| I3 | Paridad con tráfico real de `route.ts` (`avril parity`) | Requiere trazas reales |
+| I4 | Imagen Docker y perfiles `server`/`seat` | Requiere host/contenedor real |
+| I5 | Inferencia facturable y benchmarks longitudinales | Prohibido en esta fase |
+| I6 | Backfill de provenance | Prohibido en P1; diseño listo |
 
-1. P2: adaptador Convex (`StorePort`) + paridad de golden traces con `route.ts`.
-2. P3: `avril chat` y `avril replay`; persistencia de auditoría/provenance en CLI.
-3. P4: daemon con cola durable, scheduler `process.tick`, leases y recuperación.
-4. P5: publicar OpenAPI y proxy de compatibilidad con `/api/chat/respond`.
-5. P6: artefactos + `read_artifact`, reanudación desde checkpoint, A/B con escenarios P0.
-6. P7: procesos, bitemporalidad, obligaciones y grafos.
-7. P8: empaquetado, perfiles y self-host.
+## Bloqueos de implementación restantes
 
-**Trabajo de infraestructura/inferencia** (no ejecutado por restricción): checks que
-requieren Convex, E2E de la app, llamadas facturables y despliegues.
+| ID | Descripción | Estado |
+|---|---|---|
+| B1 | `toolSchema.ts`/`toolSelection.ts` dependen de `convex/lib/blueprint.ts` | Pendiente de extraer tipos/validadores de Blueprint (P2 futuro) |
+| B2 | Sin workspaces npm; resolución por rutas relativas | Decisión de empaquetado |
+| B4 | Backfill de provenance | Diseño listo; ejecución no autorizada |

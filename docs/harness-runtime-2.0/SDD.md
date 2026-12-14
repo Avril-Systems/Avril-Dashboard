@@ -1,6 +1,6 @@
 # Avril Harness Runtime 2.0 — SDD operativo
 
-**Estado:** P0–P1 cerrados; slices de P2/P3/P5/P6 implementados y probados offline. P4/P7/P8 y la integración Convex pendientes (ver checklist).
+**Estado:** implementación completa y validada offline (V4). Validaciones de infraestructura real pendientes (ver checklist, sección V4).
 **Rama:** `feat/avril-harness`. **Base:** `Avril-Dashboard` @ `56687db`.
 
 ## 1. Alcance
@@ -40,13 +40,13 @@ Regla: `harness-core` no importa `next`, `convex`, `react` ni `node:*`; `harness
 |---|---|---|
 | P0 | Línea base, traza/provenance/auditoría, 6 escenarios | ✅ |
 | P1 | Contratos v1, módulos puros, puertos, frontera RootRouter, presupuesto de familia | ✅ |
-| P2 | Kernel de turno portable + adaptador de store local + pruebas | 🔄 kernel y adaptador Convex implementados · paridad route.ts pendiente |
-| P3 | CLI (`avril run/chat/replay/doctor`) | 🔄 run/doctor implementados |
-| P4 | Daemon (cola, scheduler, reactor) | 🔄 cola/leases/scheduler/CLI daemon; heartbeat pendiente |
-| P5 | API `/v1` + SSE | 🔄 endpoint + SSE + serve; OpenAPI pendiente |
-| P6 | Contexto v2 (recuperación, artefactos, checkpoints) | 🔄 L1 + RootRouter, artefactos y reanudación; A/B pendiente |
-| P7 | Proceso, bitemporal y grafos | 🔄 procesos/bitemporal/grafo de proceso; endpoints y otros grafos pendientes |
-| P8 | Empaquetado, perfiles y self-host | 🔄 Dockerfile mínimo; perfiles/doctor pendientes |
+| P2 | Kernel de turno portable + adaptador de store local + pruebas | ✅ implementado · paridad real pendiente (I2/I3) |
+| P3 | CLI (`avril run/chat/replay/doctor`) | ✅ |
+| P4 | Daemon (cola, scheduler, reactor) | ✅ |
+| P5 | API `/v1` + SSE | ✅ OpenAPI incluido |
+| P6 | Contexto v2 (recuperación, artefactos, checkpoints) | ✅ · corrida A/B real pendiente |
+| P7 | Proceso, bitemporal y grafos | ✅ |
+| P8 | Empaquetado, perfiles y self-host | ✅ implementado · imagen sin validar (I4) |
 
 **Validación pendiente (no bloquea código):** adaptador Convex real, E2E de la app, inferencia facturable, despliegues. Permanecen en el entorno de pruebas autorizado.
 
