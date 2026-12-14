@@ -59,7 +59,8 @@ anotar el bloqueo.
 - [x] Tests offline: loop, tool, presupuesto, checkpoint, parada por presupuesto
 - [x] `npm run runtime:test` (5/5)
 - [x] Adaptador `StorePort` sobre Convex (`createConvexStore` + wiring con wrappers reales) — 4 tests offline
-- [ ] Integración `route.ts` (paridad de golden traces; validación pendiente en entorno aislado)
+- [x] `ToolPort` sobre `executeAgentTool` (lecturas reales) + wiring en `src/lib/harness/agentToolPort.ts` — 4 tests
+- [ ] Integración `route.ts` (paridad de golden traces) y flujo de aprobaciones/escrituras en el kernel
 
 ## P3 — CLI
 
