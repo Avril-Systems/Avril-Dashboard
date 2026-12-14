@@ -120,6 +120,19 @@ Hallazgos verificados en código antes de corregir:
 | H1.2 | La API valida token pero no vincula token→organización | `packages/harness-runtime/src/server.ts` |
 | H2.4 | Auditoría/telemetría del CLI siguen en memoria | `packages/harness-runtime/src/cli.ts` |
 
+### Correcciones de la auditoría independiente (commit a1e63f6)
+
+| Punto auditado | Corrección | Commit |
+|---|---|---|
+| 1. Claim atómico antes de inferir | `claimTurn` con lock local y mutación Convex; `TURN_IN_PROGRESS` si hay lease | `e5f4548` |
+| 2. `costUsd` por llamada | costo calculado y guardado en cada `usage` | `e5f4548` |
+| 3. Presupuestos/misiones en runner | `missionId` y `delegationBudgetTokens` llegan al kernel | `af68cae` |
+| 4. Ports en el runner | composición con provenance, auditoría y telemetría; metacognición en CLI/daemon | `25f9a06` |
+| 5. Cuatro grafos al Context Engine | `graphCandidates` + `createGraphContextSource` con permisos/vigencia | `c10e96c` |
+| 6. Memoria histórica | ventana anterior al historial reciente | `15afdcb` |
+
+Pendiente explícito: fuente de lecciones de metacognición para el runner del Dashboard (requiere tabla/función Convex, no desplegada).
+
 ### H1 — Seguridad y ejecución
 
 - Idempotencia atómica, concurrencia y recuperación ante interrupciones.

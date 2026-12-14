@@ -162,7 +162,8 @@ anotar el bloqueo.
 - [x] Recuperación selectiva L1 con presupuesto y sin duplicar historial
 - [x] La recuperación consulta memoria histórica (ventana anterior al historial reciente)
 - [x] Cuatro grafos como fuente de recuperación (`graphCandidates` + `createGraphContextSource`) con permisos, vigencia y presupuesto
-- [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno
+- [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno (CLI/daemon)
+- [ ] Metacognición en el runner del Dashboard (requiere fuente de lecciones en Convex)
 - [x] Provenance, auditoría y telemetría persistentes en CLI (`provenance.json`, `audit.json`, `telemetry.jsonl`)
 - [x] Resolución bitemporal con autoridad (contract > policy > user > agent > inference), vigencia y registro
 
@@ -178,7 +179,7 @@ anotar el bloqueo.
 | Check | Resultado |
 |---|---|
 | `npm run typecheck` | ✅ |
-| `npm run harness:test` | **90/90** |
+| `npm run harness:test` | **97/97** |
 | `npm run p0:verify` | ✅ reproducible (digest `c3c24eb…`) |
 | Regresión offline | ✅ incluida en `harness:test` (P0 + P1 + runtime/CLI/API/contexto/grafo/proceso/paridad) |
 | `npm run build` | ✅ |
