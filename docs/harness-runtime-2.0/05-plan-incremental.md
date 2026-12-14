@@ -65,6 +65,8 @@ Archivos: `app/api/chat/respond/route.ts` (solo instrumentación), `src/lib/trac
 
 **Objetivo:** mover a paquetes internos lo que ya es puro, para que el kernel pueda depender de ellos.
 
+> **Ejecutado el 2026-12-14.** Contratos v1 en `packages/harness-contracts`, seis módulos puros y siete puertos en `packages/harness-core`, con shims de compatibilidad, 21 pruebas verdes, `typecheck` y `build` en verde. Detalle, bloqueos y criterios en [`P1-EXTRACTION-RESULTS.md`](P1-EXTRACTION-RESULTS.md). La frontera RootRouter quedó versionada en `ContextSelectionProviderV1` y el presupuesto de familia se calcula sin enforcement.
+
 Entregables:
 
 1. `packages/harness-contracts`: `harnessContracts.ts`, `harnessActivities.ts`, tipos de tool, esquemas de eventos, `version` del protocolo.

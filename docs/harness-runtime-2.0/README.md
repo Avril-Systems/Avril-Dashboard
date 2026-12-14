@@ -79,4 +79,6 @@ Producto = "un chat con agentes"   Producto = "procesos que duran y se pueden de
 
 Las decisiones de frontera aprobadas al iniciar P0 están en [`adr/0001-p0-decisions.md`](adr/0001-p0-decisions.md): RootRouter se mantiene independiente (no se copia), la continuidad prima sobre el ahorro de tokens, el provenance es obligatorio desde el diseño y los tres flujos (telemetría, provenance, auditoría) quedan separados.
 
-El siguiente paso es aprobar **P1** (contratos y extracción de módulos puros); las recomendaciones concretas están en [`harness/runtime-p0/P1-RECOMMENDATIONS.md`](../../harness/runtime-p0/P1-RECOMMENDATIONS.md).
+**P1 ejecutado el 2026-12-14**: contratos v1, extracción de seis módulos puros, siete puertos, frontera RootRouter versionada y presupuesto de familia sin enforcement. Resultados y bloqueos en [`P1-EXTRACTION-RESULTS.md`](P1-EXTRACTION-RESULTS.md); modelo epistémico del provenance en [`adr/0002-provenance-epistemic-model.md`](adr/0002-provenance-epistemic-model.md).
+
+El siguiente paso es aprobar **P2** (adaptador `StorePort` sobre Convex y `TurnRecorder` en `shadow`), que no se adelantó en P1.

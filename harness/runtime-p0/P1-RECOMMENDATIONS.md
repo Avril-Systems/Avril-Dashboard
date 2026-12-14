@@ -1,5 +1,7 @@
 # P1 — Recomendaciones concretas (derivadas de la línea base P0)
 
+> **Estado:** recomendaciones 1–4 ejecutadas el 2026-12-14. Resultados, pruebas y bloqueos en [`docs/harness-runtime-2.0/P1-EXTRACTION-RESULTS.md`](../../docs/harness-runtime-2.0/P1-EXTRACTION-RESULTS.md). Las recomendaciones 5–12 quedan como guía para P2.
+
 **Fase P1 del plan:** extracción de módulos puros y contratos, **sin cambio de comportamiento**.
 **Regla:** si una recomendación cambia lo que el runtime hace, no es P1: es P2 o posterior.
 
