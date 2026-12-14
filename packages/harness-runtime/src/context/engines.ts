@@ -76,10 +76,15 @@ export function createSelectionContextEngine(options: { tokenBudget?: number; ma
         }
       }
 
+      // Los items recuperados ya viajan en el bloque de memoria: se excluyen
+      // del historial para no duplicar contexto.
+      const selectedSet = new Set(selectedIds);
       return {
         messages: [
           { role: 'system', content: memoryText ? `${input.system}${systemBlock(memoryText)}` : input.system },
-          ...input.history.map((row) => ({ role: row.role, content: row.content, toolCallId: row.toolCallId ?? null })),
+          ...input.history
+            .filter((row) => !selectedSet.has(row.id))
+            .map((row) => ({ role: row.role, content: row.content, toolCallId: row.toolCallId ?? null })),
           { role: 'user', content: input.userText },
         ],
         breakdown,

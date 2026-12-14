@@ -102,3 +102,21 @@ test('P6: sin provider el motor de selección degrada sin romper', async () => {
   assert.ok(events.some((event) => event.type === 'turn.completed'));
   assert.ok(!model.requests[0].messages[0].content.includes('<memoria_recuperada>'));
 });
+
+
+test('H2: el item recuperado no se duplica en historial y memoria', async () => {
+  const store = await seed();
+  const model = captureModel();
+  await drain(
+    runTurn(command(), {
+      store,
+      model,
+      tools: { async describe() { return null; }, async execute() { throw new Error('no'); } },
+      contextEngine: createSelectionContextEngine({ maxItems: 2 }),
+      contextSelection: new FakeSelectionProvider(),
+    }),
+  );
+  const messages = model.requests[0].messages;
+  const occurrences = messages.filter((message) => message.content.includes('precio vigente 35 USD')).length;
+  assert.equal(occurrences, 1, 'el item recuperado debe aparecer una sola vez');
+});

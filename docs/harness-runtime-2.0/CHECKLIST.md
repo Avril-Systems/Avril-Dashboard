@@ -156,7 +156,7 @@ anotar el bloqueo.
 
 ## H2 — Integración cognitiva
 
-- [ ] Corregir duplicación de contexto en RootRouter
+- [x] Duplicación corregida: los items recuperados se excluyen del historial
 - [ ] Recuperación selectiva con presupuesto (sin duplicar historial)
 - [ ] Cuatro grafos integrados al Context Engine
 - [ ] Metacognición conectada al ciclo de ejecución
