@@ -28,4 +28,5 @@ export {
   validateContextSelectionRequest,
   validateContextSelectionResponse,
 } from './contextSelection.ts';
+export type { ContextEngine, ContextEngineInput, ContextEngineOutput } from './contextEngine.ts';
 export * from './types.ts';

@@ -21,6 +21,8 @@ import type {
 import { PROVENANCE_VERSION } from '../../harness-contracts/src/index.ts';
 import type {
   AuditPort,
+  ContextEngine,
+  ContextSelectionProviderV1,
   ModelMessage,
   ModelPort,
   ModelToolDefinition,
@@ -86,6 +88,8 @@ export type HarnessDeps = {
   telemetry?: TelemetryPort;
   provenance?: ProvenancePort;
   audit?: AuditPort;
+  contextEngine?: ContextEngine;
+  contextSelection?: ContextSelectionProviderV1 | null;
   now?: () => string;
   /** Injectado para pruebas deterministas. */
   clock?: { nowMs: () => number };
@@ -196,11 +200,25 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     });
 
     const system = command.systemPrompt ?? 'Eres un agente de Avril Harness. Responde con precisión y no inventes resultados.';
-    const messages: ModelMessage[] = [
+    let messages: ModelMessage[] = [
       { role: 'system', content: system },
       ...history.map((row) => ({ role: row.role, content: row.content, toolCallId: row.toolCallId ?? null })),
       { role: 'user', content: command.input.text },
     ];
+
+    if (deps.contextEngine) {
+      const assembled = await deps.contextEngine.assemble(
+        {
+          system,
+          history,
+          userText: command.input.text,
+          scope,
+          provider: deps.contextSelection ?? null,
+        },
+        command.signal ?? new AbortController().signal,
+      );
+      messages = assembled.messages;
+    }
 
     // Tools: se describen una vez; el modelo ve solo las permitidas.
     const toolNames = command.tools ?? [];

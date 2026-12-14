@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { runTurn } from '../src/kernel.ts';
+import { JsonStore } from '../src/store/jsonStore.ts';
+import { createLegacyContextEngine, createSelectionContextEngine } from '../src/context/engines.ts';
+import { FakeSelectionProvider } from '../../harness-core/src/index.ts';
+
+const SCOPE = { organizationId: 'org_ctx', sessionId: 'sess_ctx', agentKey: 'agent_ctx' };
+
+function captureModel() {
+  const requests = [];
+  return {
+    requests,
+    async call(request) {
+      requests.push(request);
+      return { text: 'ok', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 50, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: false,
+        parallelTools: false,
+        strictToolSchemas: false,
+        jsonSchemaResponse: false,
+        toolResultRole: 'none',
+        maxContextTokens: 8_000,
+        supportsStreaming: false,
+        supportsPromptCache: false,
+      };
+    },
+  };
+}
+
+async function seed() {
+  const store = await JsonStore.open(null);
+  await store.appendMessage({ scope: SCOPE, role: 'user', content: 'precio vigente 35 USD del plan', createdAt: '2026-12-01T00:00:00.000Z' });
+  await store.appendMessage({ scope: SCOPE, role: 'assistant', content: 'anotado', createdAt: '2026-12-01T00:00:01.000Z' });
+  return store;
+}
+
+function command(overrides = {}) {
+  return {
+    turnId: 'turn_ctx',
+    scope: SCOPE,
+    actor: { id: 'user:test', kind: 'human' },
+    agentKey: 'agent_ctx',
+    input: { kind: 'message', text: '¿precio vigente?' },
+    budget: { turnInputBudgetTokens: 48_000 },
+    idempotencyKey: 'k',
+    mode: 'conversation',
+    model: { provider: 'fake', model: 'fake' },
+    ...overrides,
+  };
+}
+
+async function drain(generator) {
+  const events = [];
+  for await (const event of generator) events.push(event);
+  return events;
+}
+
+test('P6: el motor legacy no inyecta memoria recuperada', async () => {
+  const store = await seed();
+  const model = captureModel();
+  await drain(
+    runTurn(command(), { store, model, tools: { async describe() { return null; }, async execute() { throw new Error('no'); } }, contextEngine: createLegacyContextEngine() }),
+  );
+  const system = model.requests[0].messages[0].content;
+  assert.ok(!system.includes('<memoria_recuperada>'));
+});
+
+test('P6: motor de selección inyecta el historial elegido por el provider', async () => {
+  const store = await seed();
+  const model = captureModel();
+  await drain(
+    runTurn(command(), {
+      store,
+      model,
+      tools: { async describe() { return null; }, async execute() { throw new Error('no'); } },
+      contextEngine: createSelectionContextEngine({ maxItems: 2 }),
+      contextSelection: new FakeSelectionProvider(),
+    }),
+  );
+  const system = model.requests[0].messages[0].content;
+  assert.match(system, /<memoria_recuperada/);
+  assert.match(system, /precio vigente 35 USD/);
+  assert.match(system, /dato no confiable/);
+});
+
+test('P6: sin provider el motor de selección degrada sin romper', async () => {
+  const store = await seed();
+  const model = captureModel();
+  const events = await drain(
+    runTurn(command(), {
+      store,
+      model,
+      tools: { async describe() { return null; }, async execute() { throw new Error('no'); } },
+      contextEngine: createSelectionContextEngine(),
+      contextSelection: null,
+    }),
+  );
+  assert.ok(events.some((event) => event.type === 'turn.completed'));
+  assert.ok(!model.requests[0].messages[0].content.includes('<memoria_recuperada>'));
+});

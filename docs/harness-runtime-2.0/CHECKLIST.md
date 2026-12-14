@@ -83,10 +83,11 @@ anotar el bloqueo.
 
 ## P6 — Contexto v2
 
-- [ ] Recuperación L1 vía `ContextSelectionProvider`
+- [x] Recuperación L1 vía `ContextSelectionProvider` (bloque `<memoria_recuperada>` como dato)
 - [ ] Artefactos para resultados grandes y `read_artifact`
-- [ ] Checkpoints con reanudación
-- [ ] Tests A/B legacy vs v2
+- [ ] Reanudación desde checkpoint en el kernel
+- [x] Tests legacy vs selección y degradación sin provider (3/3)
+- [ ] Evaluación A/B con escenarios P0
 
 ## P7 — Proceso y bitemporal
 
