@@ -62,7 +62,8 @@ anotar el bloqueo.
 - [x] `ToolPort` sobre `executeAgentTool` (lecturas reales) + wiring en `src/lib/harness/agentToolPort.ts` — 4 tests
 - [x] Kernel materializa escrituras como propuestas pendientes (`proposalId`, `executed:false`) con auditoría `proposal.created`
 - [x] Confirmación/ejecución de propuestas: `claimProposal` → `ToolPort.execute(proposalId)` → `executeConfirmedAgentTool`; endpoint `POST /v1/proposals/:id/decide`; 4 tests
-- [ ] Paridad `route.ts` (flag y golden traces; validación en entorno aislado)
+- [x] Puente `/api/harness/turn` con auth de la app + adaptadores Convex/tools/modelo reales (aditivo; no sustituye a `route.ts`)
+- [ ] Flag en `route.ts` y golden traces (validación en entorno aislado)
 
 ## P3 — CLI
 
