@@ -1,6 +1,6 @@
 # Avril Harness Runtime 2.0 — SDD operativo
 
-**Estado:** P0 y P1 cerrados; P2 en curso.
+**Estado:** P0–P1 cerrados; slices de P2/P3/P5/P6 implementados y probados offline. P4/P7/P8 y la integración Convex pendientes (ver checklist).
 **Rama:** `feat/avril-harness`. **Base:** `Avril-Dashboard` @ `56687db`.
 
 ## 1. Alcance

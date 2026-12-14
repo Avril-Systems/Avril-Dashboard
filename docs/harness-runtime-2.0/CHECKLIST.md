@@ -73,6 +73,7 @@ anotar el bloqueo.
 - [ ] Cola local + scheduler `process.tick`
 - [ ] Heartbeat/lease en FileStore
 - [ ] Tests de reclamación y recuperación
+- **Estado:** no iniciado en esta sesión (pendiente).
 
 ## P5 — API
 
@@ -94,11 +95,13 @@ anotar el bloqueo.
 - [ ] `processes`, hechos con `validFrom/validTo`, obligaciones
 - [ ] `process.tick`
 - [ ] Grafos como proyección
+- **Estado:** no iniciado en esta sesión (pendiente).
 
 ## P8 — Empaquetado
 
 - [ ] Dockerfile, perfiles, docs de instalación
 - [ ] `avril doctor` de extremo a extremo
+- **Estado:** no iniciado en esta sesión (pendiente).
 
 ---
 
@@ -110,3 +113,32 @@ anotar el bloqueo.
 | B2 | Sin workspaces npm; resolución por rutas relativas | Decisión de empaquetado (P8) |
 | B3 | Adaptador Convex real y E2E requieren entorno aislado | Pendiente de validación autorizada |
 | B4 | Backfill de provenance | Diseño listo; ejecución prohibida en P1 |
+
+
+---
+
+## Cierre de sesión (2026-12-14)
+
+**Slices entregados en esta sesión**
+
+| Commit | Slice |
+|---|---|
+| `c78c695` | P2 kernel portable + JsonStore + 5 tests |
+| `9af4bbf` | P3 CLI `run/doctor` + adaptador OpenAI-compatible + 3 tests |
+| `059b8e2` | P5 API `/v1` + SSE + `avril serve` + 2 tests |
+| `0cf3189` | P6 recuperación L1 vía `ContextSelectionProvider` + 3 tests |
+
+**Validación final:** `typecheck` OK · `harness:test` 34/34 · `p0:verify` reproducible (digest `c3c24eb…`) · `build` OK.
+
+**Pendiente para cerrar el SDD** (no bloqueado por código; requiere más sesiones y validación autorizada):
+
+1. P2: adaptador Convex (`StorePort`) + paridad de golden traces con `route.ts`.
+2. P3: `avril chat` y `avril replay`; persistencia de auditoría/provenance en CLI.
+3. P4: daemon con cola durable, scheduler `process.tick`, leases y recuperación.
+4. P5: publicar OpenAPI y proxy de compatibilidad con `/api/chat/respond`.
+5. P6: artefactos + `read_artifact`, reanudación desde checkpoint, A/B con escenarios P0.
+6. P7: procesos, bitemporalidad, obligaciones y grafos.
+7. P8: empaquetado, perfiles y self-host.
+
+**Trabajo de infraestructura/inferencia** (no ejecutado por restricción): checks que
+requieren Convex, E2E de la app, llamadas facturables y despliegues.
