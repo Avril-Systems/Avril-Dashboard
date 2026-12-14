@@ -260,6 +260,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
       messages = assembled.messages;
     }
 
+    const resumedSignatures = new Set<string>();
     if (command.resume && deps.store.getLatestCheckpoint) {
       const checkpoint = await deps.store.getLatestCheckpoint(scope);
       if (checkpoint) {
@@ -267,6 +268,9 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
           `\n<checkpoint turno="${checkpoint.turnId}" secuencia="${checkpoint.sequence}" estado="${checkpoint.status}">\n` +
           `Trabajo ya completado: ${checkpoint.completedToolCallIds.join(', ') || 'ninguno'}\n` +
           `Próximos pasos: ${checkpoint.nextSteps.join('; ') || 'ninguno'}\n</checkpoint>`;
+        for (const item of checkpoint.completedToolCalls ?? []) {
+          resumedSignatures.add(`${item.tool}|${item.argsHash}`);
+        }
         messages[0] = { ...messages[0], content: `${messages[0].content}${note}` };
       }
     }
@@ -291,6 +295,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
     let stopReason: TurnStopReason = 'final';
     const toolLog: Array<{ callId: string; tool: string; ok: boolean }> = [];
     const completedToolCallIds: string[] = [];
+    const completedSignatures: Array<{ callId: string; tool: string; argsHash: string }> = [];
 
     while (step < maxSteps) {
       if (command.signal?.aborted) {
@@ -383,7 +388,19 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         const argsHash = sha256(args);
         let outcome: Awaited<ReturnType<ToolPort['execute']>>;
         const descriptor = descriptors.get(call.name);
-        if (!descriptor) {
+        const signature = `${call.name}|${argsHash}`;
+        let skipped = false;
+        if (command.resume && resumedSignatures.has(signature)) {
+          skipped = true;
+          outcome = {
+            ok: true,
+            result: { skipped: true, reason: 'already_completed' },
+            resultHash: sha256('already_completed'),
+            resultTokens: 3,
+            artifactRef: null,
+          };
+          await audit('tool.skipped', call.name, { signature }, argsHash, null);
+        } else if (!descriptor) {
           outcome = { ok: false, errorCode: 'UNKNOWN_TOOL', message: `Tool desconocida: ${call.name}`, retryable: false };
         } else if (descriptor.def.kind === 'write' && !allowWrites && !descriptor.def.direct) {
           // Paridad con el runtime actual: una escritura no se ejecuta; se
@@ -451,6 +468,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         }
         completedToolCallIds.push(callId);
         toolLog.push({ callId, tool: call.name, ok: outcome.ok });
+        if (!skipped) {
         await deps.store.recordToolCall({
           scope,
           record: {
@@ -499,6 +517,8 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
             }),
           );
         }
+        completedSignatures.push({ callId, tool: call.name, argsHash });
+        }
         messages.push({ role: 'tool', content: observationContent, toolCallId: callId });
         yield {
           type: 'tool.completed',
@@ -516,6 +536,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
           sequence: step,
           status: 'running',
           completedToolCallIds: [...completedToolCallIds],
+          completedToolCalls: [...completedSignatures],
           pending: [],
           nextSteps: [],
           lastError: null,
@@ -542,6 +563,7 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         sequence: step,
         status: stopReason === 'final' ? 'completed' : 'paused',
         completedToolCallIds: [...completedToolCallIds],
+        completedToolCalls: [...completedSignatures],
         pending: [],
         nextSteps: [],
         lastError: stopReason === 'final' ? null : { code: stopReason },

@@ -102,7 +102,7 @@ anotar el bloqueo.
 - [x] Provenance persistente: `JsonProvenanceStore` + CLI (`run`/`serve`/`daemon`)
 - [x] Artefactos: `JsonArtifactStore`, offload por umbral en el kernel, `artifactRef` + preview y tool `read_artifact`; wiring CLI
 - [x] Reanudación: `getLatestCheckpoint` (JsonStore y adaptador Convex) + nota `<checkpoint>` inyectada con `resume: true`
-- [ ] Reanudación con evitación de re-ejecución por firma (tool+argsHash)
+- [x] Reanudación sin re-ejecución por firma (tool+argsHash): checkpoint guarda firmas y el kernel marca `already_completed`
 - [x] Tests legacy vs selección y degradación sin provider (3/3)
 - [ ] Evaluación A/B con escenarios P0
 

@@ -185,6 +185,7 @@ export class JsonStore implements StorePort {
     sequence: number;
     status: string;
     completedToolCallIds: string[];
+    completedToolCalls?: Array<{ callId: string; tool: string; argsHash: string }>;
     nextSteps: string[];
     lastError?: { code: string; tool?: string; hint?: string } | null;
   } | null> {
@@ -196,6 +197,7 @@ export class JsonStore implements StorePort {
       sequence: Number(last.sequence ?? 0),
       status: String(last.status ?? ''),
       completedToolCallIds: Array.isArray(last.completedToolCallIds) ? last.completedToolCallIds : [],
+      completedToolCalls: Array.isArray(last.completedToolCalls) ? last.completedToolCalls : [],
       nextSteps: Array.isArray(last.nextSteps) ? last.nextSteps : [],
       lastError: last.lastError ?? null,
     };

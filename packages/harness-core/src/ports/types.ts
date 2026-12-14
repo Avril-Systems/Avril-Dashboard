@@ -38,6 +38,8 @@ export type CheckpointWrite = {
   sequence: number;
   status: 'running' | 'paused' | 'synthesizing' | 'completed' | 'failed';
   completedToolCallIds: string[];
+  /** Firmas (tool+argsHash) ya ejecutadas; evita repetir efectos al reanudar. */
+  completedToolCalls?: Array<{ callId: string; tool: string; argsHash: string }>;
   pending: Array<Record<string, unknown>>;
   nextSteps: string[];
   lastError?: { code: string; tool?: string; hint?: string } | null;

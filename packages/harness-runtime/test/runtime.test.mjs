@@ -7,6 +7,7 @@ import path from 'node:path';
 import { runTurn } from '../../harness-runtime/src/kernel.ts';
 import { JsonStore } from '../../harness-runtime/src/store/jsonStore.ts';
 import { JsonArtifactStore } from '../../harness-runtime/src/artifacts.ts';
+import { sha256 } from '../../harness-runtime/src/hash.ts';
 import {
   FakeModel,
   InMemoryAudit,
@@ -317,4 +318,51 @@ test('P2: idempotencia persiste entre reaperturas del store', async () => {
   assert.equal(completed(first).text, 'persistido');
   const second = await drain(runTurn(cmd, { store: await JsonStore.open(file), model: new FakeModel([]), tools: fakeTool() }));
   assert.equal(completed(second).text, 'persistido');
+});
+
+
+test('P6: al reanudar no se re-ejecuta una tool ya completada (firma tool+args)', async () => {
+  const store = await JsonStore.open(null);
+  const args = { text: 'mundo' };
+  await store.writeCheckpoint({
+    scope: SCOPE,
+    checkpoint: {
+      turnId: 'turn_prev',
+      sequence: 1,
+      status: 'paused',
+      completedToolCallIds: ['call_old'],
+      completedToolCalls: [{ callId: 'call_old', tool: 'echo', argsHash: sha256(args) }],
+      pending: [],
+      nextSteps: [],
+      lastError: null,
+      modelStateRef: null,
+    },
+  });
+  const tools = fakeTool();
+  const requests = [];
+  const model = {
+    async call(request) {
+      requests.push(request);
+      if (requests.length === 1) {
+        return {
+          text: '',
+          toolCalls: [{ id: 'call_new', name: 'echo', args }],
+          finishReason: 'tool_calls',
+          usage: { promptTokens: 80, completionTokens: 4 },
+        };
+      }
+      return { text: 'sin duplicar', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 100, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: true, parallelTools: false, strictToolSchemas: false, jsonSchemaResponse: false,
+        toolResultRole: 'tool', maxContextTokens: 8_000, supportsStreaming: false, supportsPromptCache: false,
+      };
+    },
+  };
+  const events = await drain(runTurn(command({ resume: true, tools: ['echo'] }), { store, model, tools }));
+  assert.equal(completed(events).text, 'sin duplicar');
+  assert.equal(tools.executed.length, 0, 'la tool ya completada no debe re-ejecutarse');
+  const toolMessage = requests[1].messages.find((message) => message.role === 'tool');
+  assert.match(toolMessage.content, /already_completed/);
 });

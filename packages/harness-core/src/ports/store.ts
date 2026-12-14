@@ -52,6 +52,7 @@ export interface StorePort {
     sequence: number;
     status: string;
     completedToolCallIds: string[];
+    completedToolCalls?: Array<{ callId: string; tool: string; argsHash: string }>;
     nextSteps: string[];
     lastError?: { code: string; tool?: string; hint?: string } | null;
   } | null>;
