@@ -58,6 +58,8 @@ export type TurnCommand = {
   historyLimit?: number;
   maxSteps?: number;
   maxWallMs?: number;
+  /** Reanuda desde el último checkpoint del scope (nota de continuidad). */
+  resume?: boolean;
   policy?: { allowWrites?: boolean };
   /** Snapshot de familia; si se activa enforce, el turno no arranca si excede. */
   familyBudget?: FamilyBudgetInput;
@@ -254,6 +256,17 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
         command.signal ?? new AbortController().signal,
       );
       messages = assembled.messages;
+    }
+
+    if (command.resume && deps.store.getLatestCheckpoint) {
+      const checkpoint = await deps.store.getLatestCheckpoint(scope);
+      if (checkpoint) {
+        const note =
+          `\n<checkpoint turno="${checkpoint.turnId}" secuencia="${checkpoint.sequence}" estado="${checkpoint.status}">\n` +
+          `Trabajo ya completado: ${checkpoint.completedToolCallIds.join(', ') || 'ninguno'}\n` +
+          `Próximos pasos: ${checkpoint.nextSteps.join('; ') || 'ninguno'}\n</checkpoint>`;
+        messages[0] = { ...messages[0], content: `${messages[0].content}${note}` };
+      }
     }
 
     // Tools: se describen una vez; el modelo ve solo las permitidas.

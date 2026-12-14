@@ -180,6 +180,27 @@ export class JsonStore implements StorePort {
     await this.save();
   }
 
+  async getLatestCheckpoint(scope: Scope): Promise<{
+    turnId: string;
+    sequence: number;
+    status: string;
+    completedToolCallIds: string[];
+    nextSteps: string[];
+    lastError?: { code: string; tool?: string; hint?: string } | null;
+  } | null> {
+    const list = (this.state.checkpoints[scopeKey(scope)] ?? []) as Array<Record<string, any>>;
+    const last = list.at(-1);
+    if (!last) return null;
+    return {
+      turnId: String(last.turnId ?? ''),
+      sequence: Number(last.sequence ?? 0),
+      status: String(last.status ?? ''),
+      completedToolCallIds: Array.isArray(last.completedToolCallIds) ? last.completedToolCallIds : [],
+      nextSteps: Array.isArray(last.nextSteps) ? last.nextSteps : [],
+      lastError: last.lastError ?? null,
+    };
+  }
+
   /** Solo para inspección de pruebas. */
   snapshot(): { messages: number; checkpoints: number; toolCalls: number; proposals: number } {
     return {

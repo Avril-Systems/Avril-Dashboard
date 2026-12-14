@@ -18,7 +18,7 @@ import {
   sendAgentMessage,
   sendMessage,
 } from '../convexServer.ts';
-import { createAgentCheckpoint } from '../checkpointServer.ts';
+import { createAgentCheckpoint, getLatestAgentCheckpoint } from '../checkpointServer.ts';
 import {
   recordAgentMissionUsage,
   releaseAgentMissionTurn,
@@ -35,6 +35,7 @@ export function getConvexHarnessStore() {
     recordAgentToolCall,
     recordInferenceUsage,
     createAgentCheckpoint,
+    getLatestAgentCheckpoint,
     createAgentToolProposal,
     claimAgentToolProposal,
     appendOrchestrationEvent,

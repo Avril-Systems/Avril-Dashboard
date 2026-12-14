@@ -45,4 +45,14 @@ export interface StorePort {
   /** Idempotencia de turno: resultado previo para la clave, si existe. */
   getTurnResult?(scope: Scope, idempotencyKey: string): Promise<{ result: unknown } | null>;
   saveTurnResult?(scope: Scope, idempotencyKey: string, result: unknown): Promise<void>;
+
+  /** Último checkpoint del scope, para reanudar tras una interrupción. */
+  getLatestCheckpoint?(scope: Scope): Promise<{
+    turnId: string;
+    sequence: number;
+    status: string;
+    completedToolCallIds: string[];
+    nextSteps: string[];
+    lastError?: { code: string; tool?: string; hint?: string } | null;
+  } | null>;
 }

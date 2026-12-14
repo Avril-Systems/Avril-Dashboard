@@ -219,3 +219,40 @@ test('P2: presupuesto de familia bloquea si se activa enforcement', async () => 
   assert.equal(result.stopReason, 'turn_budget');
   assert.equal(store.snapshot().messages, 0);
 });
+
+
+test('P6: resume inyecta el último checkpoint como nota de continuidad', async () => {
+  const store = await JsonStore.open(null);
+  await store.writeCheckpoint({
+    scope: SCOPE,
+    checkpoint: {
+      turnId: 'turn_prev',
+      sequence: 2,
+      status: 'paused',
+      completedToolCallIds: ['call_abc'],
+      pending: [],
+      nextSteps: ['revisar Blueprint'],
+      lastError: null,
+      modelStateRef: null,
+    },
+  });
+  const requests = [];
+  const capture = {
+    async call(request) {
+      requests.push(request);
+      return { text: 'retomado', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 60, completionTokens: 2 } };
+    },
+    capabilities() {
+      return {
+        nativeTools: false, parallelTools: false, strictToolSchemas: false, jsonSchemaResponse: false,
+        toolResultRole: 'none', maxContextTokens: 8_000, supportsStreaming: false, supportsPromptCache: false,
+      };
+    },
+  };
+  const events = await drain(runTurn(command({ resume: true }), { store, model: capture, tools: fakeTool() }));
+  assert.equal(completed(events).text, 'retomado');
+  const system = requests[0].messages[0].content;
+  assert.match(system, /<checkpoint /);
+  assert.match(system, /call_abc/);
+  assert.match(system, /revisar Blueprint/);
+});

@@ -97,7 +97,8 @@ anotar el bloqueo.
 
 - [x] Recuperación L1 vía `ContextSelectionProvider` (bloque `<memoria_recuperada>` como dato)
 - [ ] Artefactos para resultados grandes y `read_artifact`
-- [ ] Reanudación desde checkpoint en el kernel
+- [x] Reanudación: `getLatestCheckpoint` (JsonStore y adaptador Convex) + nota `<checkpoint>` inyectada con `resume: true`
+- [ ] Reanudación con evitación de re-ejecución por firma (tool+argsHash)
 - [x] Tests legacy vs selección y degradación sin provider (3/3)
 - [ ] Evaluación A/B con escenarios P0
 

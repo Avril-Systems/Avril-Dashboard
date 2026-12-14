@@ -42,6 +42,7 @@ export type ConvexStoreDeps = {
   recordAgentToolCall: Dep;
   recordInferenceUsage: Dep;
   createAgentCheckpoint: Dep;
+  getLatestAgentCheckpoint?: Dep;
   createAgentToolProposal: Dep;
   claimAgentToolProposal: Dep;
   appendOrchestrationEvent?: Dep;
@@ -172,6 +173,25 @@ export function createConvexStore(deps: ConvexStoreDeps): StorePort {
         budget: {},
       });
       return { checkpointId };
+    },
+
+    async getLatestCheckpoint(scope: Scope) {
+      if (!deps.getLatestAgentCheckpoint) return null;
+      const id = await chatId(scope);
+      const checkpoint = await deps.getLatestAgentCheckpoint({ chatId: id });
+      if (!checkpoint) return null;
+      const runtime = checkpoint.runtime ?? {};
+      const modelState = checkpoint.modelState ?? {};
+      return {
+        turnId: String(checkpoint.turnId ?? ''),
+        sequence: Number(checkpoint.sequence ?? 0),
+        status: String(checkpoint.status ?? ''),
+        completedToolCallIds: Array.isArray(runtime.completedToolCalls)
+          ? runtime.completedToolCalls.map((item: any) => String(item.toolCallId ?? item.signature ?? ''))
+          : [],
+        nextSteps: Array.isArray(modelState.nextSteps) ? modelState.nextSteps : [],
+        lastError: modelState.lastError ?? null,
+      };
     },
 
     async recordToolCall(input: { scope: Scope; record: ToolCallRecord }): Promise<void> {
