@@ -274,7 +274,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
           idempotencyKey: turnId,
           mode: 'operation',
           model: { provider: 'configured', model: resolved.modelId },
-          tools: [],
+          tools: ['echo', 'now', 'read_artifact'],
         },
         { store, model: resolved.model, tools, provenance, artifacts, metacognition, telemetry, audit, contextEngine, contextSelection },
       )) {
