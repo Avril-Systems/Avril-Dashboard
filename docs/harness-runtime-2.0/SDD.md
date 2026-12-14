@@ -106,14 +106,53 @@ Se detiene la ejecución autónoma solo si:
 - Mantener RootRouter como infraestructura independiente, integrada por interfaz versionada.
 - Conservar los tres flujos separados (telemetría, provenance, auditoría) y la distinción integridad ≠ veracidad.
 
-## 6. Criterios de aceptación
+## 6. Aceptación y hardening (H1–H3)
+
+Hallazgos verificados en código antes de corregir:
+
+| # | Hallazgo | Evidencia |
+|---|---|---|
+| H3.1 | El CLI usa `resolved.label` como id de modelo (`modelo @ baseUrl`) | `packages/harness-runtime/src/cli.ts` |
+| H2.1 | El motor de selección inyecta `<memoria_recuperada>` y además todo el historial: duplica los items seleccionados | `packages/harness-runtime/src/context/engines.ts` |
+| H2.2 | `factsAsOf` resuelve por `recordedAt` e ignora autoridad/evidencia | `packages/harness-runtime/src/process.ts` |
+| H2.3 | El kernel no consume lecciones de metacognición | `packages/harness-runtime/src/kernel.ts` |
+| H1.1 | El kernel no reserva/liquida presupuesto en el store (solo `TurnBudget` local) | `packages/harness-runtime/src/kernel.ts` |
+| H1.2 | La API valida token pero no vincula token→organización | `packages/harness-runtime/src/server.ts` |
+| H2.4 | Auditoría/telemetría del CLI siguen en memoria | `packages/harness-runtime/src/cli.ts` |
+
+### H1 — Seguridad y ejecución
+
+- Idempotencia atómica, concurrencia y recuperación ante interrupciones.
+- Aislamiento multiusuario y autorización de la API (token→organización).
+- Enforcement de presupuesto individual y de familia en el kernel.
+- Contabilidad real de inferencia (tokens/caché/costo por modelo).
+- Paridad con el runtime anterior (mecanismo `avril parity` + trazas reales).
+
+### H2 — Integración cognitiva
+
+- Corregir duplicación de contexto en RootRouter (historial vs memoria inyectada).
+- Recuperación selectiva de memoria histórica con presupuesto.
+- Integrar los cuatro grafos al Context Engine (dominio, conocimiento, topología, interacción).
+- Conectar metacognición longitudinal al ciclo de ejecución (lecciones como dato).
+- Integrar provenance, auditoría y telemetría persistentes.
+- Bitemporalidad con autoridad, vigencia y evidencia en la resolución.
+
+### H3 — Consolidación funcional
+
+- Corregir el identificador del modelo en CLI.
+- Un mismo runtime para CLI, API, daemon y Dashboard (kernel + adaptadores compartidos).
+- Preparar validación de Convex, Docker y continuidad longitudinal.
+
+Cada bloque se acepta con V0–V4; las validaciones que requieren infraestructura se registran y no bloquean los slices offline.
+
+## 7. Criterios de aceptación
 
 - Paridad de comportamiento con el camino actual (golden traces P0).
 - Compatibilidad: `typecheck`, `build`, suite existente sin cambios de comportamiento.
 - Tests offline por slice; sin llamadas externas.
 - Checks focalizados al tocar permisos, aislamiento, presupuestos, aprobaciones, persistencia o idempotencia.
 
-## 7. Referencias
+## 8. Referencias
 
 - [Arquitectura objetivo](03-arquitectura-objetivo.md)
 - [Plan incremental](05-plan-incremental.md)

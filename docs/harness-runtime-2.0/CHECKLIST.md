@@ -145,6 +145,30 @@ anotar el bloqueo.
 
 ---
 
+## H1 — Seguridad y ejecución
+
+- [ ] Idempotencia atómica y concurrencia (store local + Convex)
+- [ ] Recuperación ante interrupciones (idempotencia + checkpoint)
+- [ ] Autorización de API por organización (token→org)
+- [ ] Enforcement de presupuesto del turno y de familia en el kernel
+- [ ] Contabilidad real de inferencia (tokens, caché, costo)
+- [ ] Paridad con `route.ts` (mecanismo listo; validación real pendiente)
+
+## H2 — Integración cognitiva
+
+- [ ] Corregir duplicación de contexto en RootRouter
+- [ ] Recuperación selectiva con presupuesto (sin duplicar historial)
+- [ ] Cuatro grafos integrados al Context Engine
+- [ ] Metacognición conectada al ciclo de ejecución
+- [ ] Provenance, auditoría y telemetría persistentes en CLI
+- [ ] Bitemporalidad con autoridad/evidencia en la resolución
+
+## H3 — Consolidación funcional
+
+- [ ] Identificador de modelo correcto en CLI
+- [ ] Mismo runtime en CLI/API/daemon/Dashboard (kernel compartido)
+- [ ] Validación de Convex/Docker/continuidad preparada y registrada
+
 ## Validación V4 — cierre offline (2026-12-14)
 
 | Check | Resultado |
