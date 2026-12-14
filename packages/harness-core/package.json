@@ -1,0 +1,12 @@
+{
+  "name": "@avril/harness-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Núcleo puro de Avril Harness: presupuesto, contexto, cierre de turno y puertos.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "sideEffects": false
+}

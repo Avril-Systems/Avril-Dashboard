@@ -7,6 +7,8 @@
     "p0:baseline": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ./harness/runtime-p0/cli.mjs run",
     "p0:verify": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ./harness/runtime-p0/cli.mjs verify",
     "p0:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test ./harness/runtime-p0/test/p0.test.mjs",
+    "p1:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test ./harness/runtime-p0/test/p1-contracts.test.mjs",
+    "harness:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test ./harness/runtime-p0/test/p0.test.mjs ./harness/runtime-p0/test/p1-contracts.test.mjs",
     "dev:grant": "node script/dev-grant-membership.mjs",
     "siwe:check": "node script/auth-siwe-check.mjs",
     "org:check": "node script/org-isolation-check.mjs",

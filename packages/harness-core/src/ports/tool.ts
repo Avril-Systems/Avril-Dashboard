@@ -1,0 +1,38 @@
+/**
+ * ToolPort — ejecución de capacidades.
+ *
+ * El kernel valida y autoriza antes de llamar; el adaptador solo ejecuta.
+ * `read` puede ir en paralelo; `write` nunca.
+ */
+import type { Actor, Scope } from '../../../harness-contracts/src/index.ts';
+import type { AgentToolDef } from '../../../harness-contracts/src/tool.ts';
+
+export type ToolDescriptor = {
+  def: AgentToolDef;
+  /** Si la tool tiene costo externo, el adaptador lo declara. */
+  metered: boolean;
+  requiresApproval: boolean;
+};
+
+export type ValidatedToolCall = {
+  callId: string;
+  tool: string;
+  args: Record<string, unknown>;
+  argsHash: string;
+};
+
+export type ExecContext = {
+  scope: Scope;
+  actor: Actor;
+  turnId: string;
+  signal: AbortSignal;
+};
+
+export type ToolOutcome =
+  | { ok: true; result: unknown; resultHash: string; resultTokens: number; artifactRef?: string | null }
+  | { ok: false; errorCode: string; message: string; retryable: boolean };
+
+export interface ToolPort {
+  describe(tool: string, scope: Scope): Promise<ToolDescriptor | null>;
+  execute(call: ValidatedToolCall, context: ExecContext): Promise<ToolOutcome>;
+}

@@ -7,6 +7,8 @@
  * nunca se reparte "a ojo" entre componentes.
  */
 
+import { componentShares, sumComponents } from '../../../packages/harness-contracts/src/index.ts';
+
 export const COMPONENTS = [
   'systemStatic',
   'toolSet',
@@ -45,18 +47,11 @@ export function normalizeBreakdown(input = {}) {
 }
 
 export function sumBreakdown(breakdown) {
-  return COMPONENTS.reduce((total, component) => total + (breakdown[component] ?? 0), 0);
+  return sumComponents(normalizeBreakdown(breakdown));
 }
 
 export function breakdownShares(breakdown) {
-  const total = sumBreakdown(breakdown);
-  if (total === 0) return Object.fromEntries(COMPONENTS.map((c) => [c, 0]));
-  return Object.fromEntries(
-    COMPONENTS.map((component) => [
-      component,
-      Number(((breakdown[component] ?? 0) / total).toFixed(4)),
-    ]),
-  );
+  return componentShares(normalizeBreakdown(breakdown));
 }
 
 /**

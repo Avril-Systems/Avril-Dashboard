@@ -1,0 +1,12 @@
+{
+  "name": "@avril/harness-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Contratos de Avril Harness: traza, provenance, auditoría, contexto, tools y frontera de RootRouter.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "sideEffects": false
+}

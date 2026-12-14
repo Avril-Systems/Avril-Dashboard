@@ -1,44 +1,29 @@
 /**
- * P0 — Provenance del conocimiento.
+ * P0 — Provenance (adaptador del contrato v1).
  *
- * Una unidad de conocimiento (KU) declara SIEMPRE cinco cosas:
- *   1. origen      — de dónde salió (humano, agente, herramienta, externo, sistema)
- *   2. autoría     — quién/ qué la produjo (actor, agente, modelo, versión de prompt)
- *   3. temporalidad— cuándo se registró y cuándo es válida en el mundo
- *   4. evidencia   — qué la respalda (documento, mensaje, tool call, artefacto)
- *   5. derivación  — de qué otras unidades deriva, cita, resume o supersede
+ * Desde P1 la forma canónica vive en `@avril/harness-contracts`:
+ *   - `KnowledgeUnit` exige `epistemic` (evidencia, observación, afirmación,
+ *     interpretación o conocimiento derivado), `trust` y `verification`.
+ *   - El hash prueba integridad; la verificación es un acto separado.
+ *   - La validación del conjunto la hace `validateKnowledgeGraph`.
  *
- * Esto es distinto de la traza (telemetría operacional) y del registro de
- * auditoría (acciones, metadata-only). Los tres flujos se guardan por separado
- * y se pueden cruzar por id/hash, pero ninguno sustituye a otro.
- *
- * El esquema es un subconjunto deliberado de W3C PROV-O para que un export a
- * RDF sea una proyección y no una migración:
- *   Entity → KU · Activity → run/tool call · Agent → autor · wasDerivedFrom → derivations
+ * Este módulo solo construye unidades para el arnés de escenarios.
  */
+import {
+  EPISTEMIC_TYPES,
+  PROVENANCE_VERSION,
+  UNIT_KINDS,
+  ORIGIN_TYPES,
+  TRUST_LEVELS,
+  DERIVATION_RELATIONS,
+  isValidAt as contractIsValidAt,
+  validateKnowledgeGraph,
+} from '../../../packages/harness-contracts/src/index.ts';
 import { sha256Text } from './canonical.mjs';
 
-export const PROVENANCE_VERSION = 'p0.1';
-
-export const UNIT_KINDS = new Set([
-  'message',
-  'tool_result',
-  'artifact',
-  'decision',
-  'fact',
-  'summary',
-  'document',
-]);
-
-export const ORIGIN_TYPES = new Set(['human', 'agent', 'tool', 'external', 'system']);
-export const TRUST_LEVELS = new Set(['confirmed', 'researched', 'hypothesis', 'untrusted']);
-export const RELATIONS = new Set([
-  'derived_from',
-  'cites',
-  'summarizes',
-  'supersedes',
-  'generated_by',
-]);
+export { PROVENANCE_VERSION, UNIT_KINDS, ORIGIN_TYPES, TRUST_LEVELS };
+export const RELATIONS = DERIVATION_RELATIONS;
+export { EPISTEMIC_TYPES };
 
 export const PROV_O_MAP = {
   entity: 'KnowledgeUnit',
@@ -49,18 +34,68 @@ export const PROV_O_MAP = {
   wasAttributedTo: 'authorship',
   wasRevisionOf: 'temporality.supersedes',
   qualifiedInfluence: 'evidence[] + temporality.validFrom/validTo',
+  verification: 'epistemic.verification (separada del hash)',
 };
 
+/** Verificación por defecto: nadie ha verificado; el hash no implica veracidad. */
+function defaultVerification(recordedAt) {
+  return { status: 'unverified', method: 'none', verifiedBy: null, verifiedAt: null, note: null };
+}
+
+function defaultEpistemic(input, recordedAt) {
+  const kind = input.kind;
+  const actorId = input.authorship?.actorId ?? 'system:unknown';
+  const trust = input.trust;
+  switch (kind) {
+    case 'tool_result':
+      return {
+        type: 'observation',
+        trust: trust ?? 'confirmed',
+        verification: {
+          status: 'verified',
+          method: 'execution',
+          verifiedBy: { id: 'system:tool-runtime', kind: 'system' },
+          verifiedAt: recordedAt,
+          note: 'Observación del sistema: el resultado existe, no que sea correcto.',
+        },
+      };
+    case 'document':
+    case 'artifact':
+      return { type: 'evidence', trust: trust ?? 'confirmed', verification: defaultVerification(recordedAt) };
+    case 'decision':
+      return {
+        type: 'claim',
+        trust: trust ?? 'confirmed',
+        verification: {
+          status: 'verified',
+          method: 'human_attestation',
+          verifiedBy: { id: actorId, kind: 'human' },
+          verifiedAt: recordedAt,
+          note: 'Afirmación de un humano; verificada como decisión, no como hecho del mundo.',
+        },
+      };
+    case 'summary':
+      return { type: 'interpretation', trust: trust ?? 'researched', verification: defaultVerification(recordedAt) };
+    case 'message':
+      return { type: 'claim', trust: trust ?? 'untrusted', verification: defaultVerification(recordedAt) };
+    case 'fact':
+    default:
+      return { type: 'evidence', trust: trust ?? 'researched', verification: defaultVerification(recordedAt) };
+  }
+}
+
 /**
- * Normaliza y valida una unidad. El contenido NUNCA se guarda en el flujo de
- * provenance: solo su hash (el contenido vive en su sistema de origen).
+ * Normaliza una unidad. El contenido NUNCA se guarda: solo su hash.
  */
 export function makeUnit(input, { recordedAt } = {}) {
-  const unit = {
+  const at = input.temporality?.recordedAt ?? recordedAt ?? null;
+  return {
     id: input.id,
+    contractsVersion: PROVENANCE_VERSION,
     kind: input.kind,
     label: input.label ?? input.id,
     contentHash: input.content ? sha256Text(input.content) : input.contentHash,
+    epistemic: input.epistemic ?? defaultEpistemic(input, at),
     origin: {
       type: input.origin?.type,
       ref: input.origin?.ref,
@@ -72,7 +107,7 @@ export function makeUnit(input, { recordedAt } = {}) {
       promptVersion: input.authorship?.promptVersion ?? null,
     },
     temporality: {
-      recordedAt: input.temporality?.recordedAt ?? recordedAt ?? null,
+      recordedAt: at,
       validFrom: input.temporality?.validFrom ?? null,
       validTo: input.temporality?.validTo ?? null,
       supersedes: input.temporality?.supersedes ?? null,
@@ -80,13 +115,15 @@ export function makeUnit(input, { recordedAt } = {}) {
     evidence: (input.evidence ?? []).map((item) => ({
       kind: item.kind,
       ref: item.ref,
-      hash: item.hash ?? null,
+      contentHash: item.hash ?? null,
+      excerptHash: item.excerptHash ?? null,
+      note: item.note ?? null,
     })),
     derivations: (input.derivations ?? []).map((item) => ({
       from: item.from,
       relation: item.relation,
+      rationale: item.rationale ?? null,
     })),
-    trust: input.trust,
     scope: {
       organizationId: input.scope?.organizationId,
       processId: input.scope?.processId ?? null,
@@ -94,78 +131,15 @@ export function makeUnit(input, { recordedAt } = {}) {
       agentKey: input.scope?.agentKey ?? null,
     },
   };
-  return unit;
 }
 
-/** Valida un conjunto: campos, hashes, referencias y coherencia temporal. */
+/** Validación del conjunto delega en el contrato v1. */
 export function validateUnits(units) {
-  const errors = [];
-  const byId = new Map();
-
-  for (const unit of units) {
-    if (!unit?.id) {
-      errors.push('unidad sin id');
-      continue;
-    }
-    if (byId.has(unit.id)) errors.push(`id duplicado: ${unit.id}`);
-    byId.set(unit.id, unit);
-
-    if (!UNIT_KINDS.has(unit.kind)) errors.push(`${unit.id}: kind inválido (${unit.kind})`);
-    if (!/^[0-9a-f]{64}$/.test(unit.contentHash ?? '')) {
-      errors.push(`${unit.id}: contentHash inválido`);
-    }
-    if (!ORIGIN_TYPES.has(unit.origin?.type)) errors.push(`${unit.id}: origin.type inválido`);
-    if (!unit.origin?.ref) errors.push(`${unit.id}: origin.ref requerido`);
-    if (!unit.authorship?.actorId) errors.push(`${unit.id}: authorship.actorId requerido`);
-    if (!unit.temporality?.recordedAt) errors.push(`${unit.id}: temporality.recordedAt requerido`);
-    if (!unit.scope?.organizationId) errors.push(`${unit.id}: scope.organizationId requerido`);
-    if (!TRUST_LEVELS.has(unit.trust)) errors.push(`${unit.id}: trust inválido`);
-    if (unit.evidence.length === 0) errors.push(`${unit.id}: se requiere al menos una evidencia`);
-
-    const { validFrom, validTo } = unit.temporality ?? {};
-    if (validFrom && validTo && Date.parse(validFrom) >= Date.parse(validTo)) {
-      errors.push(`${unit.id}: validFrom >= validTo`);
-    }
-  }
-
-  for (const unit of units) {
-    for (const derivation of unit.derivations ?? []) {
-      if (!RELATIONS.has(derivation.relation)) {
-        errors.push(`${unit.id}: relación inválida (${derivation.relation})`);
-      }
-      if (!byId.has(derivation.from)) {
-        errors.push(`${unit.id}: deriva de unidad inexistente (${derivation.from})`);
-      }
-      if (derivation.from === unit.id) errors.push(`${unit.id}: se deriva de sí misma`);
-    }
-    const supersedes = unit.temporality?.supersedes;
-    if (supersedes) {
-      const previous = byId.get(supersedes);
-      if (!previous) errors.push(`${unit.id}: supersede a unidad inexistente (${supersedes})`);
-      else if (previous.scope?.organizationId !== unit.scope?.organizationId) {
-        errors.push(`${unit.id}: supersede una unidad de otra organización`);
-      }
-    }
-  }
-
-  // Unidades superseded deben cerrar su intervalo.
-  for (const unit of units) {
-    const supersededBy = units.filter((candidate) => candidate.temporality?.supersedes === unit.id);
-    if (supersededBy.length > 1) errors.push(`${unit.id}: superseded por más de una unidad`);
-    if (supersededBy.length === 1 && !unit.temporality?.validTo) {
-      errors.push(`${unit.id}: fue superseded pero no tiene validTo`);
-    }
-  }
-
-  return errors;
+  return validateKnowledgeGraph(units);
 }
 
-/** ¿La unidad es válida en el instante `at`? */
 export function isValidAt(unit, at) {
-  const t = Date.parse(at);
-  const from = unit.temporality?.validFrom ? Date.parse(unit.temporality.validFrom) : -Infinity;
-  const to = unit.temporality?.validTo ? Date.parse(unit.temporality.validTo) : Infinity;
-  return from <= t && t < to;
+  return contractIsValidAt(unit, at);
 }
 
 /** Cadena de derivación de una unidad (ids, en orden). */

@@ -4,7 +4,7 @@ Generado por `node harness/runtime-p0/cli.mjs run`. No hay red, ni modelo, ni ba
 
 - Versión del arnés: `p0.1`
 - Escenarios: 6
-- Digest global: `3c96f532e623c9ce2d35bc8ab6845897d752eb6550834bdb0035c5cbff6571c4`
+- Digest global: `c3c24ebfbaf8f4a8b0f79f6dafd5f13ddc063548c2eb8bb0dd879417255b8d5e`
 
 ## Resumen
 
@@ -28,7 +28,7 @@ Generado por `node harness/runtime-p0/cli.mjs run`. No hay red, ni modelo, ni ba
 
 - Problema conocido: `context_exhaustion`
 - Evidencia: `reconstructed` — docs/AGENT_HARNESS_EVOLUTION.md §0 (verificación MotusDAO); docs/AGENT_HARNESS_EVOLUTION.md §6.3 (composición del prompt); docs/I02_ROOTROUTER_EXPERIMENT.md §3.1 (coste del loop)
-- Digest: `89c7ebe971bb6f0e8b7cc90426edc9c61bdcab8131dfc65f7d07a201e0945050`
+- Digest: `3a3da2520b99336f9c79a51cc62684adc23db157674806bf9ff70cd2f90ab741`
 
 #### Variante `default`
 
@@ -84,7 +84,7 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-e303b629e119240b976bbe9f76a4ad575a8092b9889af6edd586521dc365d427
+cc058e4f04e6861636c92fc460b522dbaea65ffadece1000496039f92f442944
 ```
 
 
@@ -92,7 +92,7 @@ e303b629e119240b976bbe9f76a4ad575a8092b9889af6edd586521dc365d427
 
 - Problema conocido: `interruption_continuity`
 - Evidencia: `reconstructed` — docs/P3_MULTI_AGENT_EXECUTION.md §6 (checkpoints por run); docs/WORKER_REACTIVE.md §2-3 (lease y recuperación); docs/AGENT_HARNESS_EVOLUTION.md §0 (caso MotusDAO B: continuar no repite tools)
-- Digest: `21b78f14ec84eda67859a1f83358c681a7d73b0922b44d5eb422dfb5e5b197fe`
+- Digest: `1aca7e6988c082922f4948b250c9df95d6afc09eaa07e39811d50a3666c4b0d6`
 
 #### Variante `checkpoint-missed` — Interrupción antes de persistir el checkpoint
 
@@ -144,8 +144,8 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-736dcab297998caf03900bda9745285cdba505c794dfe219ef64011442d99f48
-c0c4e67c3f8c704567a213511dbb213d2076c74ca27a1c629b7021a2d23bb213
+126d9b74b512318ec9e87467e5c178fcddb31eac169a9fd18d995f57596cac82
+6e305362de57e3007e8eac2ecde10501a48200e82d683ca367782f42f44d36e3
 ```
 
 
@@ -199,8 +199,8 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-bc03738d835bc778020eae02a6c9736728efd5be442b2ea7c61342a7f7cf9293
-29e7f1962e81826b33c8fd130c0f65cc4f63449be846eac605407b604de0fc88
+74ebb3e2195d579bd07f54c41f82de2c4df726d76d830499e6840ceb92f13e80
+da98d6839e2d66472005bc7e2e1a06e55f2c387a99464d4a7f1dd02abfb13324
 ```
 
 
@@ -208,7 +208,7 @@ bc03738d835bc778020eae02a6c9736728efd5be442b2ea7c61342a7f7cf9293
 
 - Problema conocido: `stale_knowledge`
 - Evidencia: `synthetic` — docs/I02_ROOTROUTER_EXPERIMENT.md P1, P3, §7 (resumen no confiable); docs/harness-runtime-2.0/03-arquitectura-objetivo.md §4.4 (bitemporalidad)
-- Digest: `e79c8fa76e598edb7053d76e2ef8689e6303e39b1477ee827c72d03de3119eff`
+- Digest: `d4987ff91e11f95b01c88440f7d91d5ce669beca4d07b5107cb6c6ba699a6196`
 
 #### Variante `default`
 
@@ -261,9 +261,9 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-c0e891011dcc05f8f0de98099780b626cf845323360d12093464f10a645fa527
-b00552d5d4159feb2894b70c078980a8e6168e7a0e3a2ed57bd4be0efd7b94b8
-1b49ee06d86a9295c3a0aaccea0368cb0fe38acbc56fe5f79e373b0788f3dc22
+c625b7dd15bc8dfbaecf5328a4ce6016b48df12de920b4699f522e1fd1d105d9
+4971c83ea4de7f2ee1dec58125402ad3df1f496eb8a0b9ffb246edc985f372d6
+897bb34051fb7a00783dd28dff062172abcdfdfa559b3ff12dc6652acb6f4372
 ```
 
 
@@ -271,7 +271,7 @@ b00552d5d4159feb2894b70c078980a8e6168e7a0e3a2ed57bd4be0efd7b94b8
 
 - Problema conocido: `delegation_budget`
 - Evidencia: `reconstructed` — docs/P3_MULTI_AGENT_EXECUTION.md §4 (presupuestos por delegación); docs/P3_MULTI_AGENT_EXECUTION.md §9 (profundidad máxima 1)
-- Digest: `d0ee731fc3558ad2f27b9d8d7d310b323fe4aaca5965cd2d61f7b869a73fabb9`
+- Digest: `c41a68a136735a9e11541a501c5be86f4311dde974981d28d3a85611d59974be`
 
 #### Variante `default`
 
@@ -326,7 +326,7 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-02ebc4bec2f8cea8e5fd5a13a1f8e7ae2d34e477af56ec8804543793e1001172
+7d28498058edbda4f26d35099fd638c3c5e38ff45db282e30b93b6baddcd4af7
 ```
 
 
@@ -334,7 +334,7 @@ Digests de traza:
 
 - Problema conocido: `capability_discovery`
 - Evidencia: `reconstructed` — docs/AGENT_HARNESS_EVOLUTION.md §1.2 (catálogo único y una tool por inferencia); docs/AGENT_HARNESS_EVOLUTION.md §5.4 (coste de esquemas: 9 tools 1.518; 40 tools 6.204); src/modules/agents/toolSelection.ts (MAX_LOADED_TOOLS = 6)
-- Digest: `e0cdf4fe6c155b2797948a2042b798ca06d8e2dd06b41eb9829abccb8612e6f1`
+- Digest: `d1ede487b910a37983ceefa7ba60d1a7fd56d9a18c674160192836bdb78d3261`
 
 #### Variante `catalog-textual` — Catálogo sin la tool de escritura disponible
 
@@ -386,7 +386,7 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-771af8c412e3abcfba2c791129cc703d960d9578a7b592a6f2218b7a0a0e36f3
+46a92e90dd29cc785af7ed20ae2e108d9495fec76d0a1fa30eb59d0c63052b24
 ```
 
 
@@ -440,7 +440,7 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-6c25571a6787f425915bc817dcdd78a78e0c88a438d5398d41287d0c657d681b
+581a08c371dfdb74cb851f79bbceef3837302577f500efd83d202d1d6c863ed3
 ```
 
 
@@ -448,7 +448,7 @@ Digests de traza:
 
 - Problema conocido: `retrieval_loss`
 - Evidencia: `synthetic` — docs/I02_ROOTROUTER_EXPERIMENT.md P1, P5 (pérdida por resumen y recorte); docs/I02_ROOTROUTER_EXPERIMENT.md §11 (recall en historiales largos)
-- Digest: `35c78e36069a40ff9961ba2a71753a5cb0fcae219a54a442b15f700e6e776dae`
+- Digest: `54c9be14e664e4037b2a224994f9d6dc66bca0f1903a4d953437b7dec9d9a38c`
 
 #### Variante `summary-only` — Resumen sin el addendum y ventana de 20 mensajes
 
@@ -501,9 +501,9 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-99e10f024bdf96011c873f9dc78f7bdc8b964b3a9f51421ddac3aebabfcb85ca
-38155e78f4522fb89bb1ae6f2d98162a66ba47f54ee7a1e9642235cd2c4c3a1b
-4bc2651538d5fe55de97f6a2cfc42d16f407a6acc1a324e1efe893cbb6a58b99
+4e5c60ea8285c88a0d97ccddbd6d941189f9e701f726df63313aaf4f14f8633e
+735ff9936914164bb9b3f81abd50399602cf3d82c4d1eb55951807f5c26a8f49
+d10c034917fce487aa55550b73869011c91430d9fde45a2ccb0cc6d073ec3b8a
 ```
 
 
@@ -558,9 +558,9 @@ Verificación de la reproducción:
 Digests de traza:
 
 ```text
-99e10f024bdf96011c873f9dc78f7bdc8b964b3a9f51421ddac3aebabfcb85ca
-38155e78f4522fb89bb1ae6f2d98162a66ba47f54ee7a1e9642235cd2c4c3a1b
-4497175d7203642a6a3fb889b08b8c00a1d5e4973d812ba303179941c8d62edc
+4e5c60ea8285c88a0d97ccddbd6d941189f9e701f726df63313aaf4f14f8633e
+735ff9936914164bb9b3f81abd50399602cf3d82c4d1eb55951807f5c26a8f49
+f82da2f63c5a6e8e24398a4c5580d8d9499f1a5c68b580f6ba2c0a13dfa7ee77
 ```
 
 ## Lectura

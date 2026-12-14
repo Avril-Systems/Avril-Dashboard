@@ -67,26 +67,16 @@ export type AgentToolName =
   | 'data_measure_objective'
   | 'load_tools';
 
-export type AgentToolKind = 'read' | 'write';
+import type {
+  AgentToolArg,
+  AgentToolDef as GenericAgentToolDef,
+  AgentToolKind,
+} from '../../../packages/harness-contracts/src/tool.ts';
 
-export type AgentToolArg = {
-  name: string;
-  type: 'string' | 'number' | 'object' | 'array' | 'boolean';
-  required?: boolean;
-  itemType?: 'string' | 'object';
-  description: string;
-};
+export type { AgentToolArg, AgentToolKind };
 
-export type AgentToolDef = {
-  name: AgentToolName;
-  kind: AgentToolKind;
-  /** Escrituras de intención: se aplican en el turno (no requieren confirmación). */
-  direct?: boolean;
-  description: string;
-  args: AgentToolArg[];
-  /** Condiciones que el prompt exige antes de usar la tool (el ejecutor las revalida). */
-  preconditions?: string[];
-};
+/** El catálogo fija el nombre; la forma vive en los contratos. */
+export type AgentToolDef = GenericAgentToolDef<AgentToolName>;
 
 export const AGENT_TOOLS: AgentToolDef[] = [
   {

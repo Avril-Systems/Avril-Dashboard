@@ -1,6 +1,6 @@
 {
   "version": "p0.1",
-  "digest": "3c96f532e623c9ce2d35bc8ab6845897d752eb6550834bdb0035c5cbff6571c4",
+  "digest": "c3c24ebfbaf8f4a8b0f79f6dafd5f13ddc063548c2eb8bb0dd879417255b8d5e",
   "scenarios": [
     {
       "scenarioId": "s1-context-exhaustion",
@@ -14,7 +14,7 @@
           "docs/I02_ROOTROUTER_EXPERIMENT.md §3.1 (coste del loop)"
         ]
       },
-      "digest": "89c7ebe971bb6f0e8b7cc90426edc9c61bdcab8131dfc65f7d07a201e0945050",
+      "digest": "3a3da2520b99336f9c79a51cc62684adc23db157674806bf9ff70cd2f90ab741",
       "runs": [
         {
           "variantId": "default",
@@ -23,7 +23,7 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "e303b629e119240b976bbe9f76a4ad575a8092b9889af6edd586521dc365d427"
+              "cc058e4f04e6861636c92fc460b522dbaea65ffadece1000496039f92f442944"
             ],
             "auditRoots": [
               "191687a91ad8fc4706ec7b7c46e52f2b40dcc58824111b8a7df83be26ccc85d3"
@@ -204,7 +204,7 @@
           "docs/AGENT_HARNESS_EVOLUTION.md §0 (caso MotusDAO B: continuar no repite tools)"
         ]
       },
-      "digest": "21b78f14ec84eda67859a1f83358c681a7d73b0922b44d5eb422dfb5e5b197fe",
+      "digest": "1aca7e6988c082922f4948b250c9df95d6afc09eaa07e39811d50a3666c4b0d6",
       "runs": [
         {
           "variantId": "checkpoint-missed",
@@ -213,8 +213,8 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "736dcab297998caf03900bda9745285cdba505c794dfe219ef64011442d99f48",
-              "c0c4e67c3f8c704567a213511dbb213d2076c74ca27a1c629b7021a2d23bb213"
+              "126d9b74b512318ec9e87467e5c178fcddb31eac169a9fd18d995f57596cac82",
+              "6e305362de57e3007e8eac2ecde10501a48200e82d683ca367782f42f44d36e3"
             ],
             "auditRoots": [
               "0f6c2beba3aefedbafd75433e79d3fdbd2e8c801a5bfb49f3d18a2f90f44b9b7",
@@ -356,8 +356,8 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "bc03738d835bc778020eae02a6c9736728efd5be442b2ea7c61342a7f7cf9293",
-              "29e7f1962e81826b33c8fd130c0f65cc4f63449be846eac605407b604de0fc88"
+              "74ebb3e2195d579bd07f54c41f82de2c4df726d76d830499e6840ceb92f13e80",
+              "da98d6839e2d66472005bc7e2e1a06e55f2c387a99464d4a7f1dd02abfb13324"
             ],
             "auditRoots": [
               "901bf28647dfa517e4b246ac6796b412bb33fb56b3e16cfad321ab27321e580f",
@@ -505,7 +505,7 @@
           "docs/harness-runtime-2.0/03-arquitectura-objetivo.md §4.4 (bitemporalidad)"
         ]
       },
-      "digest": "e79c8fa76e598edb7053d76e2ef8689e6303e39b1477ee827c72d03de3119eff",
+      "digest": "d4987ff91e11f95b01c88440f7d91d5ce669beca4d07b5107cb6c6ba699a6196",
       "runs": [
         {
           "variantId": "default",
@@ -514,9 +514,9 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "c0e891011dcc05f8f0de98099780b626cf845323360d12093464f10a645fa527",
-              "b00552d5d4159feb2894b70c078980a8e6168e7a0e3a2ed57bd4be0efd7b94b8",
-              "1b49ee06d86a9295c3a0aaccea0368cb0fe38acbc56fe5f79e373b0788f3dc22"
+              "c625b7dd15bc8dfbaecf5328a4ce6016b48df12de920b4699f522e1fd1d105d9",
+              "4971c83ea4de7f2ee1dec58125402ad3df1f496eb8a0b9ffb246edc985f372d6",
+              "897bb34051fb7a00783dd28dff062172abcdfdfa559b3ff12dc6652acb6f4372"
             ],
             "auditRoots": [
               "b637471b61691c89f0cff9c2f7da1b8fbac17ebf34744dbb6c7cf8c103ee7df4",
@@ -677,7 +677,7 @@
           "docs/P3_MULTI_AGENT_EXECUTION.md §9 (profundidad máxima 1)"
         ]
       },
-      "digest": "d0ee731fc3558ad2f27b9d8d7d310b323fe4aaca5965cd2d61f7b869a73fabb9",
+      "digest": "c41a68a136735a9e11541a501c5be86f4311dde974981d28d3a85611d59974be",
       "runs": [
         {
           "variantId": "default",
@@ -686,7 +686,7 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "02ebc4bec2f8cea8e5fd5a13a1f8e7ae2d34e477af56ec8804543793e1001172"
+              "7d28498058edbda4f26d35099fd638c3c5e38ff45db282e30b93b6baddcd4af7"
             ],
             "auditRoots": [
               "67d3682d6bc9d978291813532e10d5afca61e3df1556d73fa77f2735deb1188e"
@@ -855,7 +855,7 @@
           "src/modules/agents/toolSelection.ts (MAX_LOADED_TOOLS = 6)"
         ]
       },
-      "digest": "e0cdf4fe6c155b2797948a2042b798ca06d8e2dd06b41eb9829abccb8612e6f1",
+      "digest": "d1ede487b910a37983ceefa7ba60d1a7fd56d9a18c674160192836bdb78d3261",
       "runs": [
         {
           "variantId": "catalog-textual",
@@ -864,7 +864,7 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "771af8c412e3abcfba2c791129cc703d960d9578a7b592a6f2218b7a0a0e36f3"
+              "46a92e90dd29cc785af7ed20ae2e108d9495fec76d0a1fa30eb59d0c63052b24"
             ],
             "auditRoots": [
               "d37208a937511ed890ee2305d862983e1dfc57eb30b13cd0b0afba674a30137a"
@@ -1005,7 +1005,7 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "6c25571a6787f425915bc817dcdd78a78e0c88a438d5398d41287d0c657d681b"
+              "581a08c371dfdb74cb851f79bbceef3837302577f500efd83d202d1d6c863ed3"
             ],
             "auditRoots": [
               "a738670f2be534b1be7a72839395d60cbf5d60f2c2bdb351919aeccd9c6bdfcc"
@@ -1152,7 +1152,7 @@
           "docs/I02_ROOTROUTER_EXPERIMENT.md §11 (recall en historiales largos)"
         ]
       },
-      "digest": "35c78e36069a40ff9961ba2a71753a5cb0fcae219a54a442b15f700e6e776dae",
+      "digest": "54c9be14e664e4037b2a224994f9d6dc66bca0f1903a4d953437b7dec9d9a38c",
       "runs": [
         {
           "variantId": "summary-only",
@@ -1161,9 +1161,9 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "99e10f024bdf96011c873f9dc78f7bdc8b964b3a9f51421ddac3aebabfcb85ca",
-              "38155e78f4522fb89bb1ae6f2d98162a66ba47f54ee7a1e9642235cd2c4c3a1b",
-              "4bc2651538d5fe55de97f6a2cfc42d16f407a6acc1a324e1efe893cbb6a58b99"
+              "4e5c60ea8285c88a0d97ccddbd6d941189f9e701f726df63313aaf4f14f8633e",
+              "735ff9936914164bb9b3f81abd50399602cf3d82c4d1eb55951807f5c26a8f49",
+              "d10c034917fce487aa55550b73869011c91430d9fde45a2ccb0cc6d073ec3b8a"
             ],
             "auditRoots": [
               "749fb09fbc9bba1f1cfd8b279e2c87b1f608f25370558528eb45bcec6b317536",
@@ -1326,9 +1326,9 @@
           "integrity": {
             "ok": true,
             "digests": [
-              "99e10f024bdf96011c873f9dc78f7bdc8b964b3a9f51421ddac3aebabfcb85ca",
-              "38155e78f4522fb89bb1ae6f2d98162a66ba47f54ee7a1e9642235cd2c4c3a1b",
-              "4497175d7203642a6a3fb889b08b8c00a1d5e4973d812ba303179941c8d62edc"
+              "4e5c60ea8285c88a0d97ccddbd6d941189f9e701f726df63313aaf4f14f8633e",
+              "735ff9936914164bb9b3f81abd50399602cf3d82c4d1eb55951807f5c26a8f49",
+              "f82da2f63c5a6e8e24398a4c5580d8d9499f1a5c68b580f6ba2c0a13dfa7ee77"
             ],
             "auditRoots": [
               "749fb09fbc9bba1f1cfd8b279e2c87b1f608f25370558528eb45bcec6b317536",

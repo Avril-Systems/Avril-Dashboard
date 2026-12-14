@@ -12,28 +12,16 @@
  * de provenance (ver `provenance.mjs`), que describe unidades de conocimiento.
  */
 import { sha256 } from './canonical.mjs';
+import {
+  EVENT_TYPES,
+  GENESIS_HASH,
+  TRACE_VERSION,
+} from '../../../packages/harness-contracts/src/index.ts';
 
-export const TRACE_VERSION = 'p0.1';
-export const GENESIS = '0'.repeat(64);
+export { EVENT_TYPES, TRACE_VERSION };
+export const GENESIS = GENESIS_HASH;
+const EVENT_TYPE_SET = new Set(EVENT_TYPES);
 
-export const EVENT_TYPES = new Set([
-  'turn.started',
-  'context.assembled',
-  'model.request',
-  'model.response',
-  'tool.requested',
-  'tool.completed',
-  'checkpoint.written',
-  'budget.warning',
-  'budget.exhausted',
-  'knowledge.recorded',
-  'action.executed',
-  'delegation.started',
-  'delegation.completed',
-  'interruption',
-  'turn.completed',
-  'turn.failed',
-]);
 
 const DEFAULT_STEP_MS = 1000;
 
@@ -53,7 +41,7 @@ export function buildTrace({ turnId, scenarioId, variantId, startedAt, events })
 
   let prevHash = GENESIS;
   const hashed = events.map((raw, seq) => {
-    if (!EVENT_TYPES.has(raw.type)) {
+    if (!EVENT_TYPE_SET.has(raw.type)) {
       throw new TypeError(`Evento desconocido en ${turnId}#${seq}: ${raw.type}`);
     }
     const at = raw.at ?? new Date(base + seq * DEFAULT_STEP_MS).toISOString();
@@ -96,7 +84,7 @@ export function verifyTrace(trace) {
   trace.events.forEach((event, index) => {
     if (event.seq !== index) errors.push(`seq no contiguo en ${index}`);
     if (event.prevHash !== prevHash) errors.push(`prevHash roto en ${index}`);
-    if (!EVENT_TYPES.has(event.type)) errors.push(`tipo desconocido en ${index}`);
+    if (!EVENT_TYPE_SET.has(event.type)) errors.push(`tipo desconocido en ${index}`);
     const expected = sha256({
       version: event.version,
       seq: event.seq,
