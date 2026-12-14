@@ -165,7 +165,7 @@ anotar el bloqueo.
 
 ## H3 — Consolidación funcional
 
-- [ ] Identificador de modelo correcto en CLI
+- [x] Identificador de modelo correcto en CLI (`resolveModel.modelId`)
 - [ ] Mismo runtime en CLI/API/daemon/Dashboard (kernel compartido)
 - [ ] Validación de Convex/Docker/continuidad preparada y registrada
 

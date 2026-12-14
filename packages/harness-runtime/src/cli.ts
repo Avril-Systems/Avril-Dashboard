@@ -78,9 +78,9 @@ function staticModel(): ModelPort {
   };
 }
 
-function resolveModel(argv: string[], env: CliIo['env']): { model: ModelPort; label: string } | null {
+export function resolveModel(argv: string[], env: CliIo['env']): { model: ModelPort; label: string; modelId: string } | null {
   if (hasFlag(argv, '--fake') || env.AVRIL_FAKE === '1') {
-    return { model: staticModel(), label: 'fake' };
+    return { model: staticModel(), label: 'fake', modelId: 'fake' };
   }
   const baseUrl = env.AVRIL_MODEL_BASE_URL ?? env.INFERENCE_BASE_URL;
   const apiKey = env.AVRIL_MODEL_API_KEY ?? env.INFERENCE_API_KEY;
@@ -89,6 +89,7 @@ function resolveModel(argv: string[], env: CliIo['env']): { model: ModelPort; la
   return {
     model: createOpenAICompatibleModel({ baseUrl, apiKey }),
     label: `${modelName} @ ${baseUrl}`,
+    modelId: modelName,
   };
 }
 
@@ -261,7 +262,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
           budget: { turnInputBudgetTokens: 48_000 },
           idempotencyKey: turnId,
           mode: 'operation',
-          model: { provider: 'configured', model: resolved.label },
+          model: { provider: 'configured', model: resolved.modelId },
           tools: [],
         },
         { store, model: resolved.model, tools, provenance, artifacts, telemetry: new InMemoryTelemetry(), audit: new InMemoryAudit() },
@@ -368,7 +369,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
               budget: { turnInputBudgetTokens: 48_000 },
               idempotencyKey: payload.turnId,
               mode: 'operation',
-              model: { provider: 'configured', model: resolved.label },
+              model: { provider: 'configured', model: resolved.modelId },
               tools: payload.tools ?? [],
               maxSteps: payload.maxSteps,
             },
@@ -454,7 +455,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     budget: { turnInputBudgetTokens: 48_000 },
     idempotencyKey: `${session}:${turnId}`,
     mode: 'operation',
-    model: { provider: 'configured', model: resolved.label },
+    model: { provider: 'configured', model: resolved.modelId },
     tools,
   };
 

@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { runCli } from '../src/cli.ts';
+import { runCli, resolveModel } from '../src/cli.ts';
 
 function capture() {
   const stdout = [];
@@ -122,4 +122,17 @@ test('P7: CLI process crea, registra hecho y consulta as-of', async () => {
   );
   const payload = JSON.parse(asof.text().trim());
   assert.equal(payload.facts[0].value, 35);
+});
+
+
+test('H3: resolveModel devuelve el id real del modelo, no la etiqueta', () => {
+  const fake = resolveModel(['--fake'], {});
+  assert.equal(fake.modelId, 'fake');
+  const configured = resolveModel([], {
+    AVRIL_MODEL_BASE_URL: 'https://example.test/v1',
+    AVRIL_MODEL_API_KEY: 'k',
+    AVRIL_MODEL: 'deepseek-v4',
+  });
+  assert.equal(configured.modelId, 'deepseek-v4');
+  assert.match(configured.label, /deepseek-v4 @/);
 });
