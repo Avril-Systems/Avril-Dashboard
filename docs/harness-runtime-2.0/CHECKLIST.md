@@ -78,10 +78,11 @@ anotar el bloqueo.
 
 ## P4 — Daemon
 
-- [ ] Cola local + scheduler `process.tick`
-- [ ] Heartbeat/lease en FileStore
-- [ ] Tests de reclamación y recuperación
-- **Estado:** no iniciado en esta sesión (pendiente).
+- [x] Cola durable local (`FileQueue`) con lease, intents y persistencia JSON
+- [x] `runDaemonOnce`: recupera leases vencidos, reclama y completa/falla
+- [x] Tests de reclamación, recuperación, fallo y reapertura (4/4)
+- [ ] Scheduler `process.tick` y comando `avril daemon`
+- [ ] Heartbeat/observabilidad del daemon
 
 ## P5 — API
 
