@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { runKernelTurn } from '@/src/lib/harness/runKernelTurn';
 import { getClientIp, hitRateLimit, rejectLargePayload, requireDashboardToken } from '@/src/lib/apiSecurity';
 import { orgRequiredResponse, readActiveOrg } from '@/src/lib/orgSession';
 import { readSession } from '@/src/lib/sessionAuth';
@@ -167,6 +168,8 @@ type RequestBody = {
   agentKey?: string;
   message: string;
   organizationId?: string;
+  /** Tools habilitadas en el kernel nuevo (flag HARNESS_KERNEL). */
+  tools?: string[];
   /** `mock` solo existe en modo agente y solo fuera de producción (pruebas de plumbing). */
   model?: 'auto' | 'openai' | 'codex' | 'opus' | 'venice' | 'mock';
   /** Confirmación ligada a una propuesta persistida (punto 2). */
@@ -800,6 +803,38 @@ export async function POST(req: Request): Promise<NextResponse> {
     const agentTarget = sessionId && agentKey ? { sessionId, agentKey } : null;
     const agentSessionId = agentTarget?.sessionId ?? '';
     const message = body.message?.trim();
+
+    /**
+     * Puente de paridad (P2): con HARNESS_KERNEL=1 el turno se ejecuta en el
+     * kernel nuevo con los adaptadores reales. Default OFF; no sustituye al
+     * camino actual hasta validar golden traces en entorno aislado.
+     */
+    if (process.env.HARNESS_KERNEL === '1' && !body.confirmProposalId && !body.cancelProposalId) {
+      if (!agentTarget || !message) {
+        return errorResponse(400, 'BAD_REQUEST', 'HARNESS_KERNEL requiere sessionId, agentKey y message.');
+      }
+      const kernel = await runKernelTurn({
+        organizationId: org.organizationId,
+        sessionId: agentTarget.sessionId,
+        agentKey: agentTarget.agentKey,
+        message,
+        actorId: actorAddress ?? 'operator',
+        actorRole: org.role,
+        tools: Array.isArray(body.tools) ? body.tools : undefined,
+      });
+      if (!kernel.ok) {
+        return errorResponse(kernel.status, kernel.code as ApiErrorCode, kernel.error, { details: { missing: kernel.missing } });
+      }
+      return NextResponse.json({
+        ok: true,
+        mode: 'agent',
+        kernel: true,
+        turnId: kernel.turnId,
+        reply: kernel.result.text,
+        stopReason: kernel.result.stopReason,
+        result: kernel.result,
+      });
+    }
 
     /**
      * Punto 2: la confirmación se vincula a una propuesta persistida (`proposalId`).

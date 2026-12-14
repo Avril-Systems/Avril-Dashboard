@@ -9,11 +9,7 @@
 import { NextResponse } from 'next/server';
 import { requireDashboardToken } from '@/src/lib/apiSecurity';
 import { readActiveOrg } from '@/src/lib/orgSession';
-import { resolveAutoInferenceConfig } from '@/src/lib/inference';
-import { getConvexHarnessStore } from '@/src/lib/harness/convexStoreAdapter';
-import { getAgentToolPort } from '@/src/lib/harness/agentToolPort';
-import { runTurn } from '../../../../packages/harness-runtime/src/kernel.ts';
-import { createOpenAICompatibleModel } from '../../../../packages/harness-runtime/src/models/openaiCompatible.ts';
+import { runKernelTurn } from '@/src/lib/harness/runKernelTurn';
 
 export const maxDuration = 300;
 
@@ -42,53 +38,24 @@ export async function POST(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'message_session_agent_required' }, { status: 400 });
   }
 
-  const resolved = resolveAutoInferenceConfig();
-  if (!resolved.ok) {
-    return NextResponse.json({ error: 'inference_not_configured', missing: resolved.missing }, { status: 503 });
-  }
-
-  const model = createOpenAICompatibleModel({
-    baseUrl: resolved.config.baseUrl,
-    apiKey: resolved.config.apiKey,
+  const outcome = await runKernelTurn({
+    organizationId: org.organizationId,
+    sessionId: body.sessionId,
+    agentKey: body.agentKey,
+    message: body.message,
+    actorId: org.address,
+    actorRole: org.role,
+    tools: Array.isArray(body.tools) ? body.tools : [],
+    maxSteps: body.maxSteps,
   });
-  const store = getConvexHarnessStore();
-  const tools = getAgentToolPort();
-  const turnId = `harness_${Date.now().toString(36)}`;
-  const events: unknown[] = [];
-
-  try {
-    for await (const event of runTurn(
-      {
-        turnId,
-        scope: {
-          organizationId: org.organizationId,
-          sessionId: body.sessionId,
-          agentKey: body.agentKey,
-        },
-        actor: { id: org.address, kind: 'human', role: org.role },
-        agentKey: body.agentKey,
-        input: { kind: 'message', text: body.message },
-        budget: { turnInputBudgetTokens: 48_000 },
-        idempotencyKey: turnId,
-        mode: 'operation',
-        model: { provider: resolved.provider, model: resolved.config.model },
-        tools: Array.isArray(body.tools) ? body.tools : [],
-        maxSteps: body.maxSteps,
-      },
-      { store, model, tools },
-    )) {
-      events.push(event);
-    }
-  } catch (error) {
+  if (!outcome.ok) {
     return NextResponse.json(
-      { error: 'turn_failed', message: error instanceof Error ? error.message : String(error), events },
-      { status: 500 },
+      { error: outcome.code, message: outcome.error, missing: outcome.missing },
+      { status: outcome.status },
     );
   }
-
-  const completed = events.find(
-    (event): event is { type: 'turn.completed'; result: unknown } =>
-      (event as { type?: string }).type === 'turn.completed',
+  return NextResponse.json(
+    { turnId: outcome.turnId, events: outcome.events, result: outcome.result },
+    { status: 200 },
   );
-  return NextResponse.json({ turnId, events, result: completed?.result ?? null }, { status: 200 });
 }

@@ -63,7 +63,10 @@ anotar el bloqueo.
 - [x] Kernel materializa escrituras como propuestas pendientes (`proposalId`, `executed:false`) con auditoría `proposal.created`
 - [x] Confirmación/ejecución de propuestas: `claimProposal` → `ToolPort.execute(proposalId)` → `executeConfirmedAgentTool`; endpoint `POST /v1/proposals/:id/decide`; 4 tests
 - [x] Puente `/api/harness/turn` con auth de la app + adaptadores Convex/tools/modelo reales (aditivo; no sustituye a `route.ts`)
-- [ ] Flag en `route.ts` y golden traces (validación en entorno aislado)
+- [x] Flag `HARNESS_KERNEL=1` en `route.ts` (default off) + runner compartido `src/lib/harness/runKernelTurn.ts`
+- [ ] Golden traces de paridad (validación pendiente en entorno aislado)
+- [ ] Delegaciones (`delegate_to_agent`) y presupuesto de familia en el kernel
+- [ ] Idempotencia de turno extremo a extremo
 
 ## P3 — CLI
 
