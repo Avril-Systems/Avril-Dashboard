@@ -7,6 +7,7 @@
  * `--fake` usa un modelo determinista (sin red ni costo) para pruebas locales.
  */
 import { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,7 @@ import { InMemoryAudit, InMemoryTelemetry } from '../../harness-core/src/index.t
 import { JsonProvenanceStore } from './provenanceStore.ts';
 import { JsonArtifactStore } from './artifacts.ts';
 import { ProcessStore } from './process.ts';
+import { compareTraces, parseTraceJsonl } from './parity.ts';
 
 export type CliIo = {
   stdout: (text: string) => void;
@@ -102,6 +104,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         '  chat [--fake] [--session id]   (REPL)',
         '  replay --trace <archivo.jsonl>',
         '  process create <objetivo> | fact <id> | asof <id> | tick <id> | get <id>',
+        '  parity --a <viejo.jsonl> --b <nuevo.jsonl>',
         '  daemon [--interval 1000] [--fake]   (cola local)',
         '  doctor',
         '  help',
@@ -129,9 +132,31 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         `  queue: ${existsSync(path.join(home, 'queue.json')) ? 'ok' : 'sin cola'}`,
         `  provenance: ${existsSync(path.join(home, 'provenance.json')) ? 'ok' : 'sin provenance'}`,
         `  artifacts: ${existsSync(path.join(home, 'artifacts.json')) ? 'ok' : 'sin artefactos'}`,
+        `  heartbeat: ${existsSync(path.join(home, 'daemon-heartbeat.json')) ? 'ok' : 'sin daemon'}`,
+        `  rootrouter: ${rootRouterAvailable() ? 'sdk instalado' : 'no instalado (degradado)'}`,
       ].join('\n'),
     );
     return 0;
+  }
+
+  if (command === 'parity') {
+    const fileA = flag(argv, '--a');
+    const fileB = flag(argv, '--b');
+    if (!fileA || !fileB) {
+      out.stderr('Falta --a y --b con dos trazas JSONL');
+      return 1;
+    }
+    const [rawA, rawB] = await Promise.all([
+      readFile(fileA, 'utf8').catch(() => null),
+      readFile(fileB, 'utf8').catch(() => null),
+    ]);
+    if (rawA === null || rawB === null) {
+      out.stderr('No se pudo leer alguna de las trazas');
+      return 1;
+    }
+    const report = compareTraces(parseTraceJsonl(rawA), parseTraceJsonl(rawB));
+    out.stdout(JSON.stringify(report, null, 2));
+    return report.ok ? 0 : 1;
   }
 
   if (command === 'process') {
@@ -456,6 +481,15 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
     return 1;
   }
   return 0;
+}
+
+function rootRouterAvailable(): boolean {
+  try {
+    createRequire(import.meta.url).resolve('rootrouter');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function envUser(env: CliIo['env']): string {

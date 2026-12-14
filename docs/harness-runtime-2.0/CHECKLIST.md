@@ -64,7 +64,8 @@ anotar el bloqueo.
 - [x] Confirmación/ejecución de propuestas: `claimProposal` → `ToolPort.execute(proposalId)` → `executeConfirmedAgentTool`; endpoint `POST /v1/proposals/:id/decide`; 4 tests
 - [x] Puente `/api/harness/turn` con auth de la app + adaptadores Convex/tools/modelo reales (aditivo; no sustituye a `route.ts`)
 - [x] Flag `HARNESS_KERNEL=1` en `route.ts` (default off) + runner compartido `src/lib/harness/runKernelTurn.ts`
-- [ ] Golden traces de paridad (validación pendiente en entorno aislado)
+- [x] Arnés de paridad de trazas (`avril parity --a --b`): eventos, tool calls, tokens y stopReason
+- [ ] Validación de paridad con trazas reales de `route.ts` (entorno aislado)
 - [x] Escrituras `direct` ejecutan en el turno (incluye `delegate_to_agent`); reutiliza `executeConfirmedAgentTool` y su flujo de delegación
 - [x] Presupuesto de familia: cálculo reutilizado + gate opt-in por comando (`enforceFamilyBudget`)
 - [x] Idempotencia local de turno (`idempotencyKey` + `getTurnResult/saveTurnResult` en JsonStore); Convex pendiente de función de soporte
@@ -123,7 +124,7 @@ anotar el bloqueo.
 - [x] Dockerfile mínimo del runtime (`packages/harness-runtime/Dockerfile`) + run self-host documentado local
 - [x] `avril serve` y `avril daemon` como entrypoints del contenedor
 - [ ] Perfiles de despliegue gestionado/Convex y secretos por gestor
-- [x] `avril doctor` extendido (store, cola, provenance, artefactos)
+- [x] `avril doctor` extendido (store, cola, provenance, artefactos, heartbeat y disponibilidad de RootRouter)
 - **Estado:** slice inicial; sin validación de imagen en entorno real.
 
 ---
