@@ -4,6 +4,7 @@
  */
 
 import { ConvexHttpClient } from 'convex/browser';
+import { noStoreFetch } from '../noStoreFetch.ts';
 import { anyApi } from 'convex/server';
 
 function config() {
@@ -16,7 +17,7 @@ function config() {
 }
 
 function client() {
-  return new ConvexHttpClient(config().url);
+  return new ConvexHttpClient(config().url, { fetch: noStoreFetch });
 }
 
 export async function issueNonce(address: string, nonce: string): Promise<{ expiresAt: number }> {

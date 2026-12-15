@@ -4,6 +4,7 @@
  * una tool para tocarlo.
  */
 import { ConvexHttpClient } from 'convex/browser';
+import { noStoreFetch } from './noStoreFetch.ts';
 
 const CONVEX_URL = process.env.NEXT_PUBLIC_CONVEX_URL || process.env.CONVEX_URL || '';
 const SERVER_SECRET = process.env.CONVEX_SERVER_SECRET || '';
@@ -11,7 +12,7 @@ const SERVER_SECRET = process.env.CONVEX_SERVER_SECRET || '';
 function client(): ConvexHttpClient {
   if (!CONVEX_URL) throw new Error('Missing CONVEX URL.');
   if (!SERVER_SECRET) throw new Error('Missing CONVEX_SERVER_SECRET.');
-  return new ConvexHttpClient(CONVEX_URL);
+  return new ConvexHttpClient(CONVEX_URL, { fetch: noStoreFetch });
 }
 
 export type AgentMission = {

@@ -6,6 +6,7 @@
  * pueden escribir `researched`/`hypothesis`.
  */
 import { ConvexHttpClient } from 'convex/browser';
+import { noStoreFetch } from './noStoreFetch.ts';
 import type {
   BlueprintGaps,
   BlueprintSection,
@@ -19,7 +20,7 @@ const SERVER_SECRET = process.env.CONVEX_SERVER_SECRET || '';
 function client(): ConvexHttpClient {
   if (!CONVEX_URL) throw new Error('Missing CONVEX URL.');
   if (!SERVER_SECRET) throw new Error('Missing CONVEX_SERVER_SECRET.');
-  return new ConvexHttpClient(CONVEX_URL);
+  return new ConvexHttpClient(CONVEX_URL, { fetch: noStoreFetch });
 }
 
 export type WorkspaceBlueprintResponse = {

@@ -6,6 +6,7 @@
  */
 
 import { ConvexHttpClient } from 'convex/browser';
+import { noStoreFetch } from '../noStoreFetch.ts';
 import { anyApi } from 'convex/server';
 import { OAuthConfigError } from './config.ts';
 
@@ -41,7 +42,7 @@ function getConfig(): ConvexConfig {
 
 function client(): ConvexHttpClient {
   const c = getConfig();
-  return new ConvexHttpClient(c.url);
+  return new ConvexHttpClient(c.url, { fetch: noStoreFetch });
 }
 
 export async function getConnection(organizationId: string, provider: string): Promise<OAuthConnectionRow | null> {
