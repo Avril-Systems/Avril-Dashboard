@@ -569,6 +569,24 @@ export async function* runTurn(command: TurnCommand, deps: HarnessDeps): AsyncGe
           }
         }
 
+        if (outcome.ok && call.name === 'load_tools') {
+          const loaded = (outcome.result as { tools?: Array<{ name?: string }> } | null)?.tools;
+          if (Array.isArray(loaded)) {
+            for (const item of loaded) {
+              const name = typeof item?.name === 'string' ? item.name : '';
+              if (!name || descriptors.has(name)) continue;
+              const added = await deps.tools.describe(name, scope);
+              if (!added) continue;
+              descriptors.set(name, added);
+              toolDefs.push({
+                name: added.def.name,
+                description: added.def.description,
+                inputSchema: toolSchema(added.def),
+              });
+            }
+          }
+        }
+
         let artifactRef = outcome.ok ? outcome.artifactRef ?? null : null;
         let observationContent = outcome.ok
           ? JSON.stringify({ ok: true, result: outcome.result ?? null, artifactRef })

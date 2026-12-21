@@ -516,3 +516,35 @@ test('H1: un turno cancelado termina CANCELLED sin persistir ni inferir', async 
   assert.equal(store.snapshot().messages, 1);
   assert.equal(store.snapshot().checkpoints, 0);
 });
+
+
+test('H2: load_tools amplía las tools disponibles en el mismo turno', async () => {
+  const store = await JsonStore.open(null);
+  const executed = [];
+  const tools = {
+    async describe(tool) {
+      if (tool === 'load_tools') {
+        return { def: { name: 'load_tools', kind: 'read', description: 'Carga tools', args: [] }, metered: false, requiresApproval: false };
+      }
+      if (tool === 'extra') {
+        return { def: { name: 'extra', kind: 'read', description: 'Extra', args: [] }, metered: false, requiresApproval: false };
+      }
+      return null;
+    },
+    async execute(call) {
+      executed.push(call.tool);
+      if (call.tool === 'load_tools') {
+        return { ok: true, result: { tools: [{ name: 'extra', description: 'Extra' }] }, resultHash: 'l'.repeat(64), resultTokens: 5 };
+      }
+      return { ok: true, result: { extra: true }, resultHash: 'e'.repeat(64), resultTokens: 3 };
+    },
+  };
+  const model = new FakeModel([
+    { text: '', toolCalls: [{ id: 'c1', name: 'load_tools', args: { tools: ['extra'] } }], finishReason: 'tool_calls', usage: { promptTokens: 100, completionTokens: 10 } },
+    { text: '', toolCalls: [{ id: 'c2', name: 'extra', args: {} }], finishReason: 'tool_calls', usage: { promptTokens: 120, completionTokens: 10 } },
+    { text: 'listo', toolCalls: [], finishReason: 'stop', usage: { promptTokens: 140, completionTokens: 5 } },
+  ]);
+  const events = await drain(runTurn(command({ tools: ['load_tools'] }), { store, model, tools }));
+  assert.equal(completed(events).text, 'listo');
+  assert.deepEqual(executed, ['load_tools', 'extra']);
+});

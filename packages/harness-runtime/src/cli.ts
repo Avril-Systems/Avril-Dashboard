@@ -363,7 +363,7 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
         '  serve [--port 8787] [--fake]   (API /v1)',
         '  chat [--fake] [--session id] [--timeout-ms 120000] [--backend local|convex]   (REPL)',
         '  orgs [--wallet 0x...]',
-        '  sessions --org id [--wallet 0x...] [--limit 20]',
+        '  sessions --org id [--wallet 0x...] [--limit 20] | --new --name "..." [--purpose "..."]',
         '  agents --org id --session id [--wallet 0x...]',
         '  replay --trace <archivo.jsonl>',
         '  process create <objetivo> | fact <id> | asof <id> | tick <id> | get <id>',
@@ -456,6 +456,34 @@ export async function runCli(argv: string[], io: Partial<CliIo> = {}): Promise<n
       return 1;
     }
     if (command === 'sessions') {
+      if (hasFlag(argv, '--new')) {
+        const membership = organizations.find((row) => row.organizationId === orgId);
+        if (membership?.role === 'viewer') {
+          out.stderr('El rol viewer no permite crear sesiones.');
+          return 1;
+        }
+        const name = (flag(argv, '--name') ?? '').trim();
+        if (name.length < 2) {
+          out.stderr('Falta --name con al menos 2 caracteres.');
+          return 1;
+        }
+        try {
+          const cs = await import('../../../src/lib/convexServer.ts');
+          const created = await cs.createSessionFromScratch({
+            organizationId: orgId,
+            actorAddress: wallet,
+            name,
+            purpose: flag(argv, '--purpose') ?? undefined,
+          });
+          out.stdout(
+            `sesión creada: ${created.sessionId} · chat: ${created.chatId} · agente: ${(created as { orchestratorAgentKey?: string }).orchestratorAgentKey ?? 'swarm-strategy'}`,
+          );
+          return 0;
+        } catch (error) {
+          out.stderr(`No se pudo crear la sesión: ${error instanceof Error ? error.message : String(error)}`);
+          return 1;
+        }
+      }
       try {
         const cs = await import('../../../src/lib/convexServer.ts');
         const sessions = await cs.listOrchestrationSessions({

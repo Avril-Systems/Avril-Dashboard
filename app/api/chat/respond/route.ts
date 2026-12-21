@@ -809,7 +809,7 @@ export async function POST(req: Request): Promise<NextResponse> {
      * kernel nuevo con los adaptadores reales. Default OFF; no sustituye al
      * camino actual hasta validar golden traces en entorno aislado.
      */
-    if (process.env.HARNESS_KERNEL === '1' && !body.confirmProposalId && !body.cancelProposalId) {
+    if (process.env.HARNESS_KERNEL === '1' && agentTarget && !body.confirmProposalId && !body.cancelProposalId) {
       if (!agentTarget || !message) {
         return errorResponse(400, 'BAD_REQUEST', 'HARNESS_KERNEL requiere sessionId, agentKey y message.');
       }

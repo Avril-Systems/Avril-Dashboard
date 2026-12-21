@@ -4,7 +4,7 @@
  * y el CLI conectado (token + wallet + organización autorizada).
  */
 import { NextResponse } from 'next/server';
-import { requireDashboardToken } from '@/src/lib/apiSecurity';
+import { hitRateLimit, requireDashboardToken } from '@/src/lib/apiSecurity';
 import { readActiveOrg } from '@/src/lib/orgSession';
 import { listMyOrganizations } from '@/src/lib/organizationsServer';
 import { runKernelTurn, type KernelTurnOutcome } from '@/src/lib/harness/runKernelTurn';
@@ -67,6 +67,11 @@ export async function POST(req: Request): Promise<Response> {
     org = { address: body.wallet, organizationId: membership.organizationId, role: membership.role };
   } else if (body.organizationId && body.organizationId !== org.organizationId) {
     return NextResponse.json({ error: 'organization_forbidden' }, { status: 403 });
+  }
+
+  // Límite best-effort por instancia; el Dashboard ya usa el mismo helper.
+  if (hitRateLimit(`harness-turn:${org.organizationId}:${org.address.toLowerCase()}`, 60)) {
+    return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
   }
 
   const run = (onEvent?: (event: unknown) => void) =>
