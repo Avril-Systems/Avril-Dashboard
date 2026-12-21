@@ -1,11 +1,12 @@
 import { ConvexHttpClient } from 'convex/browser';
+import { noStoreFetch } from './noStoreFetch.ts';
 
 const CONVEX_URL = process.env.NEXT_PUBLIC_CONVEX_URL || process.env.CONVEX_URL;
 const SERVER_SECRET = process.env.CONVEX_SERVER_SECRET;
 
 export function getClient(): ConvexHttpClient {
   if (!CONVEX_URL) throw new Error('Missing Convex URL (NEXT_PUBLIC_CONVEX_URL or CONVEX_URL).');
-  return new ConvexHttpClient(CONVEX_URL);
+  return new ConvexHttpClient(CONVEX_URL, { fetch: noStoreFetch });
 }
 
 export function requireServerSecret(): string {

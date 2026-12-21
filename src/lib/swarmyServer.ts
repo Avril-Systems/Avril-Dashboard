@@ -14,6 +14,7 @@
  */
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
+import { noStoreFetch } from './noStoreFetch.ts';
 import { NextResponse } from 'next/server';
 import { getClientIp, hitRateLimit, swarmyOperatorStatus } from '@/src/lib/apiSecurity';
 
@@ -71,7 +72,7 @@ function redact(message: string, secret?: string) {
 
 export async function listTenantEvents(limit = 300): Promise<SwarmyEventRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.serverOrchestration.listEventsByTenant, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
@@ -81,7 +82,7 @@ export async function listTenantEvents(limit = 300): Promise<SwarmyEventRow[]> {
 
 export async function getRunEvents(runId: string): Promise<SwarmyEventRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.serverOrchestration.getEventsByRun, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
@@ -91,7 +92,7 @@ export async function getRunEvents(runId: string): Promise<SwarmyEventRow[]> {
 
 export async function getHarnessConnections(): Promise<SwarmyConnectionRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.serverOrchestration.getActiveConnections, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
@@ -101,7 +102,7 @@ export async function getHarnessConnections(): Promise<SwarmyConnectionRow[]> {
 /** Registra la SOLICITUD. No confirma nada: la confirmación debe llegar como evento agent.paused/agent.stopped. */
 export async function sendRunCommand(input: { runId: string; agentKey: string; command: 'pause' | 'kill' }) {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   const sentAt = new Date().toISOString();
   const res = (await client.mutation(anyApi.serverOrchestration.ingestEvent, {
     serverSecret: c.serverSecret,
@@ -202,7 +203,7 @@ export async function listTenantActivities(input: {
   limit?: number;
 } = {}): Promise<HarnessActivityRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.serverOrchestration.listHarnessActivities, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
@@ -221,7 +222,7 @@ export async function listTenantActivities(input: {
 /** Resultado completo de UNA actividad persistida (bajo demanda). */
 export async function getHarnessActivityResult(args: { activityId: string }): Promise<HarnessActivityRow | null> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.serverOrchestration.getHarnessActivity, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
@@ -246,7 +247,7 @@ export async function assignHarnessActivity(input: {
   createdBy?: string;
 }): Promise<{ activityId: string; runId: string; status: 'queued' }> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.mutation(anyApi.serverOrchestration.assignHarnessActivity, {
     serverSecret: c.serverSecret,
     tenantId: c.tenantId,
@@ -304,7 +305,7 @@ export async function listSessionExtensions(input: {
   actorAddress: string;
 }): Promise<SessionExtensionRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensions.listSessionExtensionsServer, {
     serverSecret: c.serverSecret,
     ...(input.organizationId ? { organizationId: input.organizationId } : {}),
@@ -330,7 +331,7 @@ export async function enqueueExtensionInvocation(input: {
   quoteForArgsCanonical?: string;
 }): Promise<{ activityId: string; runId: string; status: 'queued' | 'running'; idempotent: boolean }> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.mutation(anyApi.extensions.enqueueExtensionInvocationServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -376,7 +377,7 @@ export async function listExtensionArtifacts(input: {
   limit?: number;
 }): Promise<ExtensionArtifactRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensionArtifacts.listExtensionArtifactsServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -392,7 +393,7 @@ export async function getExtensionArtifact(input: {
   actorAddress: string;
 }): Promise<ExtensionArtifactRow | null> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensionArtifacts.getExtensionArtifactServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -408,7 +409,7 @@ export async function resolveExtensionInvocation(input: {
   toolId: string;
 }): Promise<Record<string, unknown>> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensions.resolveExtensionInvocationServer, {
     serverSecret: c.serverSecret,
     organizationId: input.organizationId,
@@ -439,7 +440,7 @@ export async function listAgentCapabilities(input: {
   actorAddress: string;
 }): Promise<AgentCapabilityRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensions.listAgentCapabilitiesServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -467,7 +468,7 @@ export async function listExtensionRuns(input: {
   limit?: number;
 }): Promise<ExtensionRunRow[]> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensions.listExtensionRunsServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -507,7 +508,7 @@ export async function upsertExtension(input: {
   actorAddress: string;
 }): Promise<{ extensionId: string; created: boolean }> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.mutation(anyApi.extensions.upsertExtensionServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -552,7 +553,7 @@ export async function listExtensions(
   }>
 > {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensions.listExtensionsServer, {
     serverSecret: c.serverSecret,
     actorAddress,
@@ -573,7 +574,7 @@ export async function listExtensions(
 
 export async function assertExtensionAdmin(organizationId: string, actorAddress: string): Promise<void> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   await client.query(anyApi.extensions.assertExtensionAdminServer, {
     serverSecret: c.serverSecret,
     organizationId,
@@ -587,7 +588,7 @@ export async function getGatewayTarget(
   provider: string,
 ): Promise<{ endpointUrl: string; actorId: string; enabled: boolean } | null> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   const target = (await client.query(anyApi.extensions.getGatewayTargetServer, {
     serverSecret: c.serverSecret,
     organizationId,
@@ -608,7 +609,7 @@ export async function upsertGatewayTarget(input: {
   actorAddress: string;
 }): Promise<{ targetId: string; created: boolean }> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.mutation(anyApi.extensions.upsertGatewayTargetServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -629,7 +630,7 @@ export async function assignExtensionToAgent(input: {
   actorAddress: string;
 }): Promise<{ assignmentId: string }> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   const result = (await client.mutation(anyApi.extensions.assignExtensionToAgentServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,
@@ -649,7 +650,7 @@ export async function setAssignmentEnabled(input: {
   actorAddress: string;
 }): Promise<void> {
   const c = getSwarmyConfig();
-  const client = new ConvexHttpClient(c.url);
+  const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   await client.mutation(anyApi.extensions.setAssignmentEnabledServer, {
     serverSecret: c.serverSecret,
     actorAddress: input.actorAddress,

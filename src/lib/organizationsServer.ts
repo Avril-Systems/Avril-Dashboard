@@ -4,6 +4,7 @@
  */
 
 import { ConvexHttpClient } from 'convex/browser';
+import { noStoreFetch } from './noStoreFetch.ts';
 import { anyApi } from 'convex/server';
 
 export type OrgRole = 'owner' | 'admin' | 'operator' | 'viewer';
@@ -24,7 +25,7 @@ function config() {
 }
 
 function client() {
-  return new ConvexHttpClient(config().url);
+  return new ConvexHttpClient(config().url, { fetch: noStoreFetch });
 }
 
 export async function listMyOrganizations(address: string): Promise<OrganizationRow[]> {
