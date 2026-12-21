@@ -48,7 +48,7 @@ Regla: `harness-core` no importa `next`, `convex`, `react` ni `node:*`; `harness
 | P7 | Proceso, bitemporal y grafos | ✅ |
 | P8 | Empaquetado, perfiles y self-host | ✅ implementado · imagen sin validar (I4) |
 
-**Validación pendiente (no bloquea código):** adaptador Convex real, E2E de la app, inferencia facturable, despliegues. Permanecen en el entorno de pruebas autorizado.
+**Validación de producción (2026-12-21):** `main` integrada y desplegada en Vercel; Convex producción con `harnessTurns`; `HARNESS_KERNEL=1` para chats de agentes; NIM (`thinkingmachines/inkling-2-mini`) configurado. E2E de CLI y Dashboard realizado. Quedan pendientes: paridad A/B con tráfico real, MCP operativo, aprobaciones/cancelación desde CLI, tokens por usuario, retención y arquitectura de lecciones reales. Ver `PRODUCTION-RUNBOOK.md`.
 
 ## 5. Protocolo de Ejecución Autónoma (obligatorio)
 

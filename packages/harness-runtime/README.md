@@ -130,3 +130,13 @@ Requisitos en `.env.local` (no versionado): `DASHBOARD_APP_TOKEN` (o `--token`),
 `AVRIL_WALLET` (o `--wallet`), `NEXT_PUBLIC_APP_URL`/`AVRIL_API_URL` (o `--api-url`).
 La sesión debe existir y pertenecer a la organización; el agente debe pertenecer a
 la sesión. Las tools pedidas se validan contra el rol/arnés del agente.
+
+
+### Crear una sesión desde el CLI
+
+```bash
+avril sessions --org <organizationId> --wallet 0x... --new --name "Mi sesión" --purpose "Objetivo"
+```
+
+El comando valida membresía y rol (`operator+`) y crea la sesión con el orquestador
+nativo `swarm-strategy` usando el flujo existente de `sessions:createSessionFromScratchServer`.

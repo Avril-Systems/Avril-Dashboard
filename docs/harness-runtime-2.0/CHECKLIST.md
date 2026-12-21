@@ -55,7 +55,7 @@ anotar el bloqueo.
 - [x] Builder de contexto (sistema + historial + mensaje)
 - [x] Loop con `TurnBudget`, checkpoints, telemetría, provenance y auditoría
 - [x] `JsonStore` local (persistencia JSON atómica) + `InMemoryStore` reutilizado
-- [ ] Adaptador OpenAI-compatible (se añade en P3; sin ejecución en tests)
+- [x] Adaptador OpenAI-compatible implementado (P2/P3) y probado
 - [x] Tests offline: loop, tool, presupuesto, checkpoint, parada por presupuesto
 - [x] `npm run runtime:test` (5/5)
 - [x] Adaptador `StorePort` sobre Convex (`createConvexStore` + wiring con wrappers reales) — 4 tests offline
@@ -69,7 +69,7 @@ anotar el bloqueo.
 - [x] Escrituras `direct` ejecutan en el turno (incluye `delegate_to_agent`); reutiliza `executeConfirmedAgentTool` y su flujo de delegación
 - [x] Presupuesto de familia: cálculo reutilizado + gate opt-in por comando (`enforceFamilyBudget`)
 - [x] Idempotencia persistente: `JsonStore` y Convex (`harnessTurns` + funciones server) integradas en el adaptador
-- [ ] Desplegar/validar `harnessTurns` en entorno Convex aislado
+- [x] `harnessTurns` validado en dev y en producción (2026-12-21)
 
 ## P3 — CLI
 
@@ -158,8 +158,8 @@ anotar el bloqueo.
 - [x] Streaming SSE de eventos del kernel para actividad del CLI y `avril orgs|sessions|agents`
 - [x] Validación real: aislamiento entre organizaciones, continuidad, permisos de agente y herramientas de negocio
 - [ ] MCP operativo (el catálogo `list_integrations` responde; faltan OAuth/proveedores en el entorno)
-- [ ] Despliegue de `harnessTurns` a producción (solo se desplegó en dev) y E2E productivo
-- [x] Despliegue de `harnessTurns` únicamente en el deployment **dev**; producción sin tocar
+- [x] Despliegue de `harnessTurns` a producción y E2E productivo
+- [x] Despliegue de `harnessTurns` en **dev** y en **producción** (2026-12-21, `outstanding-swordfish-684`)
 
 **Evidencia funcional real (NIM `thinkingmachines/inkling-2-mini`):**
 - `get_company_blueprint` → "Avril Lab" con propuesta de valor real.
@@ -191,7 +191,7 @@ anotar el bloqueo.
 - [x] La recuperación consulta memoria histórica (ventana anterior al historial reciente)
 - [x] Cuatro grafos como fuente de recuperación (`graphCandidates` + `createGraphContextSource`) con permisos, vigencia y presupuesto
 - [x] Metacognición conectada: lecciones como bloque opcional en el prompt del turno (CLI/daemon)
-- [ ] Metacognición en el runner del Dashboard (requiere fuente de lecciones en Convex)
+- [x] Metacognición en el runner del Dashboard (`getMetacognitionLessons` por sesión/agente; sin lecciones activas en la sesión de validación)
 - [x] Provenance, auditoría y telemetría persistentes en CLI (`provenance.json`, `audit.json`, `telemetry.jsonl`)
 - [x] Resolución bitemporal con autoridad (contract > policy > user > agent > inference), vigencia y registro
 
@@ -205,12 +205,12 @@ anotar el bloqueo.
 - [x] Runner compone provenance, auditoría y telemetría con el turno (`createHarnessComposition`)
 - [x] Validación de Convex/Docker/continuidad registrada como pendiente de infraestructura
 
-## Validación V4 — cierre offline (2026-12-14)
+## Validación V4 — cierre offline (actualizada 2026-12-21)
 
 | Check | Resultado |
 |---|---|
 | `npm run typecheck` | ✅ |
-| `npm run harness:test` | **119/119** |
+| `npm run harness:test` | **120/120** |
 | `npm run p0:verify` | ✅ reproducible (digest `c3c24eb…`) |
 | Regresión offline | ✅ incluida en `harness:test` (P0 + P1 + runtime/CLI/API/contexto/grafo/proceso/paridad) |
 | `npm run build` | ✅ |
@@ -233,3 +233,26 @@ anotar el bloqueo.
 | B1 | `toolSchema.ts`/`toolSelection.ts` dependen de `convex/lib/blueprint.ts` | Pendiente de extraer tipos/validadores de Blueprint (P2 futuro) |
 | B2 | Sin workspaces npm; resolución por rutas relativas | Decisión de empaquetado |
 | B4 | Backfill de provenance | Diseño listo; ejecución no autorizada |
+
+## Producción (2026-12-21)
+
+- [x] `main` es la única rama; código del harness integrado y desplegado en Vercel (`https://app.avril.life`).
+- [x] Convex producción (`outstanding-swordfish-684`) con `harnessTurns` y funciones del harness.
+- [x] `HARNESS_KERNEL=1` en producción; solo intercepta chats de agentes (`sessionId` + `agentKey`).
+- [x] Harness en producción con NVIDIA NIM (`thinkingmachines/inkling-2-mini`); `NVIDIA_API_KEY` y `AVRIL_MODEL_*` configurados en Vercel.
+- [x] Sesión de prueba productiva **Harness Production Smoke** en **Avril.Life** (`swarm-strategy`).
+- [x] CLI conectado validado contra producción con `get_company_blueprint` (respuesta real).
+- [x] `/api/chat/respond` con `HARNESS_KERNEL` validado por sesión firmada: `kernel:true`, `reply` y `result`.
+- [x] `inferenceUsage` de producción verificada (`provider: nvidia`, modelo NIM, `ok: true`).
+- [x] Eventos productivos de `harness.telemetry`, `harness.audit` y `harness.provenance` verificados.
+- [x] Runbook en [`PRODUCTION-RUNBOOK.md`](PRODUCTION-RUNBOOK.md).
+- [x] `load_tools` ahora amplía las tools disponibles en el mismo turno.
+- [x] CLI `sessions --new --name` crea sesiones reales con orquestador nativo.
+- [x] Rate limit best-effort en `/api/harness/turn`.
+- [ ] Tokens CLI por usuario/agente en lugar de `DASHBOARD_APP_TOKEN` global.
+- [ ] Aprobación/rechazo de propuestas desde CLI (hoy se aprueban en el chat de agentes del Dashboard).
+- [ ] Cancelación remota real de turnos iniciados desde CLI.
+- [ ] MCP operativo con OAuth/conector real.
+- [ ] Lecciones reales de metacognición en producción y ciclo que las genere.
+- [ ] Retención/archivado de eventos y rate limit distribuido.
+
