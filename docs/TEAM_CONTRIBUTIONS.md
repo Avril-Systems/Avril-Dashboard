@@ -356,5 +356,5 @@ Para no perder la documentación histórica ni la historia de código:
   [`docs/archive/s01/`](archive/s01/README.md), con su rama de origen.
 - Cada rama no mergeada conserva su punta en un tag bajo
   `archive/s01/2026-12-21/*`; las ramas ya mergeadas siguen alcanzables desde `main`.
-- Las únicas ramas activas quedan siendo `main` y `feat/avril-harness`.
+- Tras la integración final, la única rama activa es `main`; `feat/avril-harness` se integró y eliminó.
 

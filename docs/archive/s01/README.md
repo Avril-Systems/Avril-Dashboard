@@ -36,4 +36,4 @@ documentada en `docs/TEAM_CONTRIBUTIONS.md`, `docs/KEVIN_S01_RECOVERY.md`,
 `docs/PROSPECTING_AND_HERMES_INTEGRATION.md`. Los PRs #6–#10, #12, #13 y #14 se cerraron
 como superseded.
 
-Las únicas ramas activas del repositorio quedan siendo `main` y `feat/avril-harness`.
+La única rama activa del repositorio es `main`; `feat/avril-harness` se integró en `main` el 2026-12-21 y se eliminó.
