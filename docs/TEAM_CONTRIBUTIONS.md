@@ -343,3 +343,18 @@ autenticación es token de servicio + actor de organización, no OAuth por clien
 simulado). Cubre cifrado, autenticación de rutas, permisos, aislamiento entre organizaciones,
 descubrimiento read-only, refresh con lease y invocación. Sin ejecuciones reales contra
 DigitalOcean.
+
+## 12. Archivo y limpieza de ramas (2026-12-21)
+
+Tras confirmar que el trabajo útil de las entregas S01 ya estaba consolidado en `main`
+(secciones anteriores), se cerraron los PRs #6–#10, #12, #13 y #14 como superseded y se
+eliminaron sus ramas, junto con las ramas mergeadas y las personales antiguas.
+
+Para no perder la documentación histórica ni la historia de código:
+
+- Los documentos de ramas no presentes en `main` se conservan en
+  [`docs/archive/s01/`](archive/s01/README.md), con su rama de origen.
+- Cada rama no mergeada conserva su punta en un tag bajo
+  `archive/s01/2026-12-21/*`; las ramas ya mergeadas siguen alcanzables desde `main`.
+- Las únicas ramas activas quedan siendo `main` y `feat/avril-harness`.
+
