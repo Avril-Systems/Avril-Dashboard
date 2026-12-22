@@ -351,6 +351,20 @@ export async function getConnection(
 }
 
 /**
+ * El listado de conexiones de DigitalOcean puede ir con retraso tras completar
+ * el consentimiento (`pending` en el listado, `active` en el detalle). Para
+ * cualquier estado distinto de `active`, el detalle es la fuente autoritativa.
+ */
+export async function refreshConnectionStatus(
+  connection: GatewayConnection,
+  options: { token?: string; fetchImpl?: FetchImpl } = {},
+): Promise<GatewayConnection> {
+  if (connection.status === 'active') return connection;
+  const detail = await getConnection(connection.id, options).catch(() => null);
+  return detail ? { ...connection, status: detail.status } : connection;
+}
+
+/**
  * Reanuda una autorización pendiente o reinicia una expirada/revocada.
  * DigitalOcean devuelve un `connect_url` nuevo y un `verification_code` nuevo;
  * sin esta llamada el detalle de una conexión expirada no trae enlace.

@@ -8,7 +8,7 @@
 import type { OrgRole } from '../sessionAuth.ts';
 import { getGatewayTarget } from '../swarmyServer.ts';
 import {
-  getConnection as getDigitalOceanConnection,
+  refreshConnectionStatus,
   listConnections as listDigitalOceanConnections,
   listProviderCredentials,
   listProviders,
@@ -240,9 +240,9 @@ export async function getIntegrationState(input: {
   }
   let status = connection ? mapDigitalOceanStatus(connection.status) : 'disconnected';
   // El listado de DO puede ir con retraso tras autorizar; el detalle es autoritativo.
-  if (connection && connection.status === 'pending') {
-    const detail = await getDigitalOceanConnection(connection.id).catch(() => null);
-    if (detail) status = mapDigitalOceanStatus(detail.status);
+  if (connection && connection.status !== 'active') {
+    const fresh = await refreshConnectionStatus(connection);
+    status = mapDigitalOceanStatus(fresh.status);
   }
   return {
     source: 'digitalocean',

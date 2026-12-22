@@ -9,6 +9,7 @@ import {
 import { assertExtensionAdmin, getGatewayTarget } from '@/src/lib/swarmyServer';
 import {
   listConnections,
+  refreshConnectionStatus,
   GatewayControlPlaneError,
 } from '@/src/lib/gateway/digitalOceanControlPlane';
 
@@ -37,6 +38,7 @@ export async function GET(req: Request) {
 
   try {
     const connections = await listConnections({ actorId: target.actorId });
+    const fresh = await Promise.all(connections.map((connection) => refreshConnectionStatus(connection)));
     return sensitive(
       NextResponse.json({
         ok: true,
@@ -44,7 +46,7 @@ export async function GET(req: Request) {
         provider: 'digitalocean',
         actorId: target.actorId,
         endpointUrl: target.endpointUrl,
-        connections: connections.map((connection) => ({
+        connections: fresh.map((connection) => ({
           id: connection.id,
           provider: connection.provider,
           status: connection.status,

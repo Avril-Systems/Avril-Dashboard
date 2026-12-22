@@ -18,6 +18,7 @@ import {
   listReadOnlyCatalogTools,
   providerAvailability,
   reconnectConnection,
+  refreshConnectionStatus,
 } from '../src/lib/gateway/digitalOceanControlPlane.ts';
 
 const TOKEN = 'test-token';
@@ -256,4 +257,36 @@ test('getConnection conserva los campos white-label (authorization_url y state)'
   assert.equal(detail.authorization.authorizationUrl, 'https://api.notion.com/v1/oauth/authorize?client_id=x');
   assert.equal(detail.authorization.state, 'signed-state');
   assert.equal(detail.authorization.expiresAt, '2026-12-22T06:13:02Z');
+});
+
+
+test('refreshConnectionStatus consulta el detalle cuando el listado va con retraso', async () => {
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    calls += 1;
+    assert.equal(url, 'https://api.digitalocean.com/v2/action-gateway/connections/c1');
+    return jsonResponse({
+      connection: { id: 'c1', provider: 'discord', user_id: 'org-a', status: 'active' },
+    });
+  };
+  const fresh = await refreshConnectionStatus(
+    { id: 'c1', provider: 'discord', userId: 'org-a', status: 'pending' },
+    { token: TOKEN, fetchImpl },
+  );
+  assert.equal(calls, 1);
+  assert.equal(fresh.status, 'active');
+});
+
+test('refreshConnectionStatus no consulta el detalle si la conexión ya está active', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return jsonResponse({});
+  };
+  const fresh = await refreshConnectionStatus(
+    { id: 'c1', provider: 'discord', userId: 'org-a', status: 'active' },
+    { token: TOKEN, fetchImpl },
+  );
+  assert.equal(calls, 0);
+  assert.equal(fresh.status, 'active');
 });

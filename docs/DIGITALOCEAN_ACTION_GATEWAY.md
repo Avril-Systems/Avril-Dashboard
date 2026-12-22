@@ -69,6 +69,9 @@ Cliente (empresa) ── sesión Avril ──► Avril backend ── token de s
     había que reconectar a mano desde el panel de DigitalOcean.
 - `GET /api/integrations/digitalocean/status`
   - Devuelve target y conexiones del actor: `{id, provider, status}`.
+  - El listado del control plane puede ir con retraso tras completar el
+    consentimiento; para conexiones no `active` se consulta
+    `GET /connections/{id}` y se usa su estado autoritativo.
 - `DELETE /api/integrations/digitalocean/connections?provider=...&connectionId=...`
   - Verifica que la conexión pertenezca al actor antes de borrarla en DigitalOcean.
 
@@ -114,7 +117,7 @@ actor/endpoint distinto al target se rechaza con `gateway_target_mismatch`.
 
 | Suite | Cobertura |
 |---|---|
-| `gateway:do:check` (40) | endpoint/actor, cabeceras, filtro read-only, política, target, cuota, resolver, control plane, reconexión, aprovisionamiento e idempotencia |
+| `gateway:do:check` (42) | endpoint/actor, cabeceras, filtro read-only, política, target, cuota, resolver, control plane, reconexión, estado autoritativo, aprovisionamiento e idempotencia |
 | `oauth:check` (63) | OAuth por organización (Google/Valeria) |
 | `oauth:google:check` (23) | Google Workspace: packs, cuota, resultado |
 | `google:mcp:check` (9) | Contrato de los MCP de Google |

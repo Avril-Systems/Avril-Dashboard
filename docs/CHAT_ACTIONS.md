@@ -57,7 +57,9 @@ El modelo nunca fija `actionId`, estado, permisos, endpoints ni credenciales.
 - botón **Conectar** / **Reabrir autorización** (también para `expired`) /
   **Solicitar autorización**;
 - enlace + código cuando aplica;
-- polling de `/api/integrations/status` mientras está pendiente;
+- polling de `/api/integrations/status` mientras está pendiente; el estado se
+  confirma contra el detalle de DigitalOcean porque su listado puede ir con
+  retraso;
 - al quedar `connected`, botón **Continuar** que envía un mensaje con la acción y,
   si existe, la actividad/run original (`continuation`).
 
