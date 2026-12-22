@@ -15,6 +15,8 @@ import {
   listProviderCredentials,
   GatewayControlPlaneError,
 } from '@/src/lib/gateway/digitalOceanControlPlane';
+import { resumeDigitalOceanConnection, IntegrationConnectionError } from '@/src/lib/gateway/connection';
+import { credentialCoversProvider } from '@/src/lib/integrations/status';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,7 +68,7 @@ export async function POST(req: Request) {
     const credentials = await listProviderCredentials().catch(() => []);
     const credential = credentials.find(
       (row) =>
-        row.provider === provider &&
+        credentialCoversProvider(row.provider, provider) &&
         (row.status === 'PROVIDER_CREDENTIAL_STATUS_ACTIVE' || row.status === 'active'),
     );
     const created = await createConnection({
@@ -91,18 +93,38 @@ export async function POST(req: Request) {
         actorId: context.target.actorId,
       }).catch(() => []);
       const match = existing.find((connection) => connection.provider === provider);
-      const detail = match ? await getConnection(match.id).catch(() => null) : null;
-      return sensitive(
-        NextResponse.json({
-          ok: true,
-          existing: true,
-          connectionId: match?.id ?? null,
-          provider,
-          status: match?.status ?? 'pending',
-          connectUrl: detail?.authorization?.connectUrl ?? null,
-          verificationCode: detail?.authorization?.verificationCode ?? null,
-        }),
-      );
+      if (!match) {
+        return sensitive(
+          NextResponse.json({
+            ok: true,
+            existing: true,
+            connectionId: null,
+            provider,
+            status: 'pending',
+            connectUrl: null,
+            verificationCode: null,
+          }),
+        );
+      }
+      try {
+        const resumed = await resumeDigitalOceanConnection({ provider, connection: match });
+        return sensitive(
+          NextResponse.json({
+            ok: true,
+            existing: true,
+            connectionId: resumed.connectionId,
+            provider,
+            status: resumed.status,
+            connectUrl: resumed.connectUrl,
+            verificationCode: resumed.verificationCode,
+          }),
+        );
+      } catch (resumeError) {
+        if (resumeError instanceof IntegrationConnectionError) {
+          return oauthError(resumeError.status, resumeError.code, resumeError.message);
+        }
+        return oauthError(502, 'GATEWAY_RECONNECT_FAILED', 'No se pudo reanudar la autorización.');
+      }
     }
     if (error instanceof GatewayControlPlaneError) {
       const missingClient = /team OAuth client|oauth client/i.test(error.message);

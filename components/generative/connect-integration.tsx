@@ -121,7 +121,9 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
             : `${displayName} está conectado. Habilítalo para este agente para que el orquestador pueda consultar sus datos.`
           : status === 'pending'
             ? 'Falta autorizar en el proveedor. Abre el enlace y compara el código antes de aprobar.'
-            : status === 'requested'
+            : status === 'expired'
+              ? 'La autorización expiró. Reábrela para generar un enlace nuevo.'
+              : status === 'requested'
               ? 'La solicitud quedó registrada en el chat; un owner o admin puede conectar el servicio.'
               : `Avril necesita acceso de solo lectura a ${displayName}. La autorización la das tú; el modelo nunca ve credenciales.`}
       </p>
@@ -181,7 +183,7 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
         >
           Actualizar estado
         </button>
-        {!connected && (status === 'pending' || status === 'disconnected' || status === 'not_provisioned') ? (
+        {!connected && (status === 'pending' || status === 'disconnected' || status === 'not_provisioned' || status === 'expired') ? (
           canConnect ? (
             <button
               type="button"
@@ -189,7 +191,7 @@ export function ConnectIntegrationCard({ block }: { block: ActionBlock }) {
               disabled={busy || !actions?.onAction || !messageId}
               className="rounded-full border border-brand/40 bg-brand/10 px-3 py-1 text-[11px] text-brand disabled:opacity-50"
             >
-              {busy ? 'Conectando…' : status === 'not_provisioned' ? 'Activar y conectar' : status === 'pending' ? 'Reabrir autorización' : 'Conectar'}
+              {busy ? 'Conectando…' : status === 'not_provisioned' ? 'Activar y conectar' : status === 'pending' || status === 'expired' ? 'Reabrir autorización' : 'Conectar'}
             </button>
           ) : canRequest ? (
             <button

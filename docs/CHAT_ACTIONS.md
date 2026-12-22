@@ -28,7 +28,8 @@ El modelo **solo propone**:
 El servidor:
 
 1. Valida `source`/`provider` contra el registro unificado (DO + Google).
-2. Consulta estado real (`connected`, `pending`, `disconnected`, `not_provisioned`).
+2. Consulta estado real (`connected`, `pending`, `expired`,
+   `disconnected`, `not_provisioned`).
 3. Calcula permisos: owner/admin pueden conectar; operator puede solicitar.
 4. Genera `actionId` (`act_…`), `expiresAt` (15 min) y el bloque enriquecido.
 5. Persiste solo el bloque enriquecido en `messages.meta.genui`.
@@ -41,8 +42,10 @@ El modelo nunca fija `actionId`, estado, permisos, endpoints ni credenciales.
 
 - Carga la acción **persistida**; verifica chat/organización/sesión.
 - Revalida vigencia, estado, rol e idempotencia.
-- `connect`: owner/admin; DO aprovisiona el endpoint si falta y crea la conexión;
-  Google devuelve `/api/oauth/google/start`.
+- `connect`: owner/admin; DO aprovisiona el endpoint si falta y crea la conexión.
+  Si ya existe `pending` reutiliza su enlace; si está `expired`/`revoked` pide a
+  DigitalOcean `reconnect` y devuelve un enlace nuevo. Google devuelve
+  `/api/oauth/google/start`.
 - `request`: operator; registra la solicitud como mensaje del chat.
 - Devuelve solo estado, enlace y código; nunca tokens.
 
@@ -51,7 +54,8 @@ El modelo nunca fija `actionId`, estado, permisos, endpoints ni credenciales.
 `ActionCard` → `ConnectIntegrationCard`:
 
 - servicio, estado, permisos y rol;
-- botón **Conectar** / **Reanudar autorización** / **Solicitar autorización**;
+- botón **Conectar** / **Reabrir autorización** (también para `expired`) /
+  **Solicitar autorización**;
 - enlace + código cuando aplica;
 - polling de `/api/integrations/status` mientras está pendiente;
 - al quedar `connected`, botón **Continuar** que envía un mensaje con la acción y,

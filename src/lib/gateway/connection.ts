@@ -15,6 +15,7 @@ import {
   listConnections,
   listProviderCredentials,
   listReadOnlyCatalogTools,
+  reconnectConnection,
   GatewayControlPlaneError,
 } from './digitalOceanControlPlane.ts';
 import { provisionGateway } from './provisioning.ts';
@@ -84,6 +85,65 @@ async function ensureDigitalOceanTarget(input: {
   return target;
 }
 
+function activeResult(provider: string, connectionId: string): IntegrationConnectResult {
+  return {
+    source: 'digitalocean',
+    provider,
+    status: 'active',
+    connectionId,
+    connectUrl: null,
+    verificationCode: null,
+  };
+}
+
+/**
+ * Reanuda una conexión existente (pending) o reinicia la autorización (expired/
+ * revoked) pidiendo un enlace nuevo a DigitalOcean. Sin el `reconnect`, el
+ * detalle de una conexión expirada no incluye `authorization`, así que la UI
+ * no tenía enlace y había que entrar al panel de DigitalOcean a mano.
+ */
+export async function resumeDigitalOceanConnection(input: {
+  provider: string;
+  connection: { id: string; status: string };
+}): Promise<IntegrationConnectResult> {
+  const detail = await getConnection(input.connection.id).catch(() => null);
+  let status = detail?.status ?? input.connection.status;
+  if (status === 'active') return activeResult(input.provider, input.connection.id);
+
+  let authorization = detail?.authorization ?? null;
+  if (!authorization?.connectUrl) {
+    const resumed = await reconnectConnection(input.connection.id).catch((error) => {
+      if (error instanceof GatewayControlPlaneError) {
+        throw new IntegrationConnectionError(
+          'GATEWAY_RECONNECT_FAILED',
+          'DigitalOcean no pudo reanudar la autorización de la conexión.',
+          502,
+        );
+      }
+      throw error;
+    });
+    status = resumed.connection.status;
+    if (status === 'active') return activeResult(input.provider, input.connection.id);
+    authorization = resumed.authorization;
+  }
+
+  if (!authorization?.connectUrl) {
+    throw new IntegrationConnectionError(
+      'GATEWAY_AUTH_LINK_UNAVAILABLE',
+      'DigitalOcean no devolvió un enlace de autorización. Revisa la conexión en el panel de DigitalOcean.',
+      502,
+    );
+  }
+  return {
+    source: 'digitalocean',
+    provider: input.provider,
+    status,
+    connectionId: input.connection.id,
+    connectUrl: authorization.connectUrl,
+    verificationCode: authorization.verificationCode ?? null,
+  };
+}
+
 export async function connectDigitalOceanProvider(input: {
   organizationId: string;
   actorAddress: string;
@@ -116,15 +176,17 @@ export async function connectDigitalOceanProvider(input: {
     if (error instanceof GatewayControlPlaneError && error.status === 409) {
       const connections = await listConnections({ actorId: target.actorId }).catch(() => []);
       const match = connections.find((row) => row.provider === input.provider) ?? null;
-      const detail = match ? await getConnection(match.id).catch(() => null) : null;
-      return {
-        source: 'digitalocean',
-        provider: input.provider,
-        status: match?.status ?? 'pending',
-        connectionId: match?.id ?? null,
-        connectUrl: detail?.authorization?.connectUrl ?? null,
-        verificationCode: detail?.authorization?.verificationCode ?? null,
-      };
+      if (!match) {
+        return {
+          source: 'digitalocean',
+          provider: input.provider,
+          status: 'pending',
+          connectionId: null,
+          connectUrl: null,
+          verificationCode: null,
+        };
+      }
+      return resumeDigitalOceanConnection({ provider: input.provider, connection: match });
     }
     if (error instanceof GatewayControlPlaneError) {
       if (/team OAuth client|oauth client/i.test(error.message)) {

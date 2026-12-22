@@ -61,7 +61,12 @@ Cliente (empresa) ── sesión Avril ──► Avril backend ── token de s
     automáticamente la credencial de equipo registrada en DigitalOcean (p. ej. Gmail).
   - Devuelve `connectUrl` + `verificationCode` una sola vez; Avril no los persiste.
   - Si falta la credencial, responde `PROVIDER_CREDENTIAL_REQUIRED` con un mensaje claro.
-  - Si la conexión ya existe, devuelve su estado (`existing: true`).
+  - Si la conexión ya existe, devuelve su estado (`existing: true`). Si está
+    `pending` reutiliza su enlace vigente; si está `expired`/`revoked` llama a
+    `POST /v2/action-gateway/connections/{id}/reconnect` para obtener un enlace
+    y un código nuevos. El detalle de una conexión expirada no trae
+    `authorization`, así que sin ese `reconnect` la UI se quedaba sin enlace y
+    había que reconectar a mano desde el panel de DigitalOcean.
 - `GET /api/integrations/digitalocean/status`
   - Devuelve target y conexiones del actor: `{id, provider, status}`.
 - `DELETE /api/integrations/digitalocean/connections?provider=...&connectionId=...`
@@ -94,7 +99,8 @@ actor/endpoint distinto al target se rechaza con `gateway_target_mismatch`.
 
 1. Un admin entra a **Runs y agentes** (`/agents/swarmy`).
 2. Pulsa **Activar integración**. Avril crea el endpoint de la empresa (o reutiliza el target).
-3. Escribe el proveedor (`gmail`) y pulsa **Conectar cuenta**.
+3. Escribe el proveedor (`gmail`) y pulsa **Conectar cuenta** (o
+   **Reabrir autorización** si la conexión está `pending`/`expired`).
 4. Abre el enlace, compara el **código de verificación**, autoriza en el proveedor.
 5. Vuelve y pulsa **Verificar estado** hasta ver `active`.
 6. Asigna la capacidad a un agente desde **Office → Equipo → Capacidades**.
@@ -108,7 +114,7 @@ actor/endpoint distinto al target se rechaza con `gateway_target_mismatch`.
 
 | Suite | Cobertura |
 |---|---|
-| `gateway:do:check` (33) | endpoint/actor, cabeceras, filtro read-only, política, target, cuota, resolver, control plane, aprovisionamiento e idempotencia |
+| `gateway:do:check` (40) | endpoint/actor, cabeceras, filtro read-only, política, target, cuota, resolver, control plane, reconexión, aprovisionamiento e idempotencia |
 | `oauth:check` (63) | OAuth por organización (Google/Valeria) |
 | `oauth:google:check` (23) | Google Workspace: packs, cuota, resultado |
 | `google:mcp:check` (9) | Contrato de los MCP de Google |
@@ -129,6 +135,13 @@ Typecheck, build, `tsc` de Convex y deploy dev: OK.
 - **Sin escrituras**: `action_invoke` y `action_code` permanecen denegados.
 - **Sin llamadas facturables** en la validación de esta fase.
 - **DigitalOcean public preview**: el contrato puede cambiar.
+- **Consentimiento hospedado por DigitalOcean**: el enlace de conexión es
+  `cloud.digitalocean.com/security/connectlinks/confirm`; funciona sin iniciar
+  sesión en DigitalOcean y muestra el código de verificación. El cliente debe
+  abrirlo y pulsar *Authorize*; Avril no puede completar la autorización por él.
+  Para un flujo en dominio propio (sin página de DigitalOcean) se requiere
+  **white-label OAuth**: app OAuth propia del proveedor con `redirect_url` +
+  callback y `authorization/complete`; no está configurado en producción.
 
 ---
 

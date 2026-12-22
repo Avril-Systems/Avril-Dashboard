@@ -17,6 +17,7 @@ import {
   listProviders,
   listReadOnlyCatalogTools,
   providerAvailability,
+  reconnectConnection,
 } from '../src/lib/gateway/digitalOceanControlPlane.ts';
 
 const TOKEN = 'test-token';
@@ -217,4 +218,42 @@ test('getConnection devuelve la autorización pendiente para reanudar', async ()
   assert.equal(detail.status, 'pending');
   assert.equal(detail.authorization.connectUrl, 'https://cloud.digitalocean.com/connect/abc');
   assert.equal(detail.authorization.verificationCode, '123456');
+});
+
+
+test('reconecta una conexión expirada con POST /reconnect y devuelve un enlace nuevo', async () => {
+  let captured = null;
+  const fetchImpl = async (url, init) => {
+    captured = { url, method: init.method, body: JSON.parse(init.body), auth: init.headers.Authorization };
+    return jsonResponse({
+      connection: { id: 'c1', provider: 'notion', user_id: 'org-a', status: 'pending' },
+      authorization: { connect_url: 'https://cloud.digitalocean.com/connect/xyz', verification_code: '654321' },
+    });
+  };
+  const resumed = await reconnectConnection('c1', { token: TOKEN, fetchImpl });
+  assert.equal(captured.url, 'https://api.digitalocean.com/v2/action-gateway/connections/c1/reconnect');
+  assert.equal(captured.method, 'POST');
+  assert.deepEqual(captured.body, {});
+  assert.equal(captured.auth, `Bearer ${TOKEN}`);
+  assert.equal(resumed.connection.status, 'pending');
+  assert.equal(resumed.authorization.connectUrl, 'https://cloud.digitalocean.com/connect/xyz');
+  assert.equal(resumed.authorization.verificationCode, '654321');
+});
+
+test('getConnection conserva los campos white-label (authorization_url y state)', async () => {
+  const fetchImpl = async () =>
+    jsonResponse({
+      connection: { id: 'c1', provider: 'notion', user_id: 'org-a', status: 'pending' },
+      authorization: {
+        status: 'requires_authorization',
+        connect_url: 'https://cloud.digitalocean.com/connect/abc',
+        authorization_url: 'https://api.notion.com/v1/oauth/authorize?client_id=x',
+        state: 'signed-state',
+        expires_at: '2026-12-22T06:13:02Z',
+      },
+    });
+  const detail = await getConnection('c1', { token: TOKEN, fetchImpl });
+  assert.equal(detail.authorization.authorizationUrl, 'https://api.notion.com/v1/oauth/authorize?client_id=x');
+  assert.equal(detail.authorization.state, 'signed-state');
+  assert.equal(detail.authorization.expiresAt, '2026-12-22T06:13:02Z');
 });

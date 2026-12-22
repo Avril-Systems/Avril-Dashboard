@@ -269,6 +269,7 @@ export default function DigitalOceanGatewayPanel({
       if (!connection) return null;
       if (connection.status === 'active') return { label: 'Conectado', tone: 'text-mint-text' };
       if (connection.status === 'pending') return { label: 'Pendiente', tone: 'text-amber-600' };
+      if (connection.status === 'expired') return { label: 'Expirado', tone: 'text-red-600' };
       return { label: connection.status, tone: 'text-red-600' };
     },
     [connectionByProvider],
@@ -393,7 +394,7 @@ export default function DigitalOceanGatewayPanel({
             <p className="text-[11px] text-muted-foreground">
               {selected
                 ? selectedConnection
-                  ? `${selected.displayName}: ${selectedConnection.status === 'active' ? 'conectado' : selectedConnection.status === 'pending' ? 'pendiente de autorizar' : selectedConnection.status}.`
+                  ? `${selected.displayName}: ${selectedConnection.status === 'active' ? 'conectado' : selectedConnection.status === 'pending' ? 'pendiente de autorizar' : selectedConnection.status === 'expired' ? 'expirado; pulsa Reabrir autorización' : selectedConnection.status}.`
                   : selected.connectable
                     ? `Seleccionado: ${selected.displayName}. Pulsa Conectar cuenta.`
                     : `Seleccionado: ${selected.displayName} · ${REASON_LABEL[selected.reason] ?? selected.reason}.`
@@ -412,8 +413,8 @@ export default function DigitalOceanGatewayPanel({
                 ? 'Conectando…'
                 : selectedConnection?.status === 'active'
                   ? 'Conectado'
-                  : selectedConnection?.status === 'pending'
-                    ? 'Reanudar autorización'
+                  : selectedConnection?.status === 'pending' || selectedConnection?.status === 'expired'
+                    ? 'Reabrir autorización'
                     : 'Conectar cuenta'}
             </button>
           </div>
@@ -457,6 +458,7 @@ export default function DigitalOceanGatewayPanel({
                       <p className={`text-[11px] ${badge?.tone ?? 'text-muted-foreground'}`}>
                         {badge?.label ?? connection.status}
                         {connection.status === 'pending' ? ' · falta autorizar en DigitalOcean' : ''}
+                        {connection.status === 'expired' ? ' · autorización expirada; pulsa Reabrir autorización' : ''}
                       </p>
                     </div>
                     <button

@@ -64,6 +64,15 @@ export type GatewayConnection = {
   status: 'pending' | 'active' | 'expired' | string;
 };
 
+export type GatewayAuthorization = {
+  status: string | null;
+  connectUrl: string | null;
+  verificationCode: string | null;
+  authorizationUrl: string | null;
+  state: string | null;
+  expiresAt: string | null;
+};
+
 type FetchImpl = typeof fetch;
 
 async function request(
@@ -183,6 +192,20 @@ function toConnection(raw: unknown): GatewayConnection | null {
   return { id, provider, userId, status };
 }
 
+function toAuthorization(raw: unknown): GatewayAuthorization | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+  return {
+    status: text(row.status),
+    connectUrl: text(row.connect_url),
+    verificationCode: text(row.verification_code),
+    authorizationUrl: text(row.authorization_url),
+    state: text(row.state),
+    expiresAt: text(row.expires_at),
+  };
+}
+
 export async function listConnections(options: {
   actorId?: string;
   token?: string;
@@ -295,7 +318,7 @@ export async function createConnection(input: {
   fetchImpl?: FetchImpl;
 }): Promise<{
   connection: GatewayConnection;
-  authorization: { connectUrl: string | null; verificationCode: string | null } | null;
+  authorization: GatewayAuthorization | null;
 }> {
   const json = await request('POST', '/connections', {
     token: input.token,
@@ -311,40 +334,38 @@ export async function createConnection(input: {
   });
   const connection = toConnection(json.connection);
   if (!connection) throw new GatewayControlPlaneError(0, 'invalid_response', 'El control plane no devolvió la conexión.');
-  const authorization = json.authorization && typeof json.authorization === 'object'
-    ? (json.authorization as Record<string, unknown>)
-    : null;
-  return {
-    connection,
-    authorization: authorization
-      ? {
-          connectUrl: typeof authorization.connect_url === 'string' ? authorization.connect_url : null,
-          verificationCode:
-            typeof authorization.verification_code === 'string' ? authorization.verification_code : null,
-        }
-      : null,
-  };
+  return { connection, authorization: toAuthorization(json.authorization) };
 }
 
 export async function getConnection(
   connectionId: string,
   options: { token?: string; fetchImpl?: FetchImpl } = {},
-): Promise<(GatewayConnection & { authorization: { connectUrl: string | null; verificationCode: string | null } | null }) | null> {
+): Promise<(GatewayConnection & { authorization: GatewayAuthorization | null }) | null> {
   const json = await request('GET', `/connections/${encodeURIComponent(connectionId)}`, options);
   const connection = toConnection(json.connection ?? json);
   if (!connection) return null;
-  const raw = json.authorization && typeof json.authorization === 'object'
-    ? (json.authorization as Record<string, unknown>)
-    : null;
   return {
     ...connection,
-    authorization: raw
-      ? {
-          connectUrl: typeof raw.connect_url === 'string' ? raw.connect_url : null,
-          verificationCode: typeof raw.verification_code === 'string' ? raw.verification_code : null,
-        }
-      : null,
+    authorization: toAuthorization(json.authorization),
   };
+}
+
+/**
+ * Reanuda una autorización pendiente o reinicia una expirada/revocada.
+ * DigitalOcean devuelve un `connect_url` nuevo y un `verification_code` nuevo;
+ * sin esta llamada el detalle de una conexión expirada no trae enlace.
+ */
+export async function reconnectConnection(
+  connectionId: string,
+  options: { token?: string; fetchImpl?: FetchImpl } = {},
+): Promise<{ connection: GatewayConnection; authorization: GatewayAuthorization | null }> {
+  const json = await request('POST', `/connections/${encodeURIComponent(connectionId)}/reconnect`, {
+    ...options,
+    body: {},
+  });
+  const connection = toConnection(json.connection ?? json);
+  if (!connection) throw new GatewayControlPlaneError(0, 'invalid_response', 'El control plane no devolvió la conexión.');
+  return { connection, authorization: toAuthorization(json.authorization) };
 }
 
 export async function deleteConnection(
