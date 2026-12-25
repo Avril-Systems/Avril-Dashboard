@@ -533,45 +533,46 @@ export async function upsertExtension(input: {
   })) as { extensionId: string; created: boolean };
 }
 
-/** Falla si el actor no es admin de la organización (antes de operaciones con red). */
+export type ExtensionSummary = {
+  extensionId: string;
+  key: string;
+  name: string;
+  type: string;
+  endpointUrl?: string;
+  transport?: 'http' | 'stdio';
+  stdioServerId?: string | null;
+  authMode: string;
+  authProvider: string | null;
+  authActorId: string | null;
+  tools: Array<{
+    name: string;
+    permission: 'read' | 'write';
+    requiresHumanApproval: boolean;
+    inputSchema?: unknown;
+    cost?: 'none' | 'metered';
+    quoteToolId?: string;
+    quoteArgKeys?: string[];
+    requiresCredential?: boolean;
+    quoteArgs?: Record<string, unknown>;
+  }>;
+  enabled: boolean;
+};
+
 /** Extensiones registradas por la organización (sin secretos). */
 export async function listExtensions(
   organizationId: string,
   actorAddress: string,
-): Promise<
-  Array<{
-    extensionId: string;
-    key: string;
-    name: string;
-    type: string;
-    endpointUrl?: string;
-    authMode: string;
-    authProvider: string | null;
-    authActorId: string | null;
-    tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
-    enabled: boolean;
-  }>
-> {
+): Promise<ExtensionSummary[]> {
   const c = getSwarmyConfig();
   const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });
   return (await client.query(anyApi.extensions.listExtensionsServer, {
     serverSecret: c.serverSecret,
     actorAddress,
     organizationId,
-  })) as Array<{
-    extensionId: string;
-    key: string;
-    name: string;
-    type: string;
-    endpointUrl?: string;
-    authMode: string;
-    authProvider: string | null;
-    authActorId: string | null;
-    tools: Array<{ name: string; permission: 'read' | 'write'; requiresHumanApproval: boolean }>;
-    enabled: boolean;
-  }>;
+  })) as ExtensionSummary[];
 }
 
+/** Falla si el actor no es admin de la organización (antes de operaciones con red). */
 export async function assertExtensionAdmin(organizationId: string, actorAddress: string): Promise<void> {
   const c = getSwarmyConfig();
   const client = new ConvexHttpClient(c.url, { fetch: noStoreFetch });

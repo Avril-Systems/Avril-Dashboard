@@ -28,12 +28,30 @@ import {
   Users,
 } from 'lucide-react';
 import { GlassPanel } from '@/components/patterns/glass-panel';
-import OAuthConnectionPanel from '@/src/components/office/OAuthConnectionPanel';
-import DigitalOceanGatewayPanel from '@/src/components/office/DigitalOceanGatewayPanel';
+import ConnectorsPanel from './connectors-panel';
 import { avrilTypography } from '@/lib/avril-tokens';
 import { cn } from '@/lib/utils';
 
 type OrgRole = 'owner' | 'admin' | 'operator' | 'viewer';
+
+type SettingsSection =
+  | 'general'
+  | 'members'
+  | 'blueprints'
+  | 'data'
+  | 'connectors'
+  | 'operation'
+  | 'danger';
+
+const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; icon: ElementType }> = [
+  { id: 'general', label: 'General', icon: Building2 },
+  { id: 'members', label: 'Miembros', icon: Users },
+  { id: 'blueprints', label: 'Blueprints', icon: BookOpen },
+  { id: 'data', label: 'Data', icon: Database },
+  { id: 'connectors', label: 'Conectores', icon: Plug },
+  { id: 'operation', label: 'Operación', icon: Sparkles },
+  { id: 'danger', label: 'Zona de peligro', icon: AlertTriangle },
+];
 
 type Organization = {
   organizationId: string;
@@ -465,6 +483,7 @@ export default function WorkspaceSettings({
   const [dialogActiveLoading, setDialogActiveLoading] = useState(false);
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null);
   const [pendingError, setPendingError] = useState('');
+  const [section, setSection] = useState<SettingsSection>('general');
 
   const load = useCallback(async () => {
     setError('');
@@ -856,7 +875,7 @@ export default function WorkspaceSettings({
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4">
+    <div className="mx-auto w-full max-w-6xl space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="text-[10px] font-heading uppercase tracking-[0.16em] text-muted-foreground">Workspace</p>
@@ -883,6 +902,36 @@ export default function WorkspaceSettings({
         <p className="rounded-lg border border-mint-line bg-mint-soft px-3 py-2 text-xs text-mint-text">{notice}</p>
       ) : null}
 
+      <div className="grid gap-5 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <nav
+          aria-label="Secciones de ajustes"
+          className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:sticky lg:top-24 lg:mx-0 lg:h-fit lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0 lg:pb-0"
+        >
+          {SETTINGS_SECTIONS.map((item) => {
+            const Icon = item.icon;
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors lg:w-full',
+                  active
+                    ? 'border-brand/30 bg-brand/10 text-foreground'
+                    : 'border-transparent text-muted-foreground hover:bg-surface/60 hover:text-foreground',
+                )}
+              >
+                <Icon size={14} className={active ? 'text-brand' : undefined} />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="min-w-0 space-y-4">
+          <div hidden={section !== 'general'}>
       <Section
         title="General"
         description="Identidad del workspace. El slug se mantiene estable para no romper enlaces."
@@ -924,7 +973,9 @@ export default function WorkspaceSettings({
           <Save size={12} /> {savingName ? 'Guardando…' : 'Guardar nombre'}
         </button>
       </Section>
+          </div>
 
+          <div hidden={section !== 'members'}>
       <Section
         title="Miembros y acceso"
         description="Quién pertenece al workspace y con qué rol. Invita con un link de un solo uso."
@@ -1012,8 +1063,9 @@ export default function WorkspaceSettings({
           </p>
         </div>
       </Section>
+          </div>
 
-      <div className="grid gap-3 md:grid-cols-2">
+          <div hidden={section !== 'blueprints'}>
         <Section
           title="Blueprints"
           description="Contextos compartidos de la empresa. Cada sesión puede elegir uno."
@@ -1035,7 +1087,9 @@ export default function WorkspaceSettings({
             Abrir Blueprint
           </button>
         </Section>
+          </div>
 
+          <div hidden={section !== 'data'}>
         <Section
           title="Data y privacidad"
           description="Colecciones del workspace, acceso de agentes y retención."
@@ -1057,8 +1111,9 @@ export default function WorkspaceSettings({
             Abrir Data
           </button>
         </Section>
-      </div>
+          </div>
 
+          <div hidden={section !== 'operation'}>
       <Section
         title="Equipo, autonomía e integraciones"
         description="Defaults del workspace y gobierno de la operación."
@@ -1104,18 +1159,11 @@ export default function WorkspaceSettings({
           Abrir Office → Team
         </button>
       </Section>
+          </div>
 
-      <Section
-        title="Herramientas y MCPs conectados"
-        description="Conecta proveedores externos y revisa las capacidades disponibles para tus agentes. Las credenciales quedan en el proveedor; nunca en el navegador."
-        icon={Plug}
-      >
-        <div className="grid gap-3 lg:grid-cols-2">
-          <OAuthConnectionPanel provider="google" label="Google Workspace" />
-          <DigitalOceanGatewayPanel />
-        </div>
-      </Section>
+          {section === 'connectors' ? <ConnectorsPanel canManage={canManageSessions} /> : null}
 
+          <div hidden={section !== 'danger'}>
       <Section
         title="Danger Zone"
         description="Acciones destructivas. Se piden confirmaciones explícitas y el servidor revalida el rol. Si hay trabajo activo, «Detener y eliminar» cancela lo pendiente y espera a que termine lo que ya está en ejecución."
@@ -1262,6 +1310,9 @@ export default function WorkspaceSettings({
           ) : null}
         </div>
       </Section>
+          </div>
+        </div>
+      </div>
 
       <ConfirmDialog
         open={confirmKind === 'sessions'}

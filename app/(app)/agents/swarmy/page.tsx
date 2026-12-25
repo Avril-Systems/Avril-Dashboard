@@ -26,6 +26,8 @@ import type { AgentRow } from '@/src/lib/harnessStatus';
 import type { RunSummary } from '@/src/lib/swarmyRuns';
 
 const DASHBOARD_TOKEN = process.env.NEXT_PUBLIC_DASHBOARD_APP_TOKEN ?? '';
+/** Google Workspace directo es WIP; la ruta visible para clientes es DigitalOcean. */
+const SHOW_GOOGLE_WORKSPACE = process.env.NEXT_PUBLIC_SHOW_GOOGLE_WORKSPACE_MCP === 'true';
 
 /** Mismo fallback legacy que Agent Office: sesión si existe, token de dashboard en demo/dev. */
 function authHeaders(): Record<string, string> {
@@ -369,13 +371,15 @@ function SwarmyConsole() {
           Los eventos MOCK se marcan siempre; un estado solo cambia cuando el backend lo confirma.
         </p>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        <OAuthConnectionPanel
-          key={`google-${oauthResult ?? 'idle'}`}
-          provider="google"
-          label="Google Workspace"
-          notice={noticeFor('google')}
-        />
+      <div className={cn('grid gap-3', SHOW_GOOGLE_WORKSPACE ? 'lg:grid-cols-2' : 'grid-cols-1')}>
+        {SHOW_GOOGLE_WORKSPACE ? (
+          <OAuthConnectionPanel
+            key={`google-${oauthResult ?? 'idle'}`}
+            provider="google"
+            label="Google Workspace"
+            notice={noticeFor('google')}
+          />
+        ) : null}
         <DigitalOceanGatewayPanel />
       </div>
       <ActivityAssignPanel onAssigned={(runId) => router.push(`/agents/swarmy?runId=${encodeURIComponent(runId)}`)} />
